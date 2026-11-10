@@ -38,12 +38,23 @@ async function go(page: Page, link: string): Promise<string[]> {
 
 test("nothing moves when switching between Control and Polls", async ({ page, context, server }) => {
   await mirrorScreens(page, context, server);
-  await open(page, "/control", pollsScenario("dark"));
+  // The polls come from the server: a realistic round trip, so a page that waits for it shows.
+  await open(page, "/control", { ...pollsScenario("dark"), slow: { list_polls: 400, polls_quota: 400 } });
   await expect(page.getByRole("button", { name: /^Panic/ }).first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1500);
   await observe(page);
+  // The first visit waits for the server once.
+  await go(page, "Polls");
+  await go(page, "Control");
   for (let round = 1; round <= 2; round++) {
-    expect(await go(page, "Polls"), `round ${round}: Control → Polls`).toEqual([]);
+    const t0 = Date.now();
+    await page.getByRole("link", { name: "Polls" }).first().click();
+    // A return visit draws the page as it was left, before the server has answered (400 ms).
+    await expect(page.getByRole("heading", { name: "Who wins tonight?" })).toBeVisible({ timeout: 200 });
+    expect(Date.now() - t0, `round ${round}: the poll shows before the server answers`).toBeLessThan(400);
+    await page.evaluate(() => ((window as unknown as { __shifts: string[] }).__shifts.length = 0));
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => [...(window as unknown as { __shifts: string[] }).__shifts]), `round ${round}: Control → Polls`).toEqual([]);
     await page.screenshot({ path: `review/route-switch/polls-${round}.png` });
     expect(await go(page, "Control"), `round ${round}: Polls → Control`).toEqual([]);
     await page.screenshot({ path: `review/route-switch/control-${round}.png` });

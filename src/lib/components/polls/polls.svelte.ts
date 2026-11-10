@@ -5,11 +5,27 @@
 import { on, toAppError } from "$lib/api";
 import * as api from "$lib/api/polls";
 import { listSources } from "$lib/api/sources";
+import { project } from "$lib/stores/project.svelte";
+import { license } from "$lib/components/license/state.svelte";
+
+const accountOf = (): string | null => (license.view?.signedIn ? (license.view.account?.email ?? null) : null);
 import { toasts } from "$lib/stores/toasts.svelte";
 import type { PollConn, PollData, PollInput, PollQuota } from "$lib/types";
 import { pollError } from "./model";
 
 export type Selection = { kind: "poll"; id: string } | { kind: "new" } | null;
+
+/** What the page showed when it was last left (polls are the account's; poll sources the
+ *  project's), so a return visit draws at once instead of waiting for the server again. */
+let kept: {
+  /** The signed-in account's email (another account, or none, starts empty). */
+  account: string | null;
+  project: string | null;
+  polls: PollData[];
+  quota: PollQuota | null;
+  linked: ReadonlyMap<string, string>;
+  selection: Selection;
+} | null = null;
 
 export class PollsState {
   /** The account's polls, newest first (empty without access). */
@@ -28,8 +44,20 @@ export class PollsState {
 
   #watched: string | null = null;
 
+  constructor() {
+    if (!kept || kept.account === null || kept.account !== accountOf()) return;
+    // The page as it was left: shown at once, refreshed by `load`.
+    this.polls = kept.polls;
+    this.quota = kept.quota;
+    if (kept.project === (project.current?.path ?? null)) this.linked = kept.linked;
+    this.selection = kept.selection?.kind === "poll" ? kept.selection : (kept.polls[0] ? { kind: "poll", id: kept.polls[0].id } : null);
+    this.loaded = true;
+  }
+
   /** Events and the first load; returns the teardown. */
   connect(): () => void {
+    const s = this.selection;
+    if (s?.kind === "poll") this.watch(s.id);
     const offLive = on("poll-live", (l) => {
       this.conn = { ...this.conn, [l.id]: l.conn };
       if (l.poll) this.#put(l.poll);
@@ -40,6 +68,16 @@ export class PollsState {
     });
     void this.load();
     return () => {
+      if (this.loaded) {
+        kept = {
+          account: accountOf(),
+          project: project.current?.path ?? null,
+          polls: this.polls,
+          quota: this.quota,
+          linked: this.linked,
+          selection: this.selection,
+        };
+      }
       offLive();
       offFiles();
       this.watch(null);
@@ -49,7 +87,9 @@ export class PollsState {
   async load(): Promise<void> {
     await Promise.all([this.loadPolls(), this.loadSources()]);
     this.loaded = true;
-    if (!this.selection) {
+    // No selection yet, or the kept one is gone since: the newest poll.
+    const s = this.selection;
+    if (!s || (s.kind === "poll" && !this.polls.some((p) => p.id === s.id))) {
       const first = this.polls[0] ?? null;
       this.select(first ? { kind: "poll", id: first.id } : null);
     }

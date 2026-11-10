@@ -138,6 +138,8 @@ export interface MockScenario {
   /** Preferences > About: what `check_for_update` answers (after ~400 ms); "fail" rejects with
    * code "updateCheck". Default: up to date. */
   update?: UpdateCheck | "fail";
+  /** Commands that answer only after this many ms (a network round trip, e.g. `list_polls`). */
+  slow?: Record<string, number>;
   /** prefs.json `uiMode` (absent: the app treats it as Advanced). */
   prefsUiMode?: "simple" | "advanced";
   /** The core's license view (`license_view`), merged over a signed-in Pro default. */
@@ -2073,6 +2075,8 @@ export function installMockTauri(s: MockScenario): void {
     },
     async invoke(cmd: string, args: Record<string, unknown> = {}) {
       const h = handlers[cmd];
+      const wait = s.slow?.[cmd];
+      if (wait) await new Promise((r) => setTimeout(r, wait));
       return h ? structuredClone(await h(args)) : null;
     },
     convertFileSrc: (p: string) => p,
