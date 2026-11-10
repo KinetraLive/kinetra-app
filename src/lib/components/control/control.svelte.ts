@@ -39,6 +39,7 @@ import { getScreen } from "$lib/api/screens";
 import { listSources, stepSource } from "$lib/api/sources";
 import { listTemplates } from "$lib/api/templates";
 import { live } from "$lib/stores/live.svelte";
+import { project } from "$lib/stores/project.svelte";
 import { server } from "$lib/stores/server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
@@ -46,6 +47,7 @@ import {
   TEST_SCREEN_ID,
   type AutoAdvance,
   type ControlViewState,
+  type FlowInfo,
   type LiveLayerView,
   type LiveScreenView,
   type ScreenDoc,
@@ -81,6 +83,26 @@ export const DEFAULT_CONTROL: ControlViewState = {
   automationOff: false,
 };
 
+/** Control's lists as its last visit left them, for one project (its folder). */
+interface KeptLists {
+  templates: ReadonlyMap<string, TemplateSummary>;
+  sources: SourceSummary[] | null;
+  flows: readonly FlowInfo[] | null;
+}
+let kept: { project: string; lists: KeptLists } | null = null;
+
+/** The lists the last visit left, when the same project is still open. */
+export function keptLists(): KeptLists | null {
+  const p = project.current?.path;
+  return kept && p && kept.project === p ? kept.lists : null;
+}
+
+/** Called as Control unmounts. */
+export function keepLists(lists: KeptLists): void {
+  const p = project.current?.path;
+  kept = p ? { project: p, lists } : null;
+}
+
 /** Screens the operator runs: not the dev test screen, not reserved `__` screens. */
 export function isUserScreen(id: string): boolean {
   return id !== TEST_SCREEN_ID && !id.startsWith("__");
@@ -111,13 +133,16 @@ export class ControlCtl {
 
   /** The selected screen's document (bindings, template ids); null until loaded. */
   doc = $state.raw<ScreenDoc | null>(null);
+  /** Lists as the last Control visit left them (same project), so a return visit draws the side
+   *  panel at its size at once; `connect` refreshes them. */
+  readonly #kept = keptLists();
   /** Template id → summary (name, variant count). */
-  templates = $state.raw<ReadonlyMap<string, TemplateSummary>>(new Map());
-  sources = $state.raw<SourceSummary[]>([]);
+  templates = $state.raw<ReadonlyMap<string, TemplateSummary>>(this.#kept?.templates ?? new Map());
+  sources = $state.raw<SourceSummary[]>(this.#kept?.sources ?? []);
   /** `sources` was loaded once (before that no source counts as missing). */
-  sourcesLoaded = $state(false);
+  sourcesLoaded = $state(this.#kept?.sources != null);
   /** The project's flows (cue buttons, the Automation strip). */
-  readonly flows = new FlowsState();
+  readonly flows = new FlowsState(this.#kept?.flows ?? null);
   /** Opens the linear flow editor (lazy). */
   readonly flowEditor = new FlowEditorLauncher();
   /** Studio mode (Preview / Program). */
@@ -163,6 +188,11 @@ export class ControlCtl {
     void this.loadTemplates();
     void this.loadSources();
     return () => {
+      keepLists({
+        templates: this.templates,
+        sources: this.sourcesLoaded ? this.sources : null,
+        flows: this.flows.loaded ? this.flows.list : null,
+      });
       offFlows();
       this.flowEditor.close();
       offSource();

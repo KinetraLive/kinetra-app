@@ -51,6 +51,14 @@ export class FlowsState {
   /** Flows with a Cue trigger: Control's cue buttons. */
   cues = $derived(this.list.filter((f) => cueOf(f) !== null));
 
+  /** `initial`: the list as last seen (shown at once; `load` refreshes it). */
+  constructor(initial: readonly FlowInfo[] | null = null) {
+    if (initial) {
+      this.list = [...initial];
+      this.loaded = true;
+    }
+  }
+
   connect(): () => void {
     const offState = on("flow-state", (s) => this.#onState(s));
     const offFiles = on("project-files-changed", (c) => {

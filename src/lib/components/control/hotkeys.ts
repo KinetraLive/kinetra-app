@@ -22,6 +22,10 @@ export {
 } from "$lib/commands/bindings.svelte";
 import { FLOW_KEY_PREFIX, LEGACY_KEY_PREFIX, splitHotkeyKey } from "$lib/commands/bindings.svelte";
 
+/** PANIC's default keys: the command's `defaultKeys` (./commands.svelte.ts, a lazy chunk) and the
+ *  toolbar's key label before that chunk arrives. */
+export const PANIC_KEYS: readonly string[] = ["Shift+Escape"];
+
 /** The parts of a KeyboardEvent the decisions read (a real event fits). */
 export interface KeyLike {
   key: string;

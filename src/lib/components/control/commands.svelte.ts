@@ -31,6 +31,7 @@ import { untrack } from "svelte";
 import { provideContext, registerCommands, registerProvider, type Command, type CommandContext, type CommandProvider } from "$lib/commands/registry.svelte";
 import type { FlowInfo, LiveLayerView } from "$lib/types";
 import type { ControlCtl } from "./control.svelte";
+import { PANIC_KEYS } from "./hotkeys";
 
 interface LayerRef {
   screenId: string;
@@ -47,7 +48,7 @@ export function controlCommands(ctl: ControlCtl, layers: readonly LayerRef[], cu
       title: "Panic: cut everything off air",
       section: "live",
       keyScope: "control",
-      defaultKeys: ["Shift+Escape"],
+      defaultKeys: PANIC_KEYS,
       live: true,
       whileTyping: true,
       confirm: true,

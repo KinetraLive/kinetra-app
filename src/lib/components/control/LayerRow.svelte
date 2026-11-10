@@ -69,7 +69,9 @@
     {/if}
     <span class="names">
       <span class="name">{layer.name}</span>
-      {#if template}<span class="tpl">{template.name}</span>{:else if layer.media && lazy.body}<lazy.body.MediaTransport {ctl} {screenId} {layer} part="file" />{/if}
+      <!-- The second line is there from the first frame (the template list and the media chunk
+           arrive a moment later), so the row never grows under the pointer. -->
+      {#if layer.media && lazy.body}<lazy.body.MediaTransport {ctl} {screenId} {layer} part="file" />{:else}<span class="tpl">{template?.name ?? ""}</span>{/if}
     </span>
     {#if hotkey}<span class="badge mono" title="Hotkey">{hotkey}</span>{/if}
     {#if lazy.body}<lazy.body.MidiChip k={key} />{/if}
@@ -151,6 +153,10 @@
   .tpl {
     color: var(--text-muted);
     font-size: var(--fs-xs);
+  }
+  /* An empty line keeps its height (one line of .names' line-height). */
+  .tpl {
+    min-height: 1.25em;
   }
   .badge {
     flex: none;

@@ -1,12 +1,20 @@
 <!--
   PollLink: where the audience votes. The code (large, mono), the short link with Copy, and the QR
   code (made locally by the core, the same one the graphics get) with Copy image (a 1024 px PNG,
-  so it pastes crisply into slides).
+  so it pastes crisply into slides). The QR's square and its button are there from the first frame
+  (the code arrives a moment later from the core; codes already made are kept for the session),
+  so nothing moves when it does.
 
   Props:
     poll: PollData
 -->
+<script lang="ts" module>
+  /** Voting link → QR image (a data URL), made once per session. */
+  const made = new Map<string, string>();
+</script>
+
 <script lang="ts">
+  import { untrack } from "svelte";
   import Copy from "lucide-svelte/icons/copy";
   import Button from "$lib/components/Button.svelte";
   import { pollQr } from "$lib/api/polls";
@@ -16,12 +24,22 @@
 
   let { poll }: { poll: PollData } = $props();
 
-  let qr = $state("");
+  // The starting value only (a code made earlier); the effect follows the poll from then on.
+  let qr = $state(untrack(() => made.get(poll.url)) ?? "");
   $effect(() => {
     const url = poll.url;
+    const known = made.get(url);
+    if (known) {
+      qr = known;
+      return;
+    }
+    qr = "";
     let live = true;
     pollQr(url).then(
-      (u) => live && (qr = u),
+      (u) => {
+        made.set(url, u);
+        if (live) qr = u;
+      },
       () => live && (qr = ""),
     );
     return () => (live = false);
@@ -67,13 +85,13 @@
         {#snippet icon()}<Copy size={14} />{/snippet}
         Copy link
       </Button>
-      {#if qr}
-        <Button size="sm" onclick={copyImage}>Copy QR image</Button>
-      {/if}
+      <Button size="sm" disabled={!qr} onclick={copyImage}>Copy QR image</Button>
     </div>
   </div>
   {#if qr}
     <img class="qr" src={qr} alt="QR code for {shortUrl(poll.url)}" width="144" height="144" />
+  {:else}
+    <span class="qr" aria-hidden="true"></span>
   {/if}
 </section>
 
@@ -108,6 +126,8 @@
   }
   .qr {
     flex: none;
+    width: 144px;
+    height: 144px;
     border-radius: var(--r-control);
     image-rendering: pixelated;
   }
