@@ -95,8 +95,8 @@ pub fn poll_source_for(state: State<'_, AppState>, poll_id: String) -> Option<St
 
 /// The QR code for a voting link (`data:image/svg+xml,…`), made locally.
 #[tauri::command]
-pub fn poll_qr(text: String) -> String {
-    crate::core::qr::data_url(&text)
+pub async fn poll_qr(text: String) -> AppResult<String> {
+    blocking(move || Ok(crate::core::qr::data_url(&text))).await
 }
 
 /// "Add to screen": the Poll graphic on a screen, bound to the poll source.

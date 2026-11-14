@@ -35,6 +35,8 @@ const app = vi.hoisted(() => ({
 }));
 vi.mock("$lib/api/app", () => app);
 vi.mock("$lib/api/live", () => ({ listScreens: vi.fn(async () => []) }));
+const flowsApi = vi.hoisted(() => ({ runFlow: vi.fn(async (_id: string) => {}) }));
+vi.mock("$lib/api/flows", () => flowsApi);
 const outputsApi = vi.hoisted(() => ({
   listOutputs: vi.fn(async () => [] as OutputStatus[]),
   allOutputsOff: vi.fn(async () => {}),
@@ -224,6 +226,26 @@ describe("buildMenuSpec", () => {
     spec = buildMenuSpec(menuInput(false));
     expect(itemOf(spec, "show.take").enabled).toBe(true);
     expect(itemOf(spec, "show.clear").enabled).toBe(false);
+  });
+
+  it("Show › Go keeps the project's cues on other pages (a page switch doesn't change the menu); a click runs the flow", async () => {
+    const at = (path: string) => ({ path, name: "A", createdAt: "", settings: { port: 7770, lanAccess: false, defaultResolution: { width: 1920, height: 1080 } } });
+    project.current = at("C:\\a");
+    keep(provideContext({ route: "control", project: true }));
+    const unmount = registerCommands([
+      cmd("cue.go:f1", { title: "GO {cue}", params: () => ({ cue: "Intro" }), defaultKeys: ["F5"] }),
+    ]);
+    const inControl = menu(buildMenuSpec(menuInput(false)), "menu.show.go");
+    expect(items(inControl).map((i) => i.id)).toEqual(["cue.go:f1"]);
+    // Leaving Control: its commands go, the menu stays the same.
+    unmount();
+    keep(provideContext({ route: "screens" }));
+    expect(menu(buildMenuSpec(menuInput(false)), "menu.show.go")).toEqual(inControl);
+    expect(await runMenuCommand("cue.go:f1")).toBe(true);
+    expect(flowsApi.runFlow).toHaveBeenCalledWith("f1");
+    // Another project's menu doesn't show them.
+    project.current = at("C:\\b");
+    expect(items(menu(buildMenuSpec(menuInput(false)), "menu.show.go"))).toEqual([]);
   });
 
   it("File › Open recent lists the other recent projects, newest first; missing ones disabled", () => {

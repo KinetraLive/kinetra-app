@@ -137,7 +137,8 @@ export function buildMenuSpec(input: MenuInput): MenuSpec {
     item(input, "live.clearAll", { text: "Clear all" }),
     item(input, "live.panic", { text: "Panic" }),
     SEP,
-    // Without cues (outside Control) a disabled, empty "Go" keeps the menu's shape.
+    // Cues on every page (sync.svelte.ts keeps Control's last ones); without any, a disabled,
+    // empty "Go" keeps the menu's shape.
     submenu("menu.show.go", t("Go"), cues),
   ]);
 

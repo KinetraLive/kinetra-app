@@ -19,6 +19,7 @@
 import { untrack } from "svelte";
 import { on, toAppError } from "$lib/api";
 import { closeRequestAck, setAppMenu } from "$lib/api/app";
+import { runFlow } from "$lib/api/flows";
 import { menuLabel } from "$lib/components/outputs/labels";
 import { uiMode } from "$lib/stores/mode.svelte";
 import { prefs } from "$lib/stores/prefs.svelte";
@@ -30,14 +31,54 @@ import { commands, currentContext, getCommand, isAllowed, registerCommands, regi
 import { appCommands, OUTPUT_PREFIX, outputsProvider, recentsProvider } from "./commands";
 import { buildMenuSpec, type MenuInput } from "./spec";
 
+/**
+ * Show › Go on every page: Control registers its cues while it is mounted; on other pages the
+ * menu keeps the open project's last cue items (title and order as Control had them; a click runs
+ * `runFlow`, the action Control's GO uses). So a page switch doesn't change the menu, and the
+ * native menu (main-thread work every IPC call waits behind) isn't touched at all (perf pass).
+ */
+let keptCues: { path: string; cues: Command[] } | null = null;
+
+function keepCue(c: Command): Command {
+  const flowId = c.id.slice("cue.go:".length);
+  const params = c.params?.();
+  return {
+    id: c.id,
+    title: c.title,
+    params: () => params ?? {},
+    section: c.section,
+    icon: c.icon,
+    defaultKeys: c.defaultKeys,
+    live: true,
+    run: () => runFlow(flowId).then(() => {}),
+  };
+}
+
+/** The menu's cue items in this context (see `keptCues`). */
+function menuCues(route: string | null, list: readonly Command[]): Command[] {
+  const path = project.current?.path ?? null;
+  const live = list.filter((c) => c.id.startsWith("cue.go:"));
+  if (!path) return live;
+  if (route === "control" || live.length > 0) {
+    keptCues = { path, cues: live.map(keepCue) };
+    return live;
+  }
+  return keptCues?.path === path ? keptCues.cues : live;
+}
+
+/** A kept cue item outside Control (its command isn't registered there). */
+const keptCommand = (id: string) => keptCues?.cues.find((c) => c.id === id);
+
 /** What `buildMenuSpec` reads, from the live registry and stores (reactive in an effect). */
 export function menuInput(mac = isMac()): MenuInput {
   const ctx = currentContext();
   const list = commands();
   const recents = recentsProvider.items(ctx);
+  const cues = menuCues(ctx.route, list);
   const byId = new Map<string, Command>();
   for (const c of list) byId.set(c.id, c);
   for (const c of recents) byId.set(c.id, c);
+  for (const c of cues) if (!byId.has(c.id)) byId.set(c.id, c);
   const configs = prefs.value?.outputs ?? [];
   const outputs = outputsProvider.items(ctx).map((c) => {
     const o = configs.find((x) => OUTPUT_PREFIX + x.id === c.id);
@@ -48,8 +89,9 @@ export function menuInput(mac = isMac()): MenuInput {
     ctx,
     mac,
     command: (id) => byId.get(id),
-    keys: keysFor,
-    cues: list.filter((c) => c.id.startsWith("cue.go:")),
+    // Kept cues aren't registered outside Control: their own keys are the fallback.
+    keys: (id) => keysFor(id, byId.get(id)?.defaultKeys),
+    cues,
     recents,
     outputs,
     uiMode: uiMode(),
@@ -59,7 +101,7 @@ export function menuInput(mac = isMac()): MenuInput {
 
 /** Runs a menu item's command (see the header). True when it ran. */
 export async function runMenuCommand(id: string): Promise<boolean> {
-  const c = getCommand(id);
+  const c = getCommand(id) ?? keptCommand(id);
   const ctx = currentContext();
   if (!c?.run || !isAllowed(c, ctx)) return false;
   try {

@@ -325,17 +325,27 @@ pub fn load(id: &str) -> AppResult<Manifest> {
 }
 
 /// The recipes with valid manifests, in gallery order (invalid ones are logged and left out).
+/// Built once: loading validates every preset a recipe names, and the embedded files never
+/// change while the app runs.
 pub fn list() -> Vec<RecipeInfo> {
-    ids()
-        .into_iter()
-        .filter_map(|id| match load(&id) {
-            Ok(m) => Some(info(&m)),
-            Err(e) => {
-                tracing::warn!("{e}");
-                None
-            }
-        })
-        .collect()
+    static LIST: std::sync::OnceLock<Vec<RecipeInfo>> = std::sync::OnceLock::new();
+    fn build() -> Vec<RecipeInfo> {
+        ids()
+            .into_iter()
+            .filter_map(|id| match load(&id) {
+                Ok(m) => Some(info(&m)),
+                Err(e) => {
+                    tracing::warn!("{e}");
+                    None
+                }
+            })
+            .collect()
+    }
+    // Tests may install fixture presets (per thread), which loading validates against.
+    if cfg!(test) {
+        return build();
+    }
+    LIST.get_or_init(build).clone()
 }
 
 fn info(m: &Manifest) -> RecipeInfo {

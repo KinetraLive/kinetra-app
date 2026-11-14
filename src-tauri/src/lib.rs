@@ -275,10 +275,11 @@ pub fn run() {
 
             t.step("window");
             perf::setup_done(t);
+            perf::start_heartbeat(app.handle().clone());
             commands::app::show_if_never_shown(app.handle().clone(), commands::app::MAIN_WINDOW);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(perf::timed(tauri::generate_handler![
             commands::app::app_info,
             perf::startup_report,
             perf::perf_log,
@@ -505,7 +506,7 @@ pub fn run() {
             commands::templates::preview_draft,
             commands::templates::preview_show,
             commands::templates::preview_hide,
-        ])
+        ]))
         .build(tauri::generate_context!());
 
     let app = match app {

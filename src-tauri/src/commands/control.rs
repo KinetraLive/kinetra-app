@@ -83,6 +83,7 @@ pub fn save_panel(state: State<'_, AppState>, doc: PanelDoc) -> AppResult<PanelV
 
 /// What the panel editor's pickers offer: screens and layers, cues, table sources' rows.
 #[tauri::command]
-pub fn panel_targets(state: State<'_, AppState>) -> AppResult<PanelTargets> {
-    state.panel_targets()
+pub async fn panel_targets(state: State<'_, AppState>) -> AppResult<PanelTargets> {
+    let state = state.inner().clone();
+    blocking(move || state.panel_targets()).await
 }

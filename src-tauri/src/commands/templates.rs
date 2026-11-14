@@ -243,19 +243,24 @@ pub async fn delete_template(state: State<'_, AppState>, id: String) -> AppResul
     .await
 }
 
+/// Async like every command that does real work: sync commands run on Tauri's main thread,
+/// which every IPC request and reply passes through (the first call builds the cached list).
 #[tauri::command]
-pub fn list_presets() -> AppResult<Vec<PresetInfo>> {
-    Ok(presets::list())
+pub async fn list_presets() -> AppResult<Vec<PresetInfo>> {
+    blocking(|| Ok(presets::list())).await
 }
 
 /// The template code editor's "Format HTML and CSS": both pretty-printed
 /// (`core::template_format`, the same code AI results go through). Pure: no project needed.
 #[tauri::command]
-pub fn format_template_code(html: String, css: String) -> FormattedCode {
-    FormattedCode {
-        html: crate::core::template_format::format_html(&html),
-        css: crate::core::template_format::format_css(&css),
-    }
+pub async fn format_template_code(html: String, css: String) -> AppResult<FormattedCode> {
+    blocking(move || {
+        Ok(FormattedCode {
+            html: crate::core::template_format::format_html(&html),
+            css: crate::core::template_format::format_css(&css),
+        })
+    })
+    .await
 }
 
 /// [`format_template_code`]'s answer.
@@ -292,10 +297,22 @@ fn load_preview(state: &AppState, id: &str) -> AppResult<LiveLayerView> {
 
 /// Applies unsaved editor changes to the preview layer. `invalid` if a variable value fails
 /// validation (nothing is applied then).
+///
+/// Off the main thread (a draft re-validates up to 256 KB of HTML and CSS). Drafts still apply
+/// in the order they arrive, as they did on the main thread: each takes [`DRAFTS`] (tokio's
+/// mutex is fair: first come, first served) before its blocking work.
 #[tauri::command]
-pub fn preview_draft(state: State<'_, AppState>, draft: TemplateDraft) -> AppResult<LiveLayerView> {
-    apply_draft(&state, draft)
+pub async fn preview_draft(
+    state: State<'_, AppState>,
+    draft: TemplateDraft,
+) -> AppResult<LiveLayerView> {
+    let _turn = DRAFTS.lock().await;
+    let state = state.inner().clone();
+    blocking(move || apply_draft(&state, draft)).await
 }
+
+/// Orders [`preview_draft`] calls.
+static DRAFTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn apply_draft(state: &AppState, draft: TemplateDraft) -> AppResult<LiveLayerView> {
     state.project_dir()?;

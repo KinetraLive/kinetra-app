@@ -11,14 +11,82 @@
 //! Perf mode (`KINETRA_PERF=1`, [`perf::enabled`]): `startup_report` tells the page, which then
 //! records IPC calls, page switches and preview loads and sends them in batches to
 //! `perf_log`, one log line each. Without it the page records nothing.
+//!
+//! Perf mode also watches Tauri's main thread, which every IPC request and reply passes through
+//! on Windows (a busy main thread delays every call in flight):
+//! - [`timed`] wraps the invoke handler: a command that keeps the main thread ≥ 2 ms is logged as
+//!   `perf: main thread <cmd> <ms>` (sync commands run there in full; async ones only dispatch);
+//! - [`start_heartbeat`]: a thread posts a no-op to the main thread every 50 ms and logs
+//!   `perf: main thread stall <ms>` when it ran ≥ 16 ms late (menus, window messages, …).
 
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
-use tauri::WebviewWindow;
+use tauri::ipc::Invoke;
+use tauri::{AppHandle, Runtime, WebviewWindow};
 
 use crate::core::perf::{self, Phases};
+
+/// Commands that keep the main thread at least this long are logged (perf mode).
+const MAIN_THREAD_LOG: Duration = Duration::from_millis(2);
+/// Heartbeat period and the lateness that counts as a stall.
+const HEARTBEAT: Duration = Duration::from_millis(50);
+const STALL: Duration = Duration::from_millis(16);
+
+/// The invoke handler, timed in perf mode (off: one cached bool check per call).
+pub fn timed<R: Runtime>(
+    handler: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if !perf::enabled() {
+            return handler(invoke);
+        }
+        let cmd = invoke.message.command().to_string();
+        let t = Instant::now();
+        let handled = handler(invoke);
+        let d = t.elapsed();
+        if d >= MAIN_THREAD_LOG {
+            tracing::info!("perf: main thread {cmd} {:.1} ms", perf::ms(d));
+        }
+        handled
+    }
+}
+
+/// Perf mode only: the main-thread heartbeat (one thread, for the app's lifetime).
+pub fn start_heartbeat<R: Runtime>(app: AppHandle<R>) {
+    if !perf::enabled() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("perf-heartbeat".into())
+        .spawn(move || loop {
+            std::thread::sleep(HEARTBEAT);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let sent = Instant::now();
+            if app
+                .run_on_main_thread(move || {
+                    let _ = tx.send(sent.elapsed());
+                })
+                .is_err()
+            {
+                return; // the event loop is gone
+            }
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(late) if late >= STALL => {
+                    tracing::info!("perf: main thread stall {:.1} ms", perf::ms(late));
+                }
+                Ok(_) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    tracing::info!("perf: main thread stall over 10 s");
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("perf: couldn't start the main-thread heartbeat: {e}");
+    }
+}
 
 struct Marks {
     /// When `run()` began.
@@ -204,9 +272,136 @@ pub async fn perf_log(entries: Vec<PerfEntry>) {
     }
 }
 
+/// The only commands allowed to be sync (`pub fn`, so Tauri runs them on the main thread, which
+/// every IPC request and reply passes through on Windows). Each was reviewed as in-memory and
+/// quick. Anything that reads or writes files, parses embedded files, renders or validates
+/// templates belongs in an `async` command with its work in `blocking` (CLAUDE.md "Rust").
+/// A new sync command fails `sync_commands_are_reviewed` until it is added here on purpose.
+#[cfg(test)]
+const SYNC_ALLOWED: &[&str] = &[
+    // app and windows (menu and window calls belong on the main thread)
+    "app_info",
+    "close_request_ack",
+    "exit_app",
+    "set_app_menu",
+    "set_zoom",
+    "toggle_fullscreen",
+    // cancels and flags
+    "ai_cancel",
+    "ai_jobs",
+    "ai_limits",
+    "cancel_import",
+    "cancel_move",
+    "cloud_links",
+    "sign_in_cancel",
+    "subscribe_flow_debug",
+    "unsubscribe_flow_debug",
+    // in-memory state (stores, coalesced writes)
+    "current_project",
+    "get_controls",
+    "get_panel",
+    "get_prefs",
+    "get_ui_state",
+    "list_recents",
+    "clear_recents",
+    "remove_recent",
+    "list_styles",
+    "poll_source_for",
+    "save_controls",
+    "save_panel",
+    "set_prefs",
+    "set_ui_state",
+    // live actions: in-memory, immediate (the operator's take / clear path)
+    "list_screens",
+    "live_clear",
+    "live_clear_all",
+    "live_hide",
+    "live_panic",
+    "live_screen",
+    "live_set_fields",
+    "live_show",
+    "media_control",
+    "osc_status",
+    "preview_hide",
+    "preview_show",
+    "preview_view",
+    "run_flow",
+    "server_status",
+    "set_layer_rect",
+    "set_studio",
+    "stop_flow",
+    "studio_op",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every `#[tauri::command] pub fn <name>` under `src/` (sync commands).
+    fn sync_commands() -> Vec<String> {
+        let mut out = Vec::new();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for entry in walkdir::WalkDir::new(root)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            if entry.path().extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let mut after_attr = false;
+            for line in text.lines().map(str::trim) {
+                if line == "#[tauri::command]" {
+                    after_attr = true;
+                    continue;
+                }
+                if after_attr {
+                    if line.starts_with("#[") || line.starts_with("///") {
+                        continue;
+                    }
+                    if let Some(rest) = line.strip_prefix("pub fn ") {
+                        let name: String = rest
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric() || *c == '_')
+                            .collect();
+                        out.push(name);
+                    }
+                    after_attr = false;
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn sync_commands_are_reviewed() {
+        let found = sync_commands();
+        assert!(
+            found.len() > 10,
+            "the scan found {} sync commands",
+            found.len()
+        );
+        let unreviewed: Vec<&String> = found
+            .iter()
+            .filter(|c| !SYNC_ALLOWED.contains(&c.as_str()))
+            .collect();
+        assert!(
+            unreviewed.is_empty(),
+            "sync commands run on the main thread; make these async (work in `blocking`) or \
+             review them into perf::SYNC_ALLOWED: {unreviewed:?}"
+        );
+        let stale: Vec<&&str> = SYNC_ALLOWED
+            .iter()
+            .filter(|c| !found.iter().any(|f| f == *c))
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "no longer sync, remove from SYNC_ALLOWED: {stale:?}"
+        );
+    }
 
     #[test]
     fn marks_count_from_the_process_start() {

@@ -127,7 +127,7 @@ pub fn unsubscribe_flow_debug(state: State<'_, AppState>, id: String) -> AppResu
 
 /// The built-in flow templates (gallery order).
 #[tauri::command]
-pub fn list_flow_templates() -> Vec<crate::core::model::FlowTemplateInfo> {
+pub async fn list_flow_templates() -> Vec<crate::core::model::FlowTemplateInfo> {
     crate::core::flow_templates::list()
 }
 

@@ -330,16 +330,27 @@ fn read_look(id: &str, vid: &str) -> Option<(String, String)> {
 
 /// Presets with valid files, in gallery order. Invalid ones are logged and left out.
 pub fn list() -> Vec<PresetInfo> {
-    ids()
-        .into_iter()
-        .filter_map(|id| match load(&id) {
-            Ok(p) => Some(p.info),
-            Err(e) => {
-                tracing::warn!("{e}");
-                None
-            }
-        })
-        .collect()
+    // Built once: each load reads and hardens every look (~98 of them), and the embedded files
+    // never change while the app runs (the perf pass measured ~290 ms per call in a debug build).
+    static LIST: OnceLock<Vec<PresetInfo>> = OnceLock::new();
+    fn build() -> Vec<PresetInfo> {
+        ids()
+            .into_iter()
+            .filter_map(|id| match load(&id) {
+                Ok(p) => Some(p.info),
+                Err(e) => {
+                    tracing::warn!("{e}");
+                    None
+                }
+            })
+            .collect()
+    }
+    // A test's fixture set (per thread) is listed as it is, never cached.
+    #[cfg(test)]
+    if testing::current().is_some() {
+        return build();
+    }
+    LIST.get_or_init(build).clone()
 }
 
 /// Whether `style` is a style id of the library, or a variant some library preset ships (e.g.
