@@ -625,12 +625,14 @@ describe("Control auto-advance", () => {
     expect(screen.queryByRole("dialog", { name: /Auto-advance/ })).toBeNull();
   });
 
-  it("while armed a CSS countdown runs for the remaining time, restarted by source-changed", async () => {
+  it("while armed a CSS countdown runs over the interval from where it is, restarted by source-changed", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     api.listSources.mockResolvedValue([{ ...guests, auto: AUTO, nextAt: 1_004_000 }]);
     await mount([s1()]);
     let bar = strip().querySelector<HTMLElement>("[data-countdown]")!;
-    expect(bar.style.animationDuration).toBe("4000ms");
+    // 4 s left of a 5 s interval: the bar starts 1 s in (a remount continues, never jumps to full).
+    expect(bar.style.animationDuration).toBe("5000ms");
+    expect(bar.style.animationDelay).toBe("-1000ms");
 
     events.handlers.get("source-changed")?.({
       ...guests,
@@ -642,6 +644,7 @@ describe("Control auto-advance", () => {
     await tick();
     bar = strip().querySelector<HTMLElement>("[data-countdown]")!;
     expect(bar.style.animationDuration).toBe("5000ms");
+    expect(bar.style.animationDelay).toBe("0ms");
     expect(strip().textContent).toContain("Linus · Kernel");
     expect(strip().textContent).toContain("3 / 3");
 
