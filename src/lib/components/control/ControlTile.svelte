@@ -21,6 +21,7 @@
     onclear: () => void
 -->
 <script lang="ts">
+  import { revealOnLoad } from "$lib/components/live/reveal";
   import type { Attachment } from "svelte/attachments";
   import Button from "$lib/components/Button.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
@@ -71,6 +72,7 @@
         title="{info.name} preview"
         tabindex="-1"
         sandbox="allow-scripts allow-same-origin"
+        {@attach revealOnLoad}
         style:width="{nativeW}px"
         style:height="{nativeH}px"
         style:transform="scale({scale})"

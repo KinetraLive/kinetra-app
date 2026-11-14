@@ -16,6 +16,7 @@
     children?: Snippet        shown over the checkerboard when there is no iframe (status text)
 -->
 <script lang="ts">
+  import { revealOnLoad } from "$lib/components/live/reveal";
   import type { Snippet } from "svelte";
 
   let {
@@ -81,6 +82,7 @@
       {title}
       tabindex="-1"
       sandbox="allow-scripts allow-same-origin"
+      {@attach revealOnLoad}
       style:width="{width}px"
       style:height="{height}px"
       style:transform="scale({scale})"

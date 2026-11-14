@@ -19,6 +19,7 @@
     track: Attachment        observer registration for the thumbnail box (from the grid)
 -->
 <script lang="ts">
+  import { revealOnLoad } from "$lib/components/live/reveal";
   import type { Attachment } from "svelte/attachments";
   import Copy from "lucide-svelte/icons/copy";
   import IconButton from "$lib/components/IconButton.svelte";
@@ -61,6 +62,7 @@
         title="{info.name} preview"
         tabindex="-1"
         sandbox="allow-scripts allow-same-origin"
+        {@attach revealOnLoad}
         style:width="{nativeW}px"
         style:height="{nativeH}px"
         style:transform="scale({scale})"
