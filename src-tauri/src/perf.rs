@@ -1,8 +1,9 @@
 //! Startup timing and perf mode (kinetra-private `docs/PERF_PASS_PLAN.md`, phase 0).
 //!
 //! Every start writes ONE line once the main window has painted:
-//! `startup: 642.0 ms to the first paint (process → run 21.3, setup 38.4 (…), setup → page
-//! 401.2, page → shown 181.1)`. "page" is the webview's navigation start (the page's
+//! `startup: 642.0 ms to the first paint, from the process start (run +21.3, setup 38.4 (…) until
+//! +62.0, page starts +460.9)`: every mark counts from the process start (the page starts while
+//! the setup hook still runs). "page" is the webview's navigation start (the page's
 //! `performance.timeOrigin`); the window shows after its first paint (`stores/windows.ts`). The
 //! clocks are the system clock on both sides (the process creation time from Windows,
 //! `SystemTime` here, `timeOrigin` in the page), so the steps line up to about a millisecond.
@@ -106,31 +107,30 @@ fn startup_line(
     setup: Option<(&Phases, f64)>,
     page: &PageTiming,
 ) -> String {
-    let shown_at = page.time_origin + page.shown_ms;
+    // Every mark as ms since the process started (else since `run()`): the page starts loading
+    // while the setup hook still runs, so differences between neighbours could be negative.
     let from = process_at.unwrap_or(run_at);
+    let at = |t: f64| t - from;
     let mut parts = Vec::new();
-    if let Some(p) = process_at {
-        parts.push(format!("process → run {:.1}", run_at - p));
+    if process_at.is_some() {
+        parts.push(format!("run +{:.1}", at(run_at)));
     }
-    let mut page_from = run_at;
     if let Some((steps, done)) = setup {
-        parts.push(
-            steps
-                .line("setup")
-                .replacen(": ", " ", 1)
-                .replace(" ms", ""),
-        );
-        page_from = done;
+        let line = steps
+            .line("setup")
+            .replacen(": ", " ", 1)
+            .replace(" ms", "");
+        parts.push(format!("{line} until +{:.1}", at(done)));
     }
-    parts.push(format!(
-        "{} → page {:.1}",
-        if setup.is_some() { "setup" } else { "run" },
-        page.time_origin - page_from
-    ));
-    parts.push(format!("page → shown {:.1}", page.shown_ms));
+    parts.push(format!("page starts +{:.1}", at(page.time_origin)));
+    let shown = at(page.time_origin + page.shown_ms);
     format!(
-        "startup: {:.1} ms to the first paint ({})",
-        shown_at - from,
+        "startup: {shown:.1} ms to the first paint, from the {} ({})",
+        if process_at.is_some() {
+            "process start"
+        } else {
+            "run"
+        },
         parts.join(", ")
     )
 }
@@ -209,7 +209,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_line_splits_the_way_to_the_first_paint() {
+    fn marks_count_from_the_process_start() {
         let page = PageTiming {
             time_origin: 1_000_450.0,
             shown_ms: 180.0,
@@ -217,25 +217,22 @@ mod tests {
         let line = startup_line(Some(1_000_000.0), 1_000_020.0, None, &page);
         assert_eq!(
             line,
-            "startup: 630.0 ms to the first paint (process → run 20.0, run → page 430.0, page → shown 180.0)"
+            "startup: 630.0 ms to the first paint, from the process start (run +20.0, page starts +450.0)"
         );
     }
 
     #[test]
-    fn with_setup_steps_the_page_counts_from_the_setup_end() {
+    fn a_page_starting_during_setup_reads_without_negative_steps() {
+        // The page started at +60, before the setup hook ended at +90.
         let page = PageTiming {
-            time_origin: 1_000_100.0,
+            time_origin: 1_000_060.0,
             shown_ms: 50.0,
         };
         let steps = Phases::start();
-        let line = startup_line(None, 1_000_000.0, Some((&steps, 1_000_040.0)), &page);
-        assert!(
-            line.starts_with("startup: 150.0 ms to the first paint (setup 0.0"),
-            "{line}"
-        );
-        assert!(
-            line.ends_with("setup → page 60.0, page → shown 50.0)"),
-            "{line}"
+        let line = startup_line(None, 1_000_000.0, Some((&steps, 1_000_090.0)), &page);
+        assert_eq!(
+            line,
+            "startup: 110.0 ms to the first paint, from the run (setup 0.0 until +90.0, page starts +60.0)"
         );
     }
 
