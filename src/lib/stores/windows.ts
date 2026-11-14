@@ -2,10 +2,11 @@
 // window (main ⇄ Preferences). The backend sends each change to every app window except the one
 // whose command caused it, so applying it with `set` never echoes an optimistic write back.
 // Also the root layout's other window chores (`startWindow`): showing the window after the first
-// paint and loading the main window's native menu. One lazy chunk, loaded at mount (the picker's
+// paint (then reporting when, for the startup line in the log), and loading the main window's
+// native menu. One lazy chunk, loaded at mount (the picker's
 // budget: one dynamic import in the layout instead of three).
 
-import { on, toAppError } from "$lib/api";
+import { call, on, toAppError } from "$lib/api";
 import { loadMenu } from "$lib/commands/menu/load";
 import { loadLicense } from "$lib/components/license/load";
 import { prefs } from "./prefs.svelte";
@@ -35,6 +36,16 @@ export function syncWindows(): () => void {
 }
 
 /**
+ * Tells the backend when this window showed (its startup line in the log, `src-tauri/src/perf.rs`).
+ * The answer is whether perf mode is on (KINETRA_PERF=1): then the recorder loads (lazy).
+ */
+function reportStartup(shownMs: number) {
+  call<boolean>("startup_report", { timing: { timeOrigin: performance.timeOrigin, shownMs } })
+    .then((on) => (on ? import("$lib/perf/trace").then((m) => m.start()) : undefined))
+    .catch(() => {});
+}
+
+/**
  * The root layout's window setup (every window, at mount): starts the cross-window sync and
  * requests the window module. `show` (after the first paint) shows the window and, in the main
  * window, loads the native menu (lazy, for the app's lifetime). Errors (e.g. a plain browser) are
@@ -55,7 +66,8 @@ export function startWindow(): { stop: () => void; show: () => void } {
             // Licensing: welcome screen, sign-in, notices (a lazy chunk on <body>).
             void loadLicense();
           }
-          return w.show();
+          const shownMs = performance.now();
+          return w.show().then(() => reportStartup(shownMs));
         })
         .catch(() => {}),
   };

@@ -1,5 +1,6 @@
 import * as api from "$lib/api";
 import type { Project, RecentProject } from "$lib/types";
+import { perf } from "$lib/perf/hooks";
 import { uiState } from "./uiState.svelte";
 
 // Re-exported for routes that need only uiState (/flows): importing it through here keeps both
@@ -37,15 +38,18 @@ class ProjectStore {
   }
 
   open(path: string) {
+    perf.opening?.();
     return this.#run(() => api.openProject(path)) as Promise<Project>;
   }
 
   create(parent: string, name: string) {
+    perf.opening?.();
     return this.#run(() => api.createProject(parent, name)) as Promise<Project>;
   }
 
   /** Initializes an empty folder, or a foreign one after the user opted in. */
   init(path: string, name?: string) {
+    perf.opening?.();
     return this.#run(() => api.initProject(path, name)) as Promise<Project>;
   }
 

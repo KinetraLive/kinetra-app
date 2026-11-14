@@ -37,6 +37,7 @@
     setFollowUpOpener,
   } from "$lib/commands/registry.svelte";
   import { conflictText } from "$lib/components/midi/source";
+  import { perf } from "$lib/perf/hooks";
   import { uiMode } from "$lib/stores/mode.svelte";
   import { project } from "$lib/stores/project.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
@@ -155,6 +156,7 @@
   const root = () => (typeof document === "undefined" ? null : document.documentElement);
   beforeNavigate(({ from, to }) => {
     if (!to || from?.url.pathname === to.url.pathname) return;
+    perf.nav?.(to.url.pathname);
     clearTimeout(still);
     root()?.setAttribute("data-switching", "");
   });
@@ -162,6 +164,7 @@
   afterNavigate(({ from, to }) => {
     if (from?.url.pathname === to?.url.pathname) return;
     if (content) content.scrollTop = 0;
+    perf.navigated?.();
     clearTimeout(still);
     still = setTimeout(() => root()?.removeAttribute("data-switching"), SWITCH_STILL_MS);
   });
