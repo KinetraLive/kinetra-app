@@ -6,7 +6,7 @@
 
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixture";
-import { mirrorScreens, open, pollsScenario } from "./harness";
+import { mirrorScreens, open, pollsScenario, studioScenario } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -73,5 +73,23 @@ test("nothing moves when switching between Control and Polls", async ({ page, co
     await page.screenshot({ path: `review/route-switch/polls-${round}.png` });
     expect(await go(page, "Control"), `round ${round}: Polls → Control`).toEqual([]);
     await page.screenshot({ path: `review/route-switch/control-${round}.png` });
+  }
+});
+
+test("Studio mode: nothing moves when switching between Control and Polls", async ({ page, context, server }) => {
+  await mirrorScreens(page, context, server);
+  const polls = pollsScenario("dark");
+  // The Studio stage and row parts are a chunk: each visit once drew Control without them and
+  // swapped them in a moment later.
+  await open(page, "/control", { ...studioScenario("dark", "single"), polls: polls.polls, pollQuota: polls.pollQuota });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(page.getByRole("button", { name: /^Panic/ }).first()).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  await observe(page);
+  await go(page, "Polls");
+  for (let round = 1; round <= 2; round++) {
+    expect(await go(page, "Control"), `round ${round}: Polls → Control`).toEqual([]);
+    await page.screenshot({ path: `review/route-switch/studio-control-${round}.png` });
+    expect(await go(page, "Polls"), `round ${round}: Control → Polls`).toEqual([]);
   }
 });
