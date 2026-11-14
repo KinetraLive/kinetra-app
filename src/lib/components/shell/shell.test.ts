@@ -29,6 +29,7 @@ vi.mock("$lib/api/live", () => api);
 const nav = vi.hoisted(() => ({
   goto: vi.fn(async (_url: string) => {}),
   afterNavigate: vi.fn(),
+  beforeNavigate: vi.fn(),
 }));
 vi.mock("$app/navigation", () => nav);
 
@@ -306,16 +307,41 @@ describe("Sidebar", () => {
   });
 });
 
-describe("AppShell page transition", () => {
-  it("can't change the scroll area or the content width while a page slides in", () => {
-    // Regression: the entry slide moved a min-height:100% box down by --page-shift, a scrollbar
-    // appeared for the animation's duration and the whole page shook sideways on every click.
+describe("AppShell page switches", () => {
+  it("nothing animates: no page entry, and every CSS transition / animation is off while the switch settles", () => {
+    // The page slid and faded in on every switch (owner: an animation that shouldn't be there).
+    const src = readFileSync(join(process.cwd(), "src/lib/components/shell/AppShell.svelte"), "utf8");
+    expect(src).not.toMatch(/\.animate\(/);
+    const css = readFileSync(join(process.cwd(), "src/app.css"), "utf8");
+    expect(css).toMatch(/:root\[data-switching\][^{]*\{\s*transition: none !important;\s*animation: none !important;/);
+
+    vi.useFakeTimers();
+    try {
+      render(AppShell);
+      const before = vi.mocked(nav.beforeNavigate).mock.calls.at(-1)?.[0] as (n: unknown) => void;
+      const after = vi.mocked(nav.afterNavigate).mock.calls.at(-1)?.[0] as (n: unknown) => void;
+      const at = (p: string) => ({ url: new URL(`http://localhost${p}`) });
+      const html = document.documentElement;
+      // Same page (a query change): nothing.
+      before({ from: at("/control"), to: at("/control") });
+      expect(html.hasAttribute("data-switching")).toBe(false);
+      before({ from: at("/control"), to: at("/polls") });
+      expect(html.hasAttribute("data-switching")).toBe(true);
+      after({ from: at("/control"), to: at("/polls") });
+      vi.advanceTimersByTime(599);
+      expect(html.hasAttribute("data-switching")).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(html.hasAttribute("data-switching")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("can't change the scroll area or the content width", () => {
     const src = readFileSync(join(process.cwd(), "src/lib/components/shell/AppShell.svelte"), "utf8");
     const rule = (sel: string) => new RegExp(`\\n {2}${sel} \\{([^}]*)\\}`).exec(src)?.[1] ?? "";
     expect(rule("\\.content")).toMatch(/scrollbar-gutter:\s*stable/);
     expect(rule("\\.page")).toMatch(/overflow-y:\s*clip/);
-    // The animated element is the inner wrapper, inside the clipping one.
-    expect(src).toMatch(/<div class="page">\s*(<!--[\s\S]*?-->\s*)?<div class="page-inner" bind:this=\{pageEl\}>/);
   });
 });
 

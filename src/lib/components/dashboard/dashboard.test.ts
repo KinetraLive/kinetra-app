@@ -50,7 +50,7 @@ vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/templates", () => api);
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/dashboard") } }));
 vi.mock("$lib/projectFlow", () => ({ revealInExplorer: vi.fn() }));
 

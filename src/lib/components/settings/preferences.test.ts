@@ -100,7 +100,7 @@ vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 const nav = vi.hoisted(() => ({
   goto: vi.fn(async (_url: string) => {}),
-  afterNavigate: vi.fn(),
+  afterNavigate: vi.fn(), beforeNavigate: vi.fn(),
   replaceState: vi.fn(),
 }));
 vi.mock("$app/navigation", () => nav);

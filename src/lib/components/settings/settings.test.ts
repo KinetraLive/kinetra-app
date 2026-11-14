@@ -73,7 +73,7 @@ vi.mock("$lib/projectFlow", () => flow);
 const dialog = vi.hoisted(() => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 
-const nav = vi.hoisted(() => ({ goto: vi.fn(async (_url: string) => {}), afterNavigate: vi.fn() }));
+const nav = vi.hoisted(() => ({ goto: vi.fn(async (_url: string) => {}), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/navigation", () => nav);
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/settings") } }));
 

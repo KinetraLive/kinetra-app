@@ -16,8 +16,9 @@
   page, and `control-conflict` toasts (a MIDI input assigned twice ran nothing; links to Preferences >
   MIDI & OSC). While Automation is off (ui-state `control.automationOff`) an amber "Automation off" pill
   sits in the middle of the top bar, linking to Control. On a route change the content scrolls
-  back to the top and the page slides in (entry only: --page-shift + fade over --dur, a
-  compositor-only Web Animation that never blocks input; zero under reduced motion). The page goes
+  back to the top and nothing animates: no page entry, and while the switch settles
+  (SWITCH_STILL_MS) <html data-switching> turns off every CSS transition and animation in the app
+  (owner's decision 2026-11-14; previews are iframes and keep theirs). The page goes
   through SimpleGate (Simple mode shows a hint instead of /flows).
 
   Props:
@@ -25,7 +26,7 @@
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
-  import { afterNavigate, goto } from "$app/navigation";
+  import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { on, openPreferences, toAppError } from "$lib/api";
   import {
@@ -52,6 +53,8 @@
 
   let content: HTMLElement | undefined = $state();
   let pageEl: HTMLElement | undefined = $state();
+  /** How long after a page switch nothing animates (data arriving a moment later included). */
+  const SWITCH_STILL_MS = 600;
   const pinned = $derived(uiState.value?.sidebarPinned ?? false);
   const automationOff = $derived(uiState.value?.control.automationOff ?? false);
 
@@ -146,34 +149,25 @@
     ),
   );
 
-  /** "160ms" / "0.16s" → 160. */
-  function ms(v: string): number {
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) return 0;
-    return v.trim().endsWith("ms") ? n : n * 1000;
-  }
-
-  /** Entry-only page transition: --page-shift slide up + fade, --dur, --ease. */
-  function enterPage(el: HTMLElement) {
-    if (typeof el.animate !== "function") return;
-    const css = getComputedStyle(el);
-    const duration = ms(css.getPropertyValue("--dur"));
-    if (duration <= 0) return;
-    const shift = css.getPropertyValue("--page-shift").trim() || "0px";
-    el.animate(
-      [
-        { opacity: 0, transform: `translateY(${shift})` },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration, easing: css.getPropertyValue("--ease").trim() || "ease-out" },
-    );
-  }
-
+  // Page switches don't animate: from the click until the new page has settled, every CSS
+  // transition and animation in the app is off (app.css `[data-switching]`).
+  let still: ReturnType<typeof setTimeout> | undefined;
+  const root = () => (typeof document === "undefined" ? null : document.documentElement);
+  beforeNavigate(({ from, to }) => {
+    if (!to || from?.url.pathname === to.url.pathname) return;
+    clearTimeout(still);
+    root()?.setAttribute("data-switching", "");
+  });
   // The content pane scrolls, not the window, so SvelteKit's scroll reset doesn't reach it.
   afterNavigate(({ from, to }) => {
     if (from?.url.pathname === to?.url.pathname) return;
     if (content) content.scrollTop = 0;
-    if (pageEl) enterPage(pageEl);
+    clearTimeout(still);
+    still = setTimeout(() => root()?.removeAttribute("data-switching"), SWITCH_STILL_MS);
+  });
+  $effect(() => () => {
+    clearTimeout(still);
+    root()?.removeAttribute("data-switching");
   });
 </script>
 
@@ -246,8 +240,7 @@
   .page {
     display: grid;
     min-height: 100%;
-    /* The entry animation moves .page-inner down by --page-shift; clip that instead of letting
-       it grow the scroll area. Horizontal overflow stays visible. */
+    /* Clipped vertically (never grows the scroll area); horizontal overflow stays visible. */
     overflow-x: visible;
     overflow-y: clip;
   }

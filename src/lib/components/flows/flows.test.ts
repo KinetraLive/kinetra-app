@@ -68,7 +68,7 @@ vi.mock("$lib/api/templates", () => api);
 vi.mock("$lib/api/automation", () => api);
 vi.mock("$lib/api/recipes", () => api);
 vi.mock("$lib/api/flows", () => api);
-const navigation = vi.hoisted(() => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
+const navigation = vi.hoisted(() => ({ goto: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/navigation", () => navigation);
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/control") } }));
 

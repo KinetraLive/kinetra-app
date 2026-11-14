@@ -37,7 +37,7 @@ vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/license", () => ({ licenseView: () => new Promise(() => {}) }));
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/templates") } }));
 
 // Every preview box is "in the viewport" as soon as it is observed.

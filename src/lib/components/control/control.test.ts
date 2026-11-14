@@ -87,7 +87,7 @@ vi.mock("$lib/api/flows", () => api);
 vi.mock("$lib/components/sheet/SheetEditor.svelte", async () => ({
   default: (await import("../fields/SheetStub.test.svelte")).default,
 }));
-vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/control") } }));
 
 // Observers: tests drive intersections by hand.
