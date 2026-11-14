@@ -323,3 +323,42 @@ describe("layer boxes (rect)", () => {
     expect(count()).toBe(n);
   });
 });
+
+describe("app previews (?mute=1): graphics already on air don't fly in again", () => {
+  /** Every root reports one finite animation (`fin` = it was finished at once: shown settled). */
+  function stubAnims() {
+    const fin = vi.fn();
+    const proto = Element.prototype as unknown as { getAnimations?: unknown };
+    proto.getAnimations = () => [{ effect: { getComputedTiming: () => ({ iterations: 1 }) }, finish: fin, finished: new Promise(() => {}) }];
+    return { fin, restore: () => delete proto.getAnimations };
+  }
+
+  it("the first snapshot shows on-air layers settled; a later take still animates", async () => {
+    const { fin, restore } = stubAnims();
+    try {
+      const app = new App(new Stage(document.body), () => {}, true);
+      app.handle({ t: "snapshot", screen, layers: [layer(), layer({ id: "off", state: "out" })] });
+      await vi.waitFor(() => expect(fin).toHaveBeenCalled());
+      const settled = fin.mock.calls.length;
+      // The off-air layer taken while the preview is open: its in-animation plays.
+      app.handle({ t: "state", layerId: "off", state: "in" });
+      app.handle({ t: "layer", layer: layer({ id: "new", templateRev: 2 }) });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(fin.mock.calls.length).toBe(settled);
+    } finally {
+      restore();
+    }
+  });
+
+  it("OBS / vMix pages (no ?mute=1) play the in-animation on load, as before", async () => {
+    const { fin, restore } = stubAnims();
+    try {
+      const { app } = setup();
+      app.handle({ t: "snapshot", screen, layers: [layer()] });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(fin).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+});

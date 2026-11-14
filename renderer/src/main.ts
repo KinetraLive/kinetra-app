@@ -39,7 +39,7 @@ function start() {
       : (console.warn("renderer: no screen id in the URL"), show("no screen id", "#b45309"));
   if (q.has("output")) import("./output").then((o) => go(o.output(q, unknown)), console.warn);
   else {
-    const app = new App(new Stage(document.body), unknown);
+    const app = new App(new Stage(document.body), unknown, q.get("mute") == "1");
     go((m) => app.handle(m));
   }
 }
