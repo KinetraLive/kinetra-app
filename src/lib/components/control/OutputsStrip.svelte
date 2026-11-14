@@ -3,12 +3,20 @@
   per output on air (a red TallyDot, its name and the screen it shows, or "Test pattern"; an NDI®
   output only while a receiver has it), and amber warnings for the ones that can't show ("Output 2:
   display disconnected", "Output 2: screen not found", "Kinetra Main: NDI® Runtime not installed").
-  Follows `outputs-changed`; renders nothing while no output is on.
+  Follows `outputs-changed`; renders nothing while no output is on. Starts from the status it last
+  saw (this session), so returning to Control draws the strip in the first frame instead of
+  pushing the page down when `listOutputs` answers.
   "Outputs" opens Preferences › Outputs.
 
   Props:
     ctl: ControlCtl   (screen names)
 -->
+<script lang="ts" module>
+  import type { OutputStatus as Status } from "$lib/types";
+  /** The status as last seen (any visit). */
+  let lastStatus: readonly Status[] = [];
+</script>
+
 <script lang="ts">
   import TriangleAlert from "lucide-svelte/icons/triangle-alert";
   import { onMount } from "svelte";
@@ -22,14 +30,15 @@
 
   let { ctl }: { ctl: ControlCtl } = $props();
 
-  let status = $state.raw<readonly OutputStatus[]>([]);
+  let status = $state.raw<readonly OutputStatus[]>(lastStatus);
+  const put = (s: readonly OutputStatus[]) => {
+    status = s;
+    lastStatus = s;
+  };
 
   onMount(() => {
-    const off = on("outputs-changed", (s) => (status = s));
-    listOutputs().then(
-      (s) => (status = s),
-      () => {},
-    );
+    const off = on("outputs-changed", put);
+    listOutputs().then(put, () => {});
     return off;
   });
 

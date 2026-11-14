@@ -39,7 +39,22 @@ async function go(page: Page, link: string): Promise<string[]> {
 test("nothing moves when switching between Control and Polls", async ({ page, context, server }) => {
   await mirrorScreens(page, context, server);
   // The polls come from the server: a realistic round trip, so a page that waits for it shows.
-  await open(page, "/control", { ...pollsScenario("dark"), slow: { list_polls: 400, polls_quota: 400 } });
+  // With outputs: Control's outputs strip once appeared a moment after the page and pushed it down.
+  const out = (id: string, name: string, kind: "display" | "ndi", screenId: string) => ({
+    id, kind, name, enabled: true,
+    display: kind === "ndi" ? { id: "", name: "", edidKey: "", width: 0, height: 0 } : { id: "d-" + id, name: "ASUS", edidKey: "d-" + id, width: 1920, height: 1080 },
+    screenId, mode: "fill" as const, background: { kind: "black" as const }, keyOf: null, alwaysOnTop: false,
+    ...(kind === "ndi" ? { ndi: { rate: "50", alpha: true, premultiplied: false, groups: null, bus: "program" } } : {}),
+  });
+  const disp = (id: string) => ({ id, name: "ASUS", edidKey: id, x: 0, y: 0, width: 1920, height: 1080, refreshHz: 60, primary: false, hasMainWindow: false });
+  await open(page, "/control", {
+    ...pollsScenario("dark"),
+    slow: { list_polls: 400, polls_quota: 400 },
+    displays: [disp("d-out1fill00")],
+    outputs: [out("out1fill00", "Program fill", "display", "s1main01ab"), out("ndi1main00", "Kinetra Main", "ndi", "s1main01ab")] as never,
+  });
+  // Real motion settings (the harness opens with reduced motion, which hid an entry animation).
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(page.getByRole("button", { name: /^Panic/ }).first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1500);
   await observe(page);

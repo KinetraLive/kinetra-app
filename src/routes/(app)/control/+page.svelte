@@ -34,6 +34,12 @@
   single view has exactly one preview (two in Studio mode: Preview and Program); nothing runs at
   rest (edits debounce only while typing).
 -->
+<script lang="ts" module>
+  /** The outputs strip (a lazy chunk), kept once loaded: a return visit draws it in the first
+   *  frame instead of pushing the page down a moment later. */
+  const outputsStrip = $state<{ C: typeof import("$lib/components/control/OutputsStrip.svelte").default | null }>({ C: null });
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import Monitor from "lucide-svelte/icons/monitor";
@@ -80,6 +86,15 @@
     else body?.style.removeProperty("--panel-w");
   }
   const studio = ctl.studio;
+
+  // The outputs strip's chunk, requested once this machine has outputs.
+  $effect(() => {
+    if (!prefs.value?.outputs?.length || outputsStrip.C) return;
+    void import("$lib/components/control/OutputsStrip.svelte").then(
+      (m) => (outputsStrip.C = m.default),
+      () => {},
+    );
+  });
 
   // Studio mode: its chunk (stage, palette commands) and the screens' Previews, only while on.
   $effect(() => {
@@ -129,7 +144,7 @@
 <div class="control">
   <ControlToolbar {ctl} />
   {#if prefs.value?.outputs?.length}
-    {#await import("$lib/components/control/OutputsStrip.svelte") then m}<m.default {ctl} />{/await}
+    {#if outputsStrip.C}<outputsStrip.C {ctl} />{/if}
   {/if}
 
   {#if live.loaded && ctl.screens.length === 0}
