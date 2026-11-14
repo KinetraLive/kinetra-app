@@ -9,7 +9,12 @@
 //!   accelerators (Ctrl → CmdOrCtrl).
 //!
 //! The last spec and a map id → handle are kept: a spec with the same structure (kinds, ids and
-//! order) updates text / enabled / checked / keys in place; anything else rebuilds the menu.
+//! order) updates text / enabled / checked / keys in place. With the same top-level menus, a menu
+//! whose inside changed (Show › Go lists Control's cues only while Control is open, recent
+//! projects, outputs) is emptied and refilled in place. Only a different set of top-level menus
+//! rebuilds the menu: on Windows that replaces the menu bar, which disappears for a moment, so the
+//! page area grows and shrinks by its height (the whole app jumped on every switch to or from
+//! Control).
 //! Clicks emit `menu` `{ id }` to the main window.
 
 use std::collections::HashMap;
@@ -78,22 +83,54 @@ enum Shape<'a> {
     Predefined(MenuPredefined),
 }
 
-fn shape(spec: &MenuSpec) -> Vec<Shape<'_>> {
-    fn walk<'a>(sub: &'a MenuSubmenu, out: &mut Vec<Shape<'a>>) {
-        out.push(Shape::Open(&sub.id));
-        for node in &sub.items {
-            match node {
-                MenuNode::Item(i) => out.push(Shape::Item(&i.id, i.checked.is_some())),
-                MenuNode::Submenu(s) => walk(s, out),
-                MenuNode::Separator => out.push(Shape::Separator),
-                MenuNode::Predefined { item } => out.push(Shape::Predefined(*item)),
-            }
+/// One submenu's structure (see [`shape`]).
+fn sub_shape(sub: &MenuSubmenu) -> Vec<Shape<'_>> {
+    let mut out = Vec::new();
+    walk_shape(sub, &mut out);
+    out
+}
+
+fn walk_shape<'a>(sub: &'a MenuSubmenu, out: &mut Vec<Shape<'a>>) {
+    out.push(Shape::Open(&sub.id));
+    for node in &sub.items {
+        match node {
+            MenuNode::Item(i) => out.push(Shape::Item(&i.id, i.checked.is_some())),
+            MenuNode::Submenu(s) => walk_shape(s, out),
+            MenuNode::Separator => out.push(Shape::Separator),
+            MenuNode::Predefined { item } => out.push(Shape::Predefined(*item)),
         }
-        out.push(Shape::Close);
     }
+    out.push(Shape::Close);
+}
+
+/// The same top-level menus (ids, in order): a menu whose inside changed can be refilled in place.
+pub fn same_top_level(a: &MenuSpec, b: &MenuSpec) -> bool {
+    a.menus.len() == b.menus.len() && a.menus.iter().zip(&b.menus).all(|(x, y)| x.id == y.id)
+}
+
+/// Same kinds and ids in the same order within one submenu.
+pub fn same_sub_structure(a: &MenuSubmenu, b: &MenuSubmenu) -> bool {
+    sub_shape(a) == sub_shape(b)
+}
+
+/// Every item and submenu id inside `sub` (not `sub` itself).
+fn ids_within(sub: &MenuSubmenu, out: &mut Vec<String>) {
+    for node in &sub.items {
+        match node {
+            MenuNode::Item(i) => out.push(i.id.clone()),
+            MenuNode::Submenu(s) => {
+                out.push(s.id.clone());
+                ids_within(s, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn shape(spec: &MenuSpec) -> Vec<Shape<'_>> {
     let mut out = Vec::new();
     for m in &spec.menus {
-        walk(m, &mut out);
+        walk_shape(m, &mut out);
     }
     out
 }
@@ -251,6 +288,16 @@ pub fn set_app_menu(app: AppHandle, menus: State<'_, MenuState>, spec: MenuSpec)
             return Ok(());
         }
     }
+    if let Some(built) = g.as_mut() {
+        if same_top_level(&built.spec, &spec) && refill_changed(&app, built, &spec)? {
+            built.spec = spec;
+            tracing::debug!(
+                "menu: refilled in place in {:.2} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+            return Ok(());
+        }
+    }
     let mut handles = HashMap::new();
     let menu = build(&app, &spec, &mut handles)?;
     install(&app, menu)?;
@@ -316,13 +363,56 @@ fn build(
     Ok(menu)
 }
 
+/// Same top-level menus: each one with the same structure gets its in-place updates; each one
+/// whose inside changed is emptied and refilled, keeping the menu bar. `false`: a top-level
+/// handle is missing (the caller rebuilds).
+fn refill_changed(app: &AppHandle, built: &mut Built, spec: &MenuSpec) -> tauri::Result<bool> {
+    let old = built.spec.clone();
+    for (a, b) in old.menus.iter().zip(&spec.menus) {
+        if same_sub_structure(a, b) {
+            let mut list = Vec::new();
+            diff_sub(a, b, MAC, &mut list);
+            for c in &list {
+                apply_change(&built.handles, c)?;
+            }
+            continue;
+        }
+        let Some(Handle::Sub(top)) = built.handles.get(&b.id) else {
+            return Ok(false);
+        };
+        let top = top.clone();
+        let mut gone = Vec::new();
+        ids_within(a, &mut gone);
+        for id in &gone {
+            built.handles.remove(id);
+        }
+        while top.remove_at(0)?.is_some() {}
+        fill(app, &top, &b.items, &mut built.handles)?;
+        top.set_text(&b.text)?;
+        top.set_enabled(b.enabled)?;
+    }
+    Ok(true)
+}
+
 fn build_sub(
     app: &AppHandle,
     sub: &MenuSubmenu,
     handles: &mut HashMap<String, Handle>,
 ) -> tauri::Result<Submenu<Wry>> {
     let s = Submenu::with_id(app, sub.id.as_str(), &sub.text, sub.enabled)?;
-    for node in &sub.items {
+    fill(app, &s, &sub.items, handles)?;
+    handles.insert(sub.id.clone(), Handle::Sub(s.clone()));
+    Ok(s)
+}
+
+/// Appends `items` to `s` (nested submenus built), recording their handles.
+fn fill(
+    app: &AppHandle,
+    s: &Submenu<Wry>,
+    items: &[MenuNode],
+    handles: &mut HashMap<String, Handle>,
+) -> tauri::Result<()> {
+    for node in items {
         match node {
             MenuNode::Item(i) => {
                 let text = display_text(i, MAC);
@@ -359,8 +449,7 @@ fn build_sub(
             MenuNode::Predefined { item } => s.append(&predefined(app, *item)?)?,
         }
     }
-    handles.insert(sub.id.clone(), Handle::Sub(s.clone()));
-    Ok(s)
+    Ok(())
 }
 
 fn predefined(app: &AppHandle, item: MenuPredefined) -> tauri::Result<PredefinedMenuItem<Wry>> {
@@ -517,6 +606,42 @@ mod tests {
         let mut e = spec();
         e.menus.swap(1, 2);
         assert!(!same_structure(&a, &e));
+    }
+
+    #[test]
+    fn a_changed_inside_keeps_the_menu_bar() {
+        // Show › Go lists cues only while Control is open: same top-level menus, so only the
+        // changed menu is refilled (a rebuild replaces the Windows menu bar and the page jumps).
+        let a = spec();
+        let mut c = spec();
+        if let MenuNode::Submenu(r) = &mut c.menus[0].items[1] {
+            r.items.push(item("recent.b", "Show B", None));
+        }
+        assert!(!same_structure(&a, &c));
+        assert!(same_top_level(&a, &c));
+        assert!(!same_sub_structure(&a.menus[0], &c.menus[0]));
+        assert!(same_sub_structure(&a.menus[1], &c.menus[1]));
+        let mut gone = Vec::new();
+        ids_within(&a.menus[0], &mut gone);
+        assert_eq!(
+            gone,
+            [
+                "app.newProject",
+                "menu.file.recent",
+                "recent.a",
+                "app.preferences",
+                "app.exit"
+            ]
+        );
+        assert!(!gone.contains(&a.menus[0].id));
+
+        // Another set of top-level menus (reordered or one added) still rebuilds.
+        let mut e = spec();
+        e.menus.swap(1, 2);
+        assert!(!same_top_level(&a, &e));
+        let mut f = spec();
+        f.menus.pop();
+        assert!(!same_top_level(&a, &f));
     }
 
     #[test]
