@@ -1723,6 +1723,12 @@ export interface ScreenState {
   warnings: ScreenWarning[];
 }
 
+/** `get_screen_with_templates`: the screen plus its layers' templates without their looks, in
+ * first-use order (missing templates left out). */
+export interface ScreenWithTemplates extends ScreenState {
+  templates: TemplateInfo[];
+}
+
 // ---- Project files watcher ------------------------------------------------------------------
 
 export type FileKind = "template" | "screen" | "source" | "asset" | "flow" | "controls" | "panel";

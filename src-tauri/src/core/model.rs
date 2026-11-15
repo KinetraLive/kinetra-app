@@ -2543,6 +2543,16 @@ pub struct ScreenState {
     pub warnings: Vec<ScreenWarning>,
 }
 
+/// `get_screen_with_templates`: the screen plus its layers' templates without their looks, in
+/// first-use order (missing templates left out), so the layout editor opens in one call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenWithTemplates {
+    #[serde(flatten)]
+    pub state: ScreenState,
+    pub templates: Vec<TemplateInfo>,
+}
+
 // ---- Sources (sources/<id>.json) ------------------------------------------------------------
 
 pub const SOURCE_NAME_MAX: usize = 100;

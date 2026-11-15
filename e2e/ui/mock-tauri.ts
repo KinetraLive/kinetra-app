@@ -754,6 +754,15 @@ export function installMockTauri(s: MockScenario): void {
   const screenHandlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     list_screen_docs: () => [...sdocs.values()].map(screenSummary),
     get_screen: (a) => screenState(findScreen(a.id)),
+    get_screen_with_templates: (a) => {
+      const st = screenState(findScreen(a.id));
+      const ids = [...new Set(st.doc.layers.flatMap((l) => ("templateId" in l && l.templateId ? [l.templateId] : [])))];
+      const templates = ids.flatMap((id) => {
+        const d = docs.get(id);
+        return d ? [{ ...d, variants: d.variants.map(({ id, name, vars }) => ({ id, name, vars })) }] : [];
+      });
+      return { ...st, templates };
+    },
     create_screen: async (a) => {
       const n = a.screen as { name: string; width: number; height: number; background: string };
       const d: SDoc = { id: newId(), ...n, layers: [], updatedAt: new Date().toISOString() };

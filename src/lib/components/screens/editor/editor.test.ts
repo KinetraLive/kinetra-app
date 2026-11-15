@@ -29,6 +29,7 @@ const events = vi.hoisted(() => ({ handlers: new Map<string, Set<(p: unknown) =>
 
 const api = vi.hoisted(() => ({
   getScreen: vi.fn(),
+  getScreenWithTemplates: vi.fn(),
   saveScreen: vi.fn(),
   setLayerRect: vi.fn(),
   setLayerVariant: vi.fn(),
@@ -260,6 +261,13 @@ beforeEach(() => {
     return () => set.delete(h);
   });
   api.getScreen.mockImplementation(async () => stateFor(makeDoc()));
+  // The editor opens with one call: the screen plus its templates (built from the two mocks).
+  api.getScreenWithTemplates.mockImplementation(async (id: string) => {
+    const st = await api.getScreen(id);
+    const ids = [...new Set(st.doc.layers.flatMap((l: { kind: string; templateId?: string }) => (l.kind === "media" || !l.templateId ? [] : [l.templateId])))];
+    const got = await Promise.all(ids.map((t) => api.getTemplateMeta(t).catch(() => null)));
+    return { ...st, templates: got.filter(Boolean) };
+  });
   api.saveScreen.mockImplementation(async (doc: ScreenDoc) =>
     stateFor({ ...doc, updatedAt: "2026-10-03T21:00:00Z" }),
   );

@@ -345,6 +345,7 @@ pub fn run() {
             commands::live::preview_view,
             commands::screens::list_screen_docs,
             commands::screens::get_screen,
+            commands::screens::get_screen_with_templates,
             commands::screens::create_screen,
             commands::screens::save_screen,
             commands::screens::rename_screen,

@@ -13,7 +13,7 @@ use tauri::State;
 
 use crate::core::live::LiveLayerView;
 use crate::core::model::{
-    NewScreen, Rect, ScreenDoc, ScreenState, ScreenSummary, VariantTransition,
+    NewScreen, Rect, ScreenDoc, ScreenState, ScreenSummary, ScreenWithTemplates, VariantTransition,
 };
 use crate::core::state::AppState;
 use crate::error::AppResult;
@@ -31,6 +31,39 @@ pub async fn list_screen_docs(state: State<'_, AppState>) -> AppResult<Vec<Scree
 pub async fn get_screen(state: State<'_, AppState>, id: String) -> AppResult<ScreenState> {
     let state = state.inner().clone();
     blocking(move || state.get_screen(&id)).await
+}
+
+/// [`get_screen`] plus its layers' templates without their looks (`get_template_metas`), in one
+/// call: the layout editor opens without a second round trip.
+#[tauri::command]
+pub async fn get_screen_with_templates(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<ScreenWithTemplates> {
+    let state = state.inner().clone();
+    blocking(move || screen_with_templates(&state, &id)).await
+}
+
+fn screen_with_templates(state: &AppState, id: &str) -> AppResult<ScreenWithTemplates> {
+    let screen = state.get_screen(id)?;
+    let mut ids: Vec<String> = Vec::new();
+    for t in crate::core::screens::template_ids(&screen.doc) {
+        if !ids.iter().any(|x| x == t) {
+            ids.push(t.to_string());
+        }
+    }
+    ids.truncate(crate::core::templates::INFO_IDS_MAX);
+    let dir = state.project_dir()?;
+    let templates = state
+        .templates()
+        .infos(&dir, &ids)?
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(ScreenWithTemplates {
+        state: screen,
+        templates,
+    })
 }
 
 /// Creates `screens/<new id>.json` with no layers and adds it to the live state.
@@ -105,4 +138,87 @@ pub async fn set_layer_variant(
 ) -> AppResult<ScreenState> {
     let state = state.inner().clone();
     blocking(move || state.set_layer_variant(&screen_id, &layer_id, &variant, transition)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::core::events::NullSink;
+    use crate::core::model::{ScreenLayer, ScreenLayerKind, TemplateSource};
+    use crate::core::protocol::Fields;
+
+    fn layer(id: &str, template_id: &str) -> ScreenLayer {
+        ScreenLayer {
+            id: id.into(),
+            name: format!("Layer {id}"),
+            rect: Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080,
+            },
+            kind: ScreenLayerKind::Template {
+                template_id: template_id.into(),
+                fields: Fields::new(),
+                vars: Fields::new(),
+                bindings: Default::default(),
+                variant: None,
+                sizing: None,
+                opacity: None,
+            },
+            anchor: None,
+        }
+    }
+
+    #[test]
+    fn screen_with_templates_carries_each_template_once_without_looks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let st = AppState::load(tmp.path().join("config"), Arc::new(NullSink)).unwrap();
+        st.create_project(tmp.path(), "Show").unwrap();
+        let dir = st.project_dir().unwrap();
+        let a = st
+            .templates()
+            .create(&dir, "A", &TemplateSource::Blank)
+            .unwrap();
+        let b = st
+            .templates()
+            .create(&dir, "B", &TemplateSource::Blank)
+            .unwrap();
+        let mut doc: ScreenDoc = st
+            .create_screen(&NewScreen {
+                name: "Main".into(),
+                width: 1920,
+                height: 1080,
+                background: "transparent".into(),
+            })
+            .unwrap()
+            .doc;
+        for (l, t) in [
+            ("l1", &b.id),
+            ("l2", &a.id),
+            ("l3", &b.id),
+            ("l4", &"gone000000".to_string()),
+        ] {
+            doc.meta.layers.push(layer(l, t));
+        }
+        let id = st.save_screen(doc).unwrap().doc.id;
+
+        let got = screen_with_templates(&st, &id).unwrap();
+        assert_eq!(got.state, st.get_screen(&id).unwrap());
+        let ids: Vec<&str> = got.templates.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [b.id.as_str(), a.id.as_str()],
+            "first-use order, once, missing left out"
+        );
+        assert_eq!(got.templates[1].meta, a.meta);
+        let json = serde_json::to_value(&got).unwrap();
+        assert!(
+            json.get("doc").is_some() && json.get("live").is_some(),
+            "flattened"
+        );
+        assert!(!json.to_string().contains("\"html\""), "no looks");
+    }
 }
