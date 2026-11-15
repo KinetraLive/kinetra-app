@@ -114,7 +114,7 @@
     type SourceBinding,
     type TemplateScreenLayer,
     type SourceSummary,
-    type TemplateDoc,
+    type TemplateInfo,
     type TemplateSummary,
     type TimerAction,
   } from "$lib/types";
@@ -168,7 +168,7 @@
   let liveLayers = $state.raw<Record<string, LiveLayerView>>({});
   let warnings = $state.raw<ScreenWarning[]>([]);
   let summaries = $state.raw<TemplateSummary[]>([]);
-  let templates = $state.raw<Map<string, TemplateDoc>>(new Map());
+  let templates = $state.raw<Map<string, TemplateInfo>>(new Map());
   /** Selected layer ids, in the order they were selected. */
   let selection = $state.raw<string[]>([]);
   const selectedId = $derived(selection.length === 1 ? selection[0] : null);
@@ -230,7 +230,7 @@
   async function ensureTemplates(ids: Iterable<string>, refresh = false): Promise<void> {
     const want = [...new Set(ids)].filter((t) => refresh || !templates.has(t));
     if (want.length === 0) return;
-    const got = await Promise.all(want.map((t) => templatesApi.getTemplate(t).catch(() => null)));
+    const got = await Promise.all(want.map((t) => templatesApi.getTemplateMeta(t).catch(() => null)));
     const next = new Map(templates);
     want.forEach((t, i) => {
       const d = got[i];

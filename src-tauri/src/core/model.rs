@@ -2081,6 +2081,19 @@ pub struct TemplateDoc {
     pub variants: Vec<VariantDoc>,
 }
 
+/// A template without its looks (`get_template_metas`): what Control, the layout editor and the
+/// other "using" places need (fields, variables, look names, design box). Read from
+/// `template.json` only; a few KB where the whole doc carries every look's HTML and CSS.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateInfo {
+    pub id: String,
+    #[serde(flatten)]
+    pub meta: TemplateMeta,
+    /// In tab order, without HTML and CSS.
+    pub variants: Vec<TemplateVariant>,
+}
+
 /// What lists show; read from `template.json` only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

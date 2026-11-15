@@ -14,7 +14,8 @@ use tauri::State;
 
 use crate::core::live::{LiveLayerView, PREVIEW_LAYER_ID, PREVIEW_SCREEN_ID};
 use crate::core::model::{
-    PresetInfo, TemplateDoc, TemplateDraft, TemplateSource, TemplateSummary, TemplateUpdated,
+    PresetInfo, TemplateDoc, TemplateDraft, TemplateInfo, TemplateSource, TemplateSummary,
+    TemplateUpdated,
 };
 use crate::core::protocol::Fields;
 use crate::core::state::AppState;
@@ -41,6 +42,21 @@ pub async fn get_template(state: State<'_, AppState>, id: String) -> AppResult<T
     blocking(move || {
         let dir = state.project_dir()?;
         Ok(state.templates().get(&dir, &id)?)
+    })
+    .await
+}
+
+/// Templates without their looks (fields, variables, look names, design box), in the order asked;
+/// `null` for an unknown or unreadable id. Reads `template.json` only. ≤ 256 ids.
+#[tauri::command]
+pub async fn get_template_metas(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> AppResult<Vec<Option<TemplateInfo>>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let dir = state.project_dir()?;
+        Ok(state.templates().infos(&dir, &ids)?)
     })
     .await
 }

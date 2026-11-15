@@ -18,7 +18,7 @@ const api = vi.hoisted(() => ({
   liveHide: vi.fn(),
   serverStatus: vi.fn(),
   listTemplates: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   listSources: vi.fn(),
   getUiState: vi.fn(),
   setUiState: vi.fn(),
@@ -192,7 +192,7 @@ beforeEach(() => {
   api.setLayerRect.mockImplementation(async (_s: string, id: string) => view(id));
   api.serverStatus.mockResolvedValue({ state: "running", port: 7770, url: "http://127.0.0.1:7770", lanUrl: null });
   api.listTemplates.mockResolvedValue([{ id: "t1", name: "Bar", description: "", preset: null, fieldCount: 0, variableCount: 0, updatedAt: "" }]);
-  api.getTemplate.mockResolvedValue(template);
+  api.getTemplateMeta.mockResolvedValue(template);
   api.setUiState.mockImplementation(async (u: UiState) => u);
   project.current = theProject;
   uiState.set(baseUi());

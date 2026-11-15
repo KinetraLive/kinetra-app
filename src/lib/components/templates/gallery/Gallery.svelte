@@ -45,7 +45,7 @@
   import { toAppError } from "$lib/api";
   import {
     createTemplate,
-    getTemplate,
+    getTemplateMeta,
     listPresets,
     listStyles,
     setDefaultTemplateVariant,
@@ -169,7 +169,7 @@
     layerPreset = null;
     if (!id) return;
     let alive = true;
-    getTemplate(id).then(
+    getTemplateMeta(id).then(
       (t) => {
         if (alive) layerPreset = t.preset?.id ?? null;
       },

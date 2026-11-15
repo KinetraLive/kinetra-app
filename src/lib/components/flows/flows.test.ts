@@ -34,7 +34,7 @@ const api = vi.hoisted(() => ({
   serverStatus: vi.fn(),
   listScreens: vi.fn(),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   listSources: vi.fn(),
   getSchedule: vi.fn(),
   listTemplates: vi.fn(),
@@ -500,7 +500,7 @@ describe("linear editor", () => {
   it("a Set variant step lists the layer's variants and its transition; Save needs a variant", async () => {
     const look = (id: string, name: string) => ({ id, name, vars: {}, html: "", css: "" });
     api.getScreen.mockResolvedValue({ doc: { id: "s1", layers: [{ id: "nn", templateId: "t1" }] }, live: null, warnings: [] });
-    api.getTemplate.mockResolvedValue({ id: "t1", defaultVariant: "full", variants: [look("full", "Full"), look("compact", "Compact")] });
+    api.getTemplateMeta.mockResolvedValue({ id: "t1", defaultVariant: "full", variants: [look("full", "Full"), look("compact", "Compact")] });
     await mount([opener]);
     const region = await openFlows();
     await fireEvent.click(newRuleButton(region));

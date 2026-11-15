@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   serverStatus: vi.fn(),
   on: vi.fn(),
   listTemplates: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   createTemplate: vi.fn(),
   renameTemplate: vi.fn(),
   duplicateTemplate: vi.fn(),
@@ -135,7 +135,7 @@ beforeEach(() => {
   api.serverStatus.mockResolvedValue(running);
   api.on.mockReturnValue(() => {});
   api.listTemplates.mockResolvedValue([beta, alpha]);
-  api.getTemplate.mockImplementation(async (id: string) => doc(id, id));
+  api.getTemplateMeta.mockImplementation(async (id: string) => doc(id, id));
   api.listPresets.mockResolvedValue(presets);
   api.previewTemplate.mockResolvedValue({});
   api.previewShow.mockResolvedValue({});

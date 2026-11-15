@@ -120,7 +120,7 @@ test("a return visit to every list page draws its final layout in the first fram
   await mirrorScreens(page, context, server);
   // Every list command is slow: a page that waits for one shows it.
   const slow = Object.fromEntries(
-    ["list_templates", "list_presets", "list_sources", "list_screen_docs", "list_flows", "list_recipe_instances", "get_template", "list_polls", "polls_quota"].map((c) => [c, 300]),
+    ["list_templates", "list_presets", "list_sources", "list_screen_docs", "list_flows", "list_recipe_instances", "get_template", "get_template_metas", "list_polls", "polls_quota"].map((c) => [c, 300]),
   );
   const polls = pollsScenario("dark");
   await page.addInitScript(`window.__layoutOf = ${layoutOf.toString()}`);

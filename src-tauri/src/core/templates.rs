@@ -39,10 +39,10 @@ use crate::core::fieldvals;
 use crate::core::fsx;
 use crate::core::live::{FieldDef, LiveError};
 use crate::core::model::{
-    PresetRef, TemplateDesign, TemplateDoc, TemplateMeta, TemplateSource, TemplateSummary,
-    TemplateVariant, VariableDef, VariableKind, VariantDoc, DESIGN_SIZE_RANGE, TEMPLATE_CSS_MAX,
-    TEMPLATE_FIELDS_MAX, TEMPLATE_HTML_MAX, TEMPLATE_VARIABLES_MAX, TEMPLATE_VARIANTS_MAX,
-    VARIANT_NAME_MAX,
+    PresetRef, TemplateDesign, TemplateDoc, TemplateInfo, TemplateMeta, TemplateSource,
+    TemplateSummary, TemplateVariant, VariableDef, VariableKind, VariantDoc, DESIGN_SIZE_RANGE,
+    TEMPLATE_CSS_MAX, TEMPLATE_FIELDS_MAX, TEMPLATE_HTML_MAX, TEMPLATE_VARIABLES_MAX,
+    TEMPLATE_VARIANTS_MAX, VARIANT_NAME_MAX,
 };
 use crate::core::persist::{self, PersistError, Store};
 use crate::core::presets;
@@ -140,6 +140,8 @@ pub enum TemplateError {
     NotInBackup,
     #[error("A template needs at least one variant")]
     LastVariant,
+    #[error("At most {INFO_IDS_MAX} templates per request")]
+    TooManyIds,
     #[error("The default variant \"{0}\" is not one of the template's variants")]
     DefaultVariant(String),
     #[error("Variant \u{201c}{variant}\u{201d}: {msg}")]
@@ -809,6 +811,38 @@ pub fn get(project: &Path, id: &str) -> TemplateResult<TemplateDoc> {
     let dir = template_dir(project, id)?;
     let file = persist::load_strict::<TemplateFile>(&dir)?;
     doc_of(id, &dir, file)
+}
+
+/// At most this many ids per `get_template_metas` call.
+pub const INFO_IDS_MAX: usize = 256;
+
+/// A template without its looks: `template.json` only, no HTML or CSS read.
+pub fn info(project: &Path, id: &str) -> TemplateResult<TemplateInfo> {
+    let dir = template_dir(project, id)?;
+    let mut file = persist::load_strict::<TemplateFile>(&dir)?;
+    normalize_file_fonts(&mut file);
+    Ok(TemplateInfo {
+        id: id.to_string(),
+        meta: file.meta,
+        variants: file.variants,
+    })
+}
+
+/// [`info`] for each id, in order; `None` for an id that is unknown, invalid or unreadable (the
+/// caller shows it like a missing template). Duplicates are read once.
+pub fn infos(project: &Path, ids: &[String]) -> TemplateResult<Vec<Option<TemplateInfo>>> {
+    if ids.len() > INFO_IDS_MAX {
+        return Err(TemplateError::TooManyIds);
+    }
+    let mut seen: std::collections::HashMap<&str, Option<TemplateInfo>> = Default::default();
+    Ok(ids
+        .iter()
+        .map(|id| {
+            seen.entry(id.as_str())
+                .or_insert_with(|| info(project, id).ok())
+                .clone()
+        })
+        .collect())
 }
 
 /// A random 10-character id over `[a-z0-9]` (also used for screens and their layers).
@@ -1552,6 +1586,14 @@ impl TemplateStore {
         get(project, id)
     }
 
+    pub fn infos(
+        &self,
+        project: &Path,
+        ids: &[String],
+    ) -> TemplateResult<Vec<Option<TemplateInfo>>> {
+        infos(project, ids)
+    }
+
     pub fn create(
         &self,
         project: &Path,
@@ -1762,6 +1804,52 @@ pub(crate) mod tests {
         doc.meta.auto_out_ms = Some(5000);
         doc.variants[0].html = "<div>{{name}} {{title}}</div>".into();
         doc
+    }
+
+    #[test]
+    fn infos_are_the_doc_without_looks_in_the_order_asked() {
+        let t = project();
+        let p = t.path();
+        let mut a = rich_doc(p);
+        a.id = create(p, "A", &TemplateSource::Blank).unwrap().id;
+        let a = save(p, a).unwrap();
+        let b = create(p, "B", &TemplateSource::Blank).unwrap();
+        let ids = [
+            b.id.clone(),
+            "nope000000".into(),
+            a.id.clone(),
+            "../x".into(),
+            b.id.clone(),
+        ];
+        let got = infos(p, &ids).unwrap();
+        assert_eq!(got.len(), 5);
+        assert!(
+            got[1].is_none() && got[3].is_none(),
+            "unknown and invalid ids are null"
+        );
+        let ia = got[2].as_ref().unwrap();
+        assert_eq!(ia.id, a.id);
+        assert_eq!(ia.meta, a.meta);
+        let looks: Vec<(&str, &str)> = ia
+            .variants
+            .iter()
+            .map(|v| (v.id.as_str(), v.name.as_str()))
+            .collect();
+        let want: Vec<(&str, &str)> = a
+            .variants
+            .iter()
+            .map(|v| (v.id.as_str(), v.name.as_str()))
+            .collect();
+        assert_eq!(looks, want);
+        assert_eq!(ia.variants[0].vars, a.variants[0].vars);
+        assert_eq!(got[0], got[4]);
+        let json = serde_json::to_string(ia).unwrap();
+        assert!(
+            !json.contains("\"html\"") && !json.contains("\"css\""),
+            "{json}"
+        );
+        let many: Vec<String> = (0..=INFO_IDS_MAX).map(|_| b.id.clone()).collect();
+        assert!(matches!(infos(p, &many), Err(TemplateError::TooManyIds)));
     }
 
     #[test]

@@ -39,7 +39,7 @@ const api = vi.hoisted(() => ({
   liveHide: vi.fn(),
   serverStatus: vi.fn(),
   listTemplates: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   listSources: vi.fn(),
   setTimer: vi.fn(),
   getUiState: vi.fn(),
@@ -269,7 +269,7 @@ beforeEach(() => {
   api.serverStatus.mockResolvedValue(running);
   api.listTemplates.mockResolvedValue(summaries);
   api.listSources.mockResolvedValue(sourceList);
-  api.getTemplate.mockImplementation(async (id: string) => {
+  api.getTemplateMeta.mockImplementation(async (id: string) => {
     const s = summaries.find((t) => t.id === id);
     if (!s) throw { code: "notFound", message: "Template not found" };
     return makeTemplate(id, s.name);
@@ -298,7 +298,7 @@ describe("load", () => {
     expect(within(c).getByText("Template missing")).toBeTruthy();
     expect((within(c).getByRole("button", { name: "Play in Layer c" }) as HTMLButtonElement).disabled).toBe(true);
     // Each used template is loaded once; the missing one fails softly.
-    expect(api.getTemplate.mock.calls.map((c) => c[0]).sort()).toEqual(["gone", "t1"]);
+    expect(api.getTemplateMeta.mock.calls.map((c) => c[0]).sort()).toEqual(["gone", "t1"]);
   });
 
   it("has exactly one iframe: the canvas preview of the real screen URL", async () => {
@@ -675,7 +675,7 @@ describe("inspector: variants", () => {
   }
 
   beforeEach(() => {
-    api.getTemplate.mockImplementation(async (id: string) => {
+    api.getTemplateMeta.mockImplementation(async (id: string) => {
       const s = summaries.find((t) => t.id === id);
       if (!s) throw { code: "notFound", message: "Template not found" };
       const t = makeTemplate(id, s.name);
@@ -877,7 +877,7 @@ describe("inspector: source bindings", () => {
       bindings: { name: { sourceId: "g1", column: "name" }, title: { sourceId: "g1", column: "title" } },
     };
     api.getScreen.mockImplementation(async () => stateFor(d));
-    api.getTemplate.mockImplementation(async (id: string) => {
+    api.getTemplateMeta.mockImplementation(async (id: string) => {
       const t = makeTemplate(id, id === "t2" ? "News strap" : "Classic bar");
       if (id === "t2") t.fields = [t.fields[0]];
       return t;
@@ -1053,10 +1053,10 @@ describe("changed on disk", () => {
 
   it("a used template changed on disk is refetched", async () => {
     await mount();
-    api.getTemplate.mockClear();
+    api.getTemplateMeta.mockClear();
     emit("project-files-changed", changed({ kind: "template", id: "t1" }));
     await advance(0);
-    expect(api.getTemplate).toHaveBeenCalledWith("t1");
+    expect(api.getTemplateMeta).toHaveBeenCalledWith("t1");
   });
 });
 
@@ -1067,7 +1067,7 @@ describe("inspector: list and timer fields", () => {
   const TIMER1 = '{"run":true,"at":1000,"base":0,"dir":"up","end":"stop"}';
 
   beforeEach(() => {
-    api.getTemplate.mockImplementation(async (id: string) => {
+    api.getTemplateMeta.mockImplementation(async (id: string) => {
       const t = makeTemplate(id, "Board");
       t.fields = [
         ...t.fields,
@@ -1257,7 +1257,7 @@ describe("inspector: schedule bindings", () => {
 
   beforeEach(() => {
     api.listSources.mockResolvedValue([...sourceList, schedule]);
-    api.getTemplate.mockImplementation(async (id: string) => {
+    api.getTemplateMeta.mockImplementation(async (id: string) => {
       const t = makeTemplate(id, "Board");
       t.fields = [
         ...t.fields,

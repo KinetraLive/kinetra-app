@@ -1683,6 +1683,11 @@ export function installMockTauri(s: MockScenario): void {
     ...styleHandlers,
     list_templates: () => [...docs.values()].map(summary),
     get_template: (a) => find(a.id),
+    get_template_metas: (a) =>
+      (a.ids as string[]).map((id) => {
+        const d = docs.get(id);
+        return d ? { ...d, variants: d.variants.map(({ id, name, vars }) => ({ id, name, vars })) } : null;
+      }),
     list_presets: () => presets,
     create_template: (a) => {
       const source = a.source as { kind: "blank" } | { kind: "preset"; presetId: string };

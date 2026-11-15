@@ -25,7 +25,7 @@
   import {
     deleteTemplate,
     duplicateTemplate,
-    getTemplate,
+    getTemplateMeta,
     listPresets,
     listTemplates,
     previewHide,
@@ -143,7 +143,7 @@
       return;
     }
     const t = setTimeout(async () => {
-      getTemplate(id).then(
+      getTemplateMeta(id).then(
         (doc) => {
           if (g !== gen) return;
           fields = { id, fields: doc.fields };

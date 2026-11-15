@@ -32,7 +32,7 @@ const api = vi.hoisted(() => ({
   listTemplates: vi.fn(),
   listPresets: vi.fn(),
   listStyles: vi.fn(() => Promise.resolve([])),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setDefaultTemplateVariant: vi.fn(),
   createTemplate: vi.fn(),
   getUiState: vi.fn(),

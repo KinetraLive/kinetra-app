@@ -5,7 +5,7 @@ import { listFlows } from "$lib/api/flows";
 import { listScreens } from "$lib/api/live";
 import { getScreen } from "$lib/api/screens";
 import { listSources } from "$lib/api/sources";
-import { getTemplate } from "$lib/api/templates";
+import { getTemplateMeta } from "$lib/api/templates";
 import type { VariableDef } from "$lib/types";
 import type { Lookups } from "./model";
 
@@ -26,7 +26,7 @@ export async function loadLookups(withVars = false): Promise<Lookups> {
   const templates = new Map<string, readonly VariableDef[]>();
   await Promise.all(
     [...templateIds].map(async (id) => {
-      const t = await settle(getTemplate(id), null);
+      const t = await settle(getTemplateMeta(id), null);
       if (t) templates.set(id, t.variables);
     }),
   );

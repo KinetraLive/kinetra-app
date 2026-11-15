@@ -44,7 +44,7 @@ vi.mock("$lib/api/live", () => ({ listScreens: async () => SCREENS }));
 vi.mock("$lib/api/flows", () => ({ listFlows: async () => [] }));
 vi.mock("$lib/api/sources", () => ({ listSources: async () => [] }));
 vi.mock("$lib/api/screens", () => ({ getScreen: async () => ({ doc: { id: "s1", layers: [] } }) }));
-vi.mock("$lib/api/templates", () => ({ getTemplate: async () => null }));
+vi.mock("$lib/api/templates", () => ({ getTemplateMeta: async () => null }));
 
 import Mappings from "$lib/components/settings/midi/Mappings.svelte";
 import { controls } from "./controls.svelte";

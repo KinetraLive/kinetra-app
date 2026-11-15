@@ -12,7 +12,7 @@ import { mount, unmount } from "svelte";
 import { currentProject, toAppError } from "$lib/api";
 import { listScreens } from "$lib/api/live";
 import { getScreen } from "$lib/api/screens";
-import { applyStyle, getTemplate, listPresets, listTemplates, undoApplyStyle } from "$lib/api/templates";
+import { applyStyle, getTemplateMeta, listPresets, listTemplates, undoApplyStyle } from "$lib/api/templates";
 import { isTyping } from "$lib/commands/keys";
 import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
 import { project, uiState } from "$lib/stores/project.svelte";
@@ -83,7 +83,7 @@ export async function onAirAffected(style: string): Promise<number> {
     if (t.variantCount < 2) continue;
     let p = has.get(t.id);
     if (!p) {
-      p = getTemplate(t.id).then(
+      p = getTemplateMeta(t.id).then(
         (d) => d.variants.some((v) => v.id === style),
         () => false,
       );

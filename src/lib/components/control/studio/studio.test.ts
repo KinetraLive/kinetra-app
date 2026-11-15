@@ -45,7 +45,7 @@ const api = vi.hoisted(() => ({
   studioOp: vi.fn(),
   previewView: vi.fn(),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setLayerVariant: vi.fn(),
   listSources: vi.fn(),
   stepSource: vi.fn(),

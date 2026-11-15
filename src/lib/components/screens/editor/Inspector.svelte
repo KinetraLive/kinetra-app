@@ -28,7 +28,7 @@
 
   Props:
     layer: ScreenLayer
-    template: TemplateDoc | null     the layer's template (null while loading or missing)
+    template: TemplateInfo | null     the layer's template (null while loading or missing)
     missing: boolean                 the layer's template doesn't exist
     templates: TemplateSummary[]     choices for the template switch
     screen: { width, height }
@@ -97,7 +97,7 @@
     ScreenLayer,
     SourceBinding,
     SourceSummary,
-    TemplateDoc,
+    TemplateInfo,
     TemplateSummary,
     TimerAction,
   } from "$lib/types";
@@ -157,7 +157,7 @@
     onpatch = () => {},
   }: {
     layer: ScreenLayer;
-    template: TemplateDoc | null;
+    template: TemplateInfo | null;
     missing: boolean;
     templates: readonly TemplateSummary[];
     screen: { width: number; height: number };

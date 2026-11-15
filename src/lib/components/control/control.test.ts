@@ -44,7 +44,7 @@ const api = vi.hoisted(() => ({
   liveClearAll: vi.fn(),
   livePanic: vi.fn(),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setLayerVariant: vi.fn(),
   listSources: vi.fn(),
   stepSource: vi.fn(),
@@ -894,7 +894,7 @@ describe("Control variants", () => {
       { id: "t1", name: "Classic bar", description: "", preset: null, fieldCount: 2, variableCount: 0, variantCount: 3, updatedAt: "u1" },
       { id: "t2", name: "Logo bug", description: "", preset: null, fieldCount: 0, variableCount: 0, variantCount: 1, updatedAt: "u1" },
     ]);
-    api.getTemplate.mockImplementation(async (id: string) => ({
+    api.getTemplateMeta.mockImplementation(async (id: string) => ({
       id,
       name: "Classic bar",
       description: "",

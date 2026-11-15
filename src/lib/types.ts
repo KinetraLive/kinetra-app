@@ -1455,6 +1455,15 @@ export interface TemplateDoc {
   variants: VariantDoc[];
 }
 
+/**
+ * A template without its looks (`get_template_metas`): fields, variables, look names and the
+ * design box, read from template.json only. A TemplateDoc is one too.
+ */
+export interface TemplateInfo extends Omit<TemplateDoc, "variants"> {
+  /** In tab order, without HTML and CSS. */
+  variants: TemplateVariant[];
+}
+
 export interface TemplateSummary {
   id: string;
   name: string;

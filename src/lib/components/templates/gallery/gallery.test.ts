@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   createTemplate: vi.fn(),
   listPresets: vi.fn(),
   listStyles: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setDefaultTemplateVariant: vi.fn(),
 }));
 vi.mock("$lib/api", () => ({
@@ -66,7 +66,7 @@ beforeEach(() => {
   api.listStyles.mockResolvedValue(styles);
   api.createTemplate.mockResolvedValue({ id: "new1", defaultVariant: "classic" });
   api.setDefaultTemplateVariant.mockResolvedValue({});
-  api.getTemplate.mockResolvedValue({ id: "t1", preset: { id: "lower-third", version: 1 } });
+  api.getTemplateMeta.mockResolvedValue({ id: "t1", preset: { id: "lower-third", version: 1 } });
   preview.showPreview.mockResolvedValue(true);
   nav.goto.mockResolvedValue(undefined);
 });
@@ -313,7 +313,7 @@ describe("Gallery", () => {
     const onclose = await openGallery(layer);
     expect(screen.getByRole("heading", { name: "Styles for “Lower third”" })).toBeInTheDocument();
     await waitFor(() => expect(names(screen.getByRole("listbox", { name: "Template" }))).toEqual(["Lower third"]));
-    expect(api.getTemplate).toHaveBeenCalledWith("t1");
+    expect(api.getTemplateMeta).toHaveBeenCalledWith("t1");
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.queryByRole("button", { name: /Legacy/ })).toBeNull();
     const only = screen.getByRole("button", { name: "Apply to this layer only" });
