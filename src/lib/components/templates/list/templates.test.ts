@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
+import { project } from "$lib/stores/project.svelte";
+import type { Project } from "$lib/types";
 import "./matchers";
 import type { PresetInfo, ServerStatus, TemplateDoc, TemplateSummary } from "$lib/types";
 import Page from "../../../../routes/(app)/templates/+page.svelte";
@@ -128,6 +131,7 @@ const alpha = summary("a1", "Alpha", {
 const beta = summary("b2", "Beta", { fieldCount: 1, variableCount: 0 });
 
 beforeEach(() => {
+  forgetAll();
   api.serverStatus.mockResolvedValue(running);
   api.on.mockReturnValue(() => {});
   api.listTemplates.mockResolvedValue([beta, alpha]);
@@ -224,6 +228,31 @@ describe("/templates", () => {
 
     unmount();
     expect(api.previewHide).toHaveBeenCalledTimes(1);
+  });
+
+  it("a return visit draws the last list, selection and fields in its first frame, and previews at once", async () => {
+    project.current = { path: "C:/show", name: "Show", createdAt: "" } as Project;
+    const first = render(Page);
+    const pane = () => screen.getByRole("complementary", { name: "Selected template" });
+    await selectAlpha();
+    await waitFor(() => expect(within(pane()).getByText("multiline")).toBeInTheDocument());
+    first.unmount();
+    vi.clearAllMocks();
+    // The refresh hangs: what shows comes from the kept data.
+    api.listTemplates.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      render(Page);
+      expect(screen.getAllByRole("option")).toHaveLength(2);
+      expect(option("Alpha")).toHaveAttribute("aria-selected", "true");
+      expect(within(pane()).getByText("multiline")).toBeInTheDocument();
+      // The page's first selection doesn't wait for the browsing debounce.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.previewTemplate).toHaveBeenCalledWith("a1");
+    } finally {
+      vi.useRealTimers();
+      project.current = null;
+    }
   });
 
   it("debounces quick selection changes into one preview", async () => {

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
 import type {
   LiveScreenView,
   PresetInfo,
@@ -190,6 +191,7 @@ const presets: PresetInfo[] = [
 ];
 
 beforeEach(() => {
+  forgetAll();
   live.reset();
   vi.clearAllMocks();
   obs.io.length = 0;

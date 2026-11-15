@@ -43,6 +43,25 @@ describe("perf trace", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("ends a page's measurement when the user moves on before it settled", async () => {
+    const { start } = await import("./trace");
+    const { perf } = await import("./hooks");
+    start();
+    api.sent.length = 0;
+    document.body.innerHTML = "<main></main>";
+    perf.nav?.("/templates");
+    perf.navigated?.();
+    await vi.advanceTimersByTimeAsync(100);
+    perf.nav?.("/sources");
+    perf.navigated?.();
+    await vi.advanceTimersByTimeAsync(2500);
+    const lines = api.sent.flat().map((e) => `${e.name} ${e.detail.startsWith("left, ") ? "left" : "settled"}`);
+    expect(lines).toEqual(["route /templates left", "route /sources settled"]);
+    const first = api.sent.flat()[0];
+    expect(first.ms).toBeGreaterThanOrEqual(100);
+    expect(first.ms).toBeLessThan(200);
+  });
+
   it("marks a preview frame warm when another one had already loaded", async () => {
     const { start } = await import("./trace");
     const { perf } = await import("./hooks");

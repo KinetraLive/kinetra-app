@@ -3,7 +3,8 @@
 //   ipc <command>     every command's round trip, with the reply's JSON size
 //   route <path>      a page switch: the click → the last DOM change of the new page (quiet for
 //                     400 ms, at most 5 s), with when it was first drawn, the commands it made
-//                     and the layout shift
+//                     and the layout shift; a click to another page before that ends it
+//                     ("left": the time is then when the user moved on, not a settled page)
 //   project open      the picker's open → the dashboard settled, the same way
 //   preview load      a live preview iframe: creation → load; "warm" when another preview frame
 //                     had already loaded (its renderer process existed), else "cold"
@@ -23,6 +24,8 @@ let buffer: Entry[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let calls = 0;
 let started = false;
+/** Ends the page measurement still waiting to settle (a new click moved on). */
+let leave: (() => void) | null = null;
 
 const round = (ms: number) => Math.round(ms * 10) / 10;
 
@@ -50,7 +53,7 @@ function size(reply: unknown): number {
  * From `t0` until the content pane has not changed for QUIET_MS (or SETTLE_CAP_MS): records
  * `name` with the time of the last change; `drawn` is filled in by the caller when known.
  */
-function settle(name: string, t0: number, drawn: () => number | null) {
+function settle(name: string, t0: number, drawn: () => number | null): () => void {
   const pane = document.querySelector("main") ?? document.body;
   const calls0 = calls;
   let last = performance.now();
@@ -77,7 +80,11 @@ function settle(name: string, t0: number, drawn: () => number | null) {
     if (quiet) clearTimeout(quiet);
     quiet = setTimeout(done, QUIET_MS);
   }
-  function done() {
+  let finished = false;
+  function done(left = false) {
+    if (finished) return;
+    finished = true;
+    if (leave === leaveThis) leave = null;
     if (quiet) clearTimeout(quiet);
     clearTimeout(cap);
     mo.disconnect();
@@ -86,10 +93,15 @@ function settle(name: string, t0: number, drawn: () => number | null) {
     record(
       name,
       last - t0,
-      `drawn ${d === null ? "?" : round(d - t0)} ms, ${calls - calls0} calls, shift ${shift.toFixed(3)}`,
+      `${left ? "left, " : ""}drawn ${d === null ? "?" : round(d - t0)} ms, ${calls - calls0} calls, shift ${shift.toFixed(3)}`,
     );
   }
+  const leaveThis = () => {
+    last = performance.now();
+    done(true);
+  };
   arm();
+  return leaveThis;
 }
 
 /** Starts recording (once). */
@@ -112,6 +124,7 @@ export function start() {
     openAt = performance.now();
   };
   perf.nav = (to) => {
+    leave?.();
     navAt = performance.now();
     navTo = to;
     drawnAt = null;
@@ -128,7 +141,7 @@ export function start() {
     requestAnimationFrame(() => {
       drawnAt = performance.now();
     });
-    settle(name, t0, () => drawnAt);
+    leave = settle(name, t0, () => drawnAt);
   };
   perf.preview = (el) => {
     const t0 = performance.now();

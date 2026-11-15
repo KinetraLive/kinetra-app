@@ -6,7 +6,7 @@
 
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixture";
-import { mirrorScreens, open, pollsScenario, studioScenario } from "./harness";
+import { mirrorScreens, open, pollsScenario, screensScenario, studioScenario } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -91,5 +91,65 @@ test("Studio mode: nothing moves when switching between Control and Polls", asyn
     expect(await go(page, "Control"), `round ${round}: Polls → Control`).toEqual([]);
     await page.screenshot({ path: `review/route-switch/studio-control-${round}.png` });
     expect(await go(page, "Polls"), `round ${round}: Control → Polls`).toEqual([]);
+  }
+});
+
+/**
+ * What `main` shows: every box with its place and layout size (iframe contents left out), as
+ * text. Sizes are layout sizes, so a running transform animation (a countdown bar) isn't a change.
+ */
+function layoutOf(): string {
+  const main = document.querySelector("main");
+  if (!main) return "";
+  const out: string[] = [];
+  const walk = (el: Element, depth: number) => {
+    const r = el.getBoundingClientRect();
+    const h = el instanceof HTMLElement;
+    const w = h ? el.offsetWidth : r.width;
+    const ht = h ? el.offsetHeight : r.height;
+    if (w > 0 && ht > 0) {
+      out.push(`${depth} ${el.tagName.toLowerCase()} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(w)}×${Math.round(ht)}`);
+    }
+    if (el.tagName !== "IFRAME") for (const c of el.children) walk(c, depth + 1);
+  };
+  walk(main, 0);
+  return out.join("\n");
+}
+
+test("a return visit to every list page draws its final layout in the first frame, and nothing moves", async ({ page, context, server }) => {
+  await mirrorScreens(page, context, server);
+  // Every list command is slow: a page that waits for one shows it.
+  const slow = Object.fromEntries(
+    ["list_templates", "list_presets", "list_sources", "list_screen_docs", "list_flows", "list_recipe_instances", "get_template", "list_polls", "polls_quota"].map((c) => [c, 300]),
+  );
+  const polls = pollsScenario("dark");
+  await page.addInitScript(`window.__layoutOf = ${layoutOf.toString()}`);
+  await open(page, "/dashboard", { ...screensScenario("dark"), polls: polls.polls, pollQuota: polls.pollQuota, slow });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 15_000 });
+  const ROUTES: [string, string][] = [
+    ["Templates", "/templates"],
+    ["Sources", "/sources"],
+    ["Screens", "/screens"],
+    ["Flows", "/flows"],
+    ["Polls", "/polls"],
+    ["Control", "/control"],
+    ["Dashboard", "/dashboard"],
+  ];
+  await observe(page);
+  // First visits: chunks and data load once.
+  for (const [link] of ROUTES) await go(page, link);
+  for (const [link, path] of ROUTES) {
+    await page.evaluate(() => ((window as unknown as { __shifts: string[] }).__shifts.length = 0));
+    await page.getByRole("link", { name: link }).first().click();
+    // The first frame the new page is drawn in.
+    await page.waitForFunction((p) => location.pathname === p, path);
+    const first = await page.evaluate(
+      () => new Promise<string>((r) => requestAnimationFrame(() => r((window as unknown as { __layoutOf: () => string }).__layoutOf()))),
+    );
+    await page.waitForTimeout(1200);
+    const settled = await page.evaluate(layoutOf);
+    expect(first, `${path}: the first frame is the final layout`).toBe(settled);
+    expect(await page.evaluate(() => [...(window as unknown as { __shifts: string[] }).__shifts]), `${path}: layout shifts`).toEqual([]);
   }
 });

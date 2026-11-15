@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
 import "../templates/list/matchers";
 import type { FilesChanged, SourceDoc, SourceSummary } from "$lib/types";
 
@@ -145,6 +146,7 @@ async function startEdit(r: number, c: number) {
 }
 
 beforeEach(() => {
+  forgetAll();
   vi.useFakeTimers();
   vi.clearAllMocks();
   events.handlers.clear();

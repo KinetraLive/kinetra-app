@@ -63,11 +63,13 @@
   import { on, toAppError } from "$lib/api";
   import { listSources } from "$lib/api/sources";
   import Button from "$lib/components/Button.svelte";
+  import Pending from "$lib/components/Pending.svelte";
   import CreateFirst from "$lib/components/sources/CreateFirst.svelte";
   import SourceList from "$lib/components/sources/SourceList.svelte";
   import { sortSources } from "$lib/components/sources/model";
   import { NewSourceLauncher } from "$lib/components/sources/new/launcher.svelte";
   import Segmented from "$lib/components/control/Segmented.svelte";
+  import { fetchKept, keep, kept } from "$lib/stores/projectData";
   import { toasts } from "$lib/stores/toasts.svelte";
 
 
@@ -83,8 +85,16 @@
     void goto(next === "media" ? "/sources?tab=media" : "/sources", { replaceState: true, keepFocus: true, noScroll: true });
   }
 
-  /** Sorted by name; null until loaded. */
-  let list = $state.raw<SourceSummary[] | null>(null);
+  /** Sorted by name; null until loaded (a return visit starts from the kept list). */
+  let list = $state.raw<SourceSummary[] | null>(keptSorted());
+  function keptSorted(): SourceSummary[] | null {
+    const k = kept<SourceSummary[]>("sources");
+    return k ? sortSources(k) : null;
+  }
+  // Leaving keeps the list as patched by events, for the next visit's first frame.
+  $effect(() => () => {
+    if (list) keep("sources", list);
+  });
   let selectedId = $state<string | null>(remembered);
 
   const names = $derived(list?.map((s) => s.name) ?? []);
@@ -100,7 +110,7 @@
   async function refresh(prefer?: string | null) {
     const g = ++gen;
     try {
-      const next = sortSources(await listSources());
+      const next = sortSources(await fetchKept("sources", listSources));
       if (g !== gen) return;
       list = next;
       const want = prefer !== undefined ? prefer : selectedId;
@@ -215,6 +225,8 @@
         {/if}
       </section>
     </div>
+  {:else}
+    <Pending height="320px" label="Loading sources" />
   {/if}
 </div>
 

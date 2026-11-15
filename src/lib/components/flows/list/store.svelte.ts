@@ -13,12 +13,14 @@
 
 import { on, toAppError } from "$lib/api";
 import { getFlow, listFlows, setFlowArmed } from "$lib/api/flows";
+import { fetchKept, keep, kept } from "$lib/stores/projectData";
 import { toasts } from "$lib/stores/toasts.svelte";
 import type { FlowInfo, FlowState } from "$lib/types";
 
 export class FlowList {
-  list = $state.raw<FlowInfo[]>([]);
-  loaded = $state(false);
+  /** A return visit starts from the list the last one left (`stores/projectData`), then reloads. */
+  list = $state.raw<FlowInfo[]>(kept<FlowInfo[]>("flows") ?? []);
+  loaded = $state(kept("flows") !== null);
   /** Flow id → its last failure (cleared when it runs again or finishes). */
   failed = $state.raw<ReadonlyMap<string, FlowState>>(new Map());
   /** Flow id → a note on its current run (`running` with a message, e.g. a paced Repeat). */
@@ -33,6 +35,7 @@ export class FlowList {
     });
     void this.load();
     return () => {
+      if (this.loaded) keep("flows", this.list);
       offFiles();
       offState();
     };
@@ -40,7 +43,7 @@ export class FlowList {
 
   async load(): Promise<void> {
     try {
-      this.list = (await listFlows()) ?? [];
+      this.list = (await fetchKept("flows", listFlows)) ?? [];
     } catch (e) {
       toasts.push({ kind: "error", message: `Couldn't load the flows: ${toAppError(e).message}` });
     } finally {
