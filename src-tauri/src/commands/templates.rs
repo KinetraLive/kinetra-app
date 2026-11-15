@@ -14,8 +14,8 @@ use tauri::State;
 
 use crate::core::live::{LiveLayerView, PREVIEW_LAYER_ID, PREVIEW_SCREEN_ID};
 use crate::core::model::{
-    PresetInfo, TemplateDoc, TemplateDraft, TemplateInfo, TemplateSource, TemplateSummary,
-    TemplateUpdated,
+    PresetInfo, TemplateDoc, TemplateDraft, TemplateInfo, TemplateLook, TemplateSource,
+    TemplateSummary, TemplateUpdated,
 };
 use crate::core::protocol::Fields;
 use crate::core::state::AppState;
@@ -57,6 +57,22 @@ pub async fn get_template_metas(
     blocking(move || {
         let dir = state.project_dir()?;
         Ok(state.templates().infos(&dir, &ids)?)
+    })
+    .await
+}
+
+/// Each template's default look (fields, variables, the default variant's HTML, CSS and values),
+/// in the order asked; `null` for an unknown or unreadable id. ≤ 256 ids. The Templates page's
+/// card thumbnails.
+#[tauri::command]
+pub async fn template_looks(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> AppResult<Vec<Option<TemplateLook>>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let dir = state.project_dir()?;
+        Ok(state.templates().looks(&dir, &ids)?)
     })
     .await
 }

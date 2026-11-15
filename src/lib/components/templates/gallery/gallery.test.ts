@@ -4,6 +4,7 @@ import "../list/matchers";
 import type { PresetInfo, StyleInfo } from "$lib/types";
 import Gallery from "./Gallery.svelte";
 import { loadGallery } from "./launcher.svelte";
+import { HOVER_DELAY_MS } from "../hover-preview";
 
 const api = vi.hoisted(() => ({
   createTemplate: vi.fn(),
@@ -178,6 +179,36 @@ describe("Gallery", () => {
     await fireEvent.click(chip("All"));
     await fireEvent.pointerEnter(screen.getByRole("option", { name: /^Blank/ }));
     expect(screen.getByRole("option", { name: /^Blank/ }).querySelector("[data-preview]")).toBeNull();
+  });
+
+  it("plays only after the pointer rests 300 ms, shows the live box once drawn, and never with reduced motion", async () => {
+    await openGallery();
+    const lt = screen.getByRole("option", { name: /^Lower third/ });
+    vi.useFakeTimers();
+    try {
+      // Passing over a card plays nothing.
+      await fireEvent.pointerEnter(lt);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS - 1);
+      await fireEvent.pointerLeave(lt);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+      expect(preview.showPreview).not.toHaveBeenCalled();
+      // Resting on it plays; the live box is invisible until drawn.
+      await fireEvent.pointerEnter(lt);
+      const box = lt.querySelector<HTMLElement>("[data-preview]")!;
+      expect(box.hasAttribute("data-on")).toBe(false);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+      expect(preview.showPreview).toHaveBeenCalledTimes(1);
+      expect(box.hasAttribute("data-on")).toBe(true);
+      await fireEvent.pointerLeave(lt);
+      // Reduced motion: the static thumbnail stays.
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q }) as MediaQueryList);
+      await fireEvent.pointerEnter(lt);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS * 2);
+      expect(preview.showPreview).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("the name input has no placeholder and is filled from the chosen preset", async () => {

@@ -41,6 +41,9 @@ vi.mock("$lib/api/license", () => ({ licenseView: () => new Promise(() => {}) })
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/templates") } }));
+// The card thumbnails are their own lazy chunk (tested in card-thumbs.test.ts).
+const thumbs = vi.hoisted(() => ({ startCardThumbs: vi.fn((_grid: HTMLElement, _opts: unknown) => () => {}) }));
+vi.mock("./card-thumbs", () => thumbs);
 
 // Every preview box is "in the viewport" as soon as it is observed.
 class FakeIO {
@@ -251,6 +254,18 @@ describe("/templates", () => {
       vi.useRealTimers();
       project.current = null;
     }
+  });
+
+  it("every card reserves a thumbnail slot, and the grid starts the thumbnails once", async () => {
+    const { unmount } = render(Page);
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    const slot = option("Alpha").querySelector<HTMLElement>("[data-thumb]")!;
+    expect(slot.dataset.thumb).toBe("a1");
+    expect(slot.dataset.rev).toBeTruthy();
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    await waitFor(() => expect(thumbs.startCardThumbs).toHaveBeenCalledTimes(1));
+    expect(thumbs.startCardThumbs.mock.calls[0][0]).toBe(screen.getByRole("listbox", { name: "Templates" }));
+    unmount();
   });
 
   it("debounces quick selection changes into one preview", async () => {

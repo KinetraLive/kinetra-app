@@ -58,6 +58,24 @@
   $effect(() => server.watch());
   const previewSrc = $derived(screenUrl(server.status, PREVIEW_SCREEN_ID));
 
+  // Card thumbnails and the hover preview: a lazy chunk, started once the grid shows.
+  $effect(() => {
+    const g = grid;
+    if (!g) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    void import("$lib/components/templates/list/card-thumbs").then((m) => {
+      if (alive)
+        stop = m.startCardThumbs(g, {
+          fontBase: () => (server.status?.state === "running" ? server.status.url : null),
+        });
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  });
+
   const gallery = new GalleryLauncher();
 
   /** Sorted by name; null until loaded. */

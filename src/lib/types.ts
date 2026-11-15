@@ -1464,6 +1464,21 @@ export interface TemplateInfo extends Omit<TemplateDoc, "variants"> {
   variants: TemplateVariant[];
 }
 
+/** A template's default look (`template_looks`): the Templates page's card thumbnails. */
+export interface TemplateLook {
+  id: string;
+  updatedAt: string;
+  preset: PresetRef | null;
+  /** The default variant's id (the preset's style id for a preset template). */
+  variant: string;
+  fields: FieldDef[];
+  variables: VariableDef[];
+  /** The default variant's own variable values. */
+  vars: Record<string, string>;
+  html: string;
+  css: string;
+}
+
 export interface TemplateSummary {
   id: string;
   name: string;

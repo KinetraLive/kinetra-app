@@ -2094,6 +2094,24 @@ pub struct TemplateInfo {
     pub variants: Vec<TemplateVariant>,
 }
 
+/// A template's default look, for the Templates page's card thumbnails (`template_looks`):
+/// what `renderThumb` needs and no other variant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateLook {
+    pub id: String,
+    pub updated_at: String,
+    pub preset: Option<PresetRef>,
+    /// The default variant's id (the preset's style id for a preset template).
+    pub variant: String,
+    pub fields: Vec<crate::core::live::FieldDef>,
+    pub variables: Vec<VariableDef>,
+    /// The default variant's own variable values.
+    pub vars: crate::core::protocol::Fields,
+    pub html: String,
+    pub css: String,
+}
+
 /// What lists show; read from `template.json` only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

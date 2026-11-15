@@ -487,6 +487,7 @@ pub fn run() {
             commands::templates::format_template_code,
             commands::templates::get_template,
             commands::templates::get_template_metas,
+            commands::templates::template_looks,
             commands::templates::create_template,
             commands::templates::save_template,
             commands::templates::rename_template,

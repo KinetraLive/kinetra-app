@@ -7,6 +7,7 @@ import type {
   TemplateDoc,
   TemplateDraft,
   TemplateInfo,
+  TemplateLook,
   TemplateSource,
   TemplateSummary,
 } from "../types";
@@ -15,48 +16,56 @@ import { call } from "./index";
 export const listTemplates = () => call<TemplateSummary[]>("list_templates");
 export const getTemplate = (id: string) => call<TemplateDoc>("get_template", { id });
 
+/** The core's limit per batched call (`templates::INFO_IDS_MAX`). */
+const IDS_PER_CALL = 256;
+
+/**
+ * One template per call site, ONE `cmd` per tick: calls made in the same tick are sent together
+ * (≤ 256 ids a call, each id once); an id the core answers `null` for rejects with `notFound`.
+ */
+function batched<T>(cmd: string): (id: string) => Promise<T> {
+  type Waiter = { resolve: (t: T) => void; reject: (e: unknown) => void };
+  const queue = new Map<string, Waiter[]>();
+  let flushing = false;
+  const flush = () => {
+    flushing = false;
+    const all = [...queue];
+    queue.clear();
+    for (let i = 0; i < all.length; i += IDS_PER_CALL) {
+      const part = all.slice(i, i + IDS_PER_CALL);
+      call<(T | null)[]>(cmd, { ids: part.map(([id]) => id) }).then(
+        (got) =>
+          part.forEach(([id, ws], j) => {
+            const t = got[j];
+            for (const w of ws) {
+              if (t) w.resolve(t);
+              else w.reject({ code: "notFound", message: `Template not found: ${id}` });
+            }
+          }),
+        (e) => part.forEach(([, ws]) => ws.forEach((w) => w.reject(e))),
+      );
+    }
+  };
+  return (id) =>
+    new Promise((resolve, reject) => {
+      const waiting = queue.get(id);
+      if (waiting) waiting.push({ resolve, reject });
+      else queue.set(id, [{ resolve, reject }]);
+      if (!flushing) {
+        flushing = true;
+        queueMicrotask(flush);
+      }
+    });
+}
+
 /**
  * A template without its looks (fields, variables, look names, design box): what Control, the
- * layout editor and the other places that only use a template need. Calls made in the same tick
- * go out as ONE `get_template_metas`; an unknown template rejects with `notFound`.
+ * layout editor and the other places that only use a template need (`get_template_metas`,
+ * batched per tick).
  */
-export function getTemplateMeta(id: string): Promise<TemplateInfo> {
-  return new Promise((resolve, reject) => {
-    const waiting = metaQueue.get(id);
-    if (waiting) waiting.push({ resolve, reject });
-    else metaQueue.set(id, [{ resolve, reject }]);
-    if (!metaFlushing) {
-      metaFlushing = true;
-      queueMicrotask(flushMetas);
-    }
-  });
-}
-
-type MetaWaiter = { resolve: (t: TemplateInfo) => void; reject: (e: unknown) => void };
-const metaQueue = new Map<string, MetaWaiter[]>();
-let metaFlushing = false;
-/** The core's limit per call (`templates::INFO_IDS_MAX`). */
-const METAS_PER_CALL = 256;
-
-function flushMetas() {
-  metaFlushing = false;
-  const all = [...metaQueue];
-  metaQueue.clear();
-  for (let i = 0; i < all.length; i += METAS_PER_CALL) {
-    const part = all.slice(i, i + METAS_PER_CALL);
-    call<(TemplateInfo | null)[]>("get_template_metas", { ids: part.map(([id]) => id) }).then(
-      (got) =>
-        part.forEach(([id, ws], j) => {
-          const t = got[j];
-          for (const w of ws) {
-            if (t) w.resolve(t);
-            else w.reject({ code: "notFound", message: `Template not found: ${id}` });
-          }
-        }),
-      (e) => part.forEach(([, ws]) => ws.forEach((w) => w.reject(e))),
-    );
-  }
-}
+export const getTemplateMeta = batched<TemplateInfo>("get_template_metas");
+/** A template's default look for a card thumbnail (`template_looks`, batched per tick). */
+export const getTemplateLook = batched<TemplateLook>("template_looks");
 
 export const createTemplate = (name: string, source: TemplateSource) =>
   call<TemplateDoc>("create_template", { name, source });

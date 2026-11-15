@@ -234,6 +234,9 @@ async fn renderer_asset(Path(path): Path<String>) -> Response {
 
 /// Template fonts, from the renderer bundle's `fonts/` folder (`<slug>.css` with `unicode-range`
 /// faces, `<slug>/*.woff2`). Only css and woff2; plain relative paths only. Cached forever.
+/// Readable from any origin (`Access-Control-Allow-Origin: *`): the app page loads a template's
+/// font from here for the Templates page's hover preview, and browsers use a cross-origin font
+/// only with that header. They are public OFL files; nothing else on this server gets the header.
 async fn font_asset(Path(path): Path<String>) -> Response {
     font_response(&path)
 }
@@ -262,6 +265,7 @@ fn font_response(path: &str) -> Response {
             [
                 (header::CONTENT_TYPE, content_type(path)),
                 (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
             ],
             Body::from(file.data),
         )
@@ -511,6 +515,7 @@ mod tests {
                     h[header::CACHE_CONTROL],
                     "public, max-age=31536000, immutable"
                 );
+                assert_eq!(h[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*", "{path}");
             }
         }
     }

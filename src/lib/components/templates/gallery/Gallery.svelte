@@ -57,6 +57,7 @@
   import { NAME_MAX, gridColumns, moveIndex, validName } from "../list/format";
   import type { GalleryLayer } from "./launcher.svelte";
   import { variantThumbUrl } from "./thumbs";
+  import { afterHoverDelay } from "../hover-preview";
 
   let { open, layer = null, onclose }: { open: boolean; layer?: GalleryLayer | null; onclose: () => void } =
     $props();
@@ -283,13 +284,25 @@
     }
   }
 
-  /** Attachment on the live preview box of the hovered / focused card. */
+  /**
+   * Attachment on the live preview box of the hovered / focused card: plays after the shared hover
+   * delay (never with reduced motion: the static thumbnail stays); the box stays invisible until
+   * drawn, so the static thumbnail shows meanwhile.
+   */
   function livePreview(p: PresetInfo, look: string) {
     return (node: HTMLElement) => {
       previewMod ??= import("./preview");
       const mod = previewMod;
-      void mod.then((m) => m.showPreview(node, p.id, look || "classic"));
-      return () => void mod.then((m) => m.hidePreview(node));
+      const cancel = afterHoverDelay(
+        () =>
+          void mod
+            .then((m) => m.showPreview(node, p.id, look || "classic"))
+            .then((drawn) => drawn && node.setAttribute("data-on", "")),
+      );
+      return () => {
+        cancel();
+        void mod.then((m) => m.hidePreview(node));
+      };
     };
   }
 
@@ -680,6 +693,9 @@
     position: absolute;
     inset: 0;
     display: block;
+  }
+  .live:not([data-on]) {
+    opacity: 0;
   }
   .thumb-name {
     padding: 0 var(--s-2);

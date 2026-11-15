@@ -5,6 +5,9 @@
   (click / Enter / Space) draws the selection border via aria-selected; the parent handles
   double-click (open), arrow keys and Delete through the bubbling key/mouse events.
 
+  The 16:9 thumbnail slot is reserved from the first frame (nothing moves when it fills); the
+  page's lazy card-thumbs module draws the look into it and plays it on hover.
+
   Props:
     template: TemplateSummary
     origin: string          "From Classic bar" / "Blank"
@@ -47,6 +50,7 @@
   ondblclick={onopen}
   {onkeydown}
 >
+  <span class="thumb checker-dark" data-thumb={template.id} data-rev={template.updatedAt} aria-hidden="true"></span>
   <span class="name">{template.name}</span>
   <span class="meta">
     <time datetime={template.updatedAt} title={absoluteTime(template.updatedAt)}
@@ -82,6 +86,13 @@
   /* Selected: --selected-bg + the 1px accent border from .vf (no second border). */
   .card[aria-selected="true"] {
     background: var(--selected-bg);
+  }
+  .thumb {
+    display: block;
+    aspect-ratio: 16 / 9;
+    margin-bottom: var(--s-1);
+    border-radius: var(--r-control);
+    overflow: hidden;
   }
   .name {
     overflow: hidden;
