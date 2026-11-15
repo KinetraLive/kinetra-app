@@ -122,6 +122,26 @@ pub fn load_template(
     }])
 }
 
+/// Loads a template's look and applies an editor draft in one step (`preview_open`): ONE `layer`
+/// message with the result, so the renderer compiles once instead of once per step. Nothing
+/// changes when the template or the draft is refused.
+pub fn open(
+    layer: &mut LayerLive,
+    meta: &TemplateMeta,
+    variant: &VariantDoc,
+    draft: Option<TemplateDraft>,
+) -> TemplateResult<Vec<ServerMsg>> {
+    let mut next = layer.clone();
+    load_template(&mut next, meta, variant)?;
+    if let Some(d) = draft {
+        apply_draft(&mut next, d)?;
+    }
+    *layer = next;
+    Ok(vec![ServerMsg::Layer {
+        layer: layer.to_wire(),
+    }])
+}
+
 /// Sets variable values (as the user sees them) on a layer. Unknown keys or invalid values are
 /// rejected before anything changes; emits `vars` with the changed keys only.
 pub fn set_variable_values(

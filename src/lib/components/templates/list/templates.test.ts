@@ -22,8 +22,7 @@ const api = vi.hoisted(() => ({
   listPresets: vi.fn(),
   listStyles: vi.fn(() => Promise.resolve([])),
   setDefaultTemplateVariant: vi.fn(),
-  previewTemplate: vi.fn(),
-  previewShow: vi.fn(),
+  previewOpen: vi.fn(),
   previewHide: vi.fn(),
 }));
 vi.mock("$lib/api", () => ({
@@ -137,8 +136,7 @@ beforeEach(() => {
   api.listTemplates.mockResolvedValue([beta, alpha]);
   api.getTemplateMeta.mockImplementation(async (id: string) => doc(id, id));
   api.listPresets.mockResolvedValue(presets);
-  api.previewTemplate.mockResolvedValue({});
-  api.previewShow.mockResolvedValue({});
+  api.previewOpen.mockResolvedValue({});
   api.previewHide.mockResolvedValue({});
   api.renameTemplate.mockResolvedValue(alpha);
   api.duplicateTemplate.mockResolvedValue(doc("c3", "Alpha copy"));
@@ -206,16 +204,16 @@ describe("/templates", () => {
 
   it("selecting a card previews it (debounced) and shows it; leaving hides it", async () => {
     const { unmount, container } = render(Page);
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(1));
-    expect(api.previewTemplate).toHaveBeenLastCalledWith("a1");
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(1));
+    expect(api.previewOpen).toHaveBeenLastCalledWith("a1", null, true);
 
     await fireEvent.click(option("Beta"));
     expect(option("Beta")).toHaveAttribute("aria-selected", "true");
     expect(option("Alpha")).toHaveAttribute("aria-selected", "false");
     // Debounced: nothing yet.
-    expect(api.previewTemplate).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(api.previewTemplate).toHaveBeenLastCalledWith("b2"));
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(2));
+    expect(api.previewOpen).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.previewOpen).toHaveBeenLastCalledWith("b2", null, true));
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(2));
 
     // One preview iframe, of the backend preview screen.
     const frames = container.querySelectorAll("iframe");
@@ -248,7 +246,7 @@ describe("/templates", () => {
       expect(within(pane()).getByText("multiline")).toBeInTheDocument();
       // The page's first selection doesn't wait for the browsing debounce.
       await vi.advanceTimersByTimeAsync(0);
-      expect(api.previewTemplate).toHaveBeenCalledWith("a1");
+      expect(api.previewOpen).toHaveBeenCalledWith("a1", null, true);
     } finally {
       vi.useRealTimers();
       project.current = null;
@@ -257,13 +255,13 @@ describe("/templates", () => {
 
   it("debounces quick selection changes into one preview", async () => {
     render(Page);
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(1));
     await fireEvent.click(option("Beta"));
     await fireEvent.click(option("Alpha"));
     await fireEvent.click(option("Beta"));
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(2));
-    expect(api.previewTemplate).toHaveBeenCalledTimes(2);
-    expect(api.previewTemplate).toHaveBeenLastCalledWith("b2");
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(2));
+    expect(api.previewOpen).toHaveBeenCalledTimes(2);
+    expect(api.previewOpen).toHaveBeenLastCalledWith("b2", null, true);
   });
 
   it("arrow keys move the selection; double-click opens the editor", async () => {

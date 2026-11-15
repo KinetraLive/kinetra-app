@@ -503,7 +503,7 @@ pub fn run() {
             commands::styles::apply_style,
             commands::styles::undo_apply_style,
             commands::styles::save_brand_kit,
-            commands::templates::preview_template,
+            commands::templates::preview_open,
             commands::templates::preview_draft,
             commands::templates::preview_show,
             commands::templates::preview_hide,

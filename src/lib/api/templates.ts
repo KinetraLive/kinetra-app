@@ -70,8 +70,12 @@ export const listPresets = () => call<PresetInfo[]>("list_presets");
 /** HTML and CSS pretty-printed by the core (the template code editor's Format). */
 export const formatTemplateCode = (html: string, css: string) =>
   call<{ html: string; css: string }>("format_template_code", { html, css });
-/** Loads the saved template into the preview screen (off air). */
-export const previewTemplate = (id: string) => call<LiveLayerView>("preview_template", { id });
+/**
+ * Opens a template in the preview screen in ONE call: loads it (the draft's variant if it names
+ * one), applies the unsaved `draft` and, with `show`, puts it on air (the renderer compiles once).
+ */
+export const previewOpen = (id: string, draft: TemplateDraft | null, show: boolean) =>
+  call<LiveLayerView>("preview_open", { id, draft, show });
 export const previewDraft = (draft: TemplateDraft) => call<LiveLayerView>("preview_draft", { draft });
 export const previewShow = () => call<LiveLayerView>("preview_show");
 export const previewHide = () => call<LiveLayerView>("preview_hide");

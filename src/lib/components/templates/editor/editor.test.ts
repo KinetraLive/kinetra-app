@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({
   renameTemplate: vi.fn(),
   duplicateTemplate: vi.fn(),
   deleteTemplate: vi.fn(),
-  previewTemplate: vi.fn(),
+  previewOpen: vi.fn(),
   previewDraft: vi.fn(),
   previewShow: vi.fn(),
   previewHide: vi.fn(),
@@ -184,11 +184,14 @@ const layer = (onAir: boolean): LiveLayerView => ({
   pending: false,
 });
 
-/** previewDraft calls whose draft has `key`. */
+/** Drafts (previewOpen's and previewDraft's, in call order) that have `key`. */
 function draftsWith(key: string): Record<string, unknown>[] {
-  return api.previewDraft.mock.calls
-    .map((c) => c[0] as Record<string, unknown>)
-    .filter((d) => key in d);
+  const open = api.previewOpen.mock.calls.map((c, i) => [api.previewOpen.mock.invocationCallOrder[i], c[1]] as const);
+  const drafts = api.previewDraft.mock.calls.map((c, i) => [api.previewDraft.mock.invocationCallOrder[i], c[0]] as const);
+  return [...open, ...drafts]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, d]) => d as Record<string, unknown> | null)
+    .filter((d): d is Record<string, unknown> => !!d && key in d);
 }
 
 async function advance(ms: number) {
@@ -199,7 +202,7 @@ async function advance(ms: number) {
 async function mountEditor() {
   const r = render(TemplateEditor, { id: "t1" });
   await vi.waitFor(() => expect(cm.views.length).toBe(1));
-  await vi.waitFor(() => expect(api.previewTemplate).toHaveBeenCalled());
+  await vi.waitFor(() => expect(api.previewOpen).toHaveBeenCalled());
   await tick();
   return r;
 }
@@ -225,7 +228,7 @@ beforeEach(() => {
     updatedAt: "2026-10-03T21:00:00Z",
   }));
   api.saveTemplateVariant.mockImplementation(async () => ({ ...makeDoc(), updatedAt: "2026-10-03T21:00:00Z" }));
-  api.previewTemplate.mockResolvedValue(layer(false));
+  api.previewOpen.mockImplementation(async (_id: string, _d: unknown, show: boolean) => layer(show));
   api.previewDraft.mockResolvedValue(layer(false));
   api.previewShow.mockResolvedValue(layer(true));
   api.previewHide.mockResolvedValue(layer(false));
@@ -254,13 +257,13 @@ describe("load and teardown", () => {
   it("loads the template, previews the saved state and creates the HTML view", async () => {
     await mountEditor();
     expect(api.getTemplate).toHaveBeenCalledWith("t1");
-    expect(api.previewTemplate).toHaveBeenCalledWith("t1");
+    expect(api.previewOpen).toHaveBeenCalledWith("t1", expect.anything(), true);
     expect(cm.views[0]).toMatchObject({ lang: "html", value: "<div>{{name}}</div>" });
     expect((screen.getByLabelText("Template name") as HTMLInputElement).value).toBe("Classic bar");
     expect(screen.getByText("Saved")).toBeTruthy();
     // Preview text starts as each field's label.
     await vi.waitFor(() =>
-      expect(draftsWith("fieldValues")[0]).toEqual({ fieldValues: { name: "[Name]", title: "[Title]" } }),
+      expect(draftsWith("fieldValues")[0]).toEqual({ fieldValues: { name: "[Name]", title: "[Title]" }, autoOutMs: null }),
     );
     // HTML completions come from the field list.
     expect(cm.views[0].completions().map((c) => c.key)).toEqual(["name", "title"]);
@@ -293,7 +296,7 @@ describe("load and teardown", () => {
     api.getTemplate.mockRejectedValueOnce({ code: "notFound", message: "Template not found" });
     render(TemplateEditor, { id: "t1" });
     await vi.waitFor(() => expect(screen.getByText(/Couldn't open this template/)).toBeTruthy());
-    expect(api.previewTemplate).not.toHaveBeenCalled();
+    expect(api.previewOpen).not.toHaveBeenCalled();
   });
 });
 
@@ -596,9 +599,13 @@ describe("preview panel", () => {
   it("opens with the graphic shown (held, no auto-out); Play out / Play in toggle the tally", async () => {
     const { container } = await mountEditor();
     // Shown at once, so a picked image or typed value is visible without pressing Play in.
-    await vi.waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(api.previewOpen).toHaveBeenCalledWith("t1", expect.anything(), true));
     await advance(0);
-    expect(draftsWith("autoOutMs")[0]).toEqual({ autoOutMs: null });
+    // One call opens it: no separate draft or show.
+    expect(api.previewOpen).toHaveBeenCalledTimes(1);
+    expect(api.previewDraft).not.toHaveBeenCalled();
+    expect(api.previewShow).not.toHaveBeenCalled();
+    expect(draftsWith("autoOutMs")[0]).toMatchObject({ autoOutMs: null });
     expect(screen.getByText("On air")).toBeTruthy();
     expect(container.querySelector(".tally.program")?.classList.contains("pulse")).toBe(true);
     expect(container.querySelector(".preview[data-selected]")).toBeTruthy();
@@ -614,7 +621,7 @@ describe("preview panel", () => {
     expect(playIn.disabled).toBe(false);
     await fireEvent.click(playIn);
     await advance(0);
-    expect(api.previewShow).toHaveBeenCalledTimes(2);
+    expect(api.previewShow).toHaveBeenCalledTimes(1);
     expect(screen.getByText("On air")).toBeTruthy();
   });
 
@@ -634,6 +641,7 @@ describe("preview panel", () => {
     const input = within(aside).getByLabelText("Name") as HTMLInputElement;
     expect(input.value).toBe("[Name]");
     api.previewDraft.mockClear();
+    api.previewOpen.mockClear();
     await fireEvent.input(input, { target: { value: "Ada" } });
     await advance(150);
     expect(draftsWith("fieldValues")).toEqual([{ fieldValues: { name: "Ada" } }]);
@@ -643,12 +651,11 @@ describe("preview panel", () => {
 
   it("auto-out: the switch saves autoOutMs (null when off); only Play in arms it in the preview", async () => {
     await mountEditor();
-    await vi.waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(1));
     const sw = screen.getByRole("switch", { name: "Play out automatically" });
     await fireEvent.click(sw);
     await advance(150);
     // The held preview keeps showing: the setting isn't sent to it...
-    expect(draftsWith("autoOutMs")).toEqual([{ autoOutMs: null }]);
+    expect(draftsWith("autoOutMs").map((d) => d.autoOutMs)).toEqual([null]);
     // ...until Play in, which plays it with the real auto-out.
     await fireEvent.click(screen.getByRole("button", { name: "Play out" }));
     await advance(0);
@@ -745,7 +752,7 @@ describe("Simple mode", () => {
   it("hides the HTML and CSS tabs behind the hint; Fields first; switching shows the code", async () => {
     prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode: "simple" });
     render(TemplateEditor, { id: "t1" });
-    await vi.waitFor(() => expect(api.previewTemplate).toHaveBeenCalled());
+    await vi.waitFor(() => expect(api.previewOpen).toHaveBeenCalled());
     await tick();
     const names = () => within(screen.getByRole("tablist", { name: "Template parts" })).getAllByRole("tab").map((t) => t.textContent?.trim());
     expect(names()).toEqual(["Fields", "Variables"]);
@@ -829,7 +836,7 @@ describe("changed on disk", () => {
     await vi.waitFor(() => expect(cm.views.at(-1)?.value).toBe("<p>from disk</p>"));
     expect(cm.views[0].destroyed).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(api.previewTemplate).toHaveBeenCalledTimes(2);
+    expect(api.previewOpen).toHaveBeenCalledTimes(2);
     await advance(2000);
     expect(api.saveTemplate).not.toHaveBeenCalled();
   });

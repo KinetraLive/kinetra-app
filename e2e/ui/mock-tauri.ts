@@ -6,7 +6,8 @@
 //
 // Templates live in memory (`templates`, built by the spec from the real preset files). The
 // preview-screen commands also drive the fixture output server through `window.__kinetraFixture`
-// (a Playwright binding the spec exposes): `preview_template` → `template <presetId>`,
+// (a Playwright binding the spec exposes): `preview_template` → `template <presetId>`
+// (`preview_open` = template + draft + show),
 // `preview_show`/`preview_hide` → `show`/`hide`, `preview_draft` values → `fields`/`vars`. The
 // spec bridges the `__preview` screen's WebSocket to the fixture's `test` screen, so the preview
 // iframe shows the real renderer drawing the real preset.
@@ -1817,6 +1818,11 @@ export function installMockTauri(s: MockScenario): void {
       }
       if (d.variableValues) await fixture(`vars ${JSON.stringify(d.variableValues)}`);
       return previewLayer();
+    },
+    preview_open: async (a) => {
+      await handlers.preview_template({ id: a.id });
+      if (a.draft) await handlers.preview_draft({ draft: a.draft });
+      return a.show ? handlers.preview_show({}) : previewLayer();
     },
     preview_show: async () => {
       preview.onAir = true;

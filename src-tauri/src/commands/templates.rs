@@ -1,8 +1,8 @@
 //! Templates (project `templates/<id>/`), built-in presets, and the editor's preview screen.
 //!
-//! Disk work runs on the blocking pool (`super::project::blocking`); preview commands other than
-//! `preview_template` are in-memory + broadcast and stay sync. Every command except
-//! `list_presets` answers `noProject` when no project is open.
+//! Disk work runs on the blocking pool (`super::project::blocking`), and so do `preview_open` and
+//! `preview_draft` (in arrival order); the other preview commands are in-memory + broadcast and
+//! stay sync. Every command except `list_presets` answers `noProject` when no project is open.
 //!
 //! Error codes: `invalid` (validation, bad id), `notFound` (unknown template, variant or preset),
 //! `io`, `newerVersion` (template.json from a newer Kinetra), `noProject`.
@@ -286,29 +286,52 @@ pub struct FormattedCode {
     pub css: String,
 }
 
-/// Loads the saved template (its default variant) into the preview screen (`__preview`), off
-/// air, field values = the field labels (preview text, never output content). The editor shows
-/// another variant with `preview_draft` (`variant` + its html/css/variable values).
-#[tauri::command]
-pub async fn preview_template(state: State<'_, AppState>, id: String) -> AppResult<LiveLayerView> {
-    let state = state.inner().clone();
-    blocking(move || load_preview(&state, &id)).await
+/// The variant `want` names when the template has it, else the default (else the first).
+fn look_of<'a>(
+    doc: &'a TemplateDoc,
+    want: Option<&str>,
+) -> Result<&'a crate::core::model::VariantDoc, TemplateError> {
+    let find = |id: &str| doc.variants.iter().find(|v| v.id == id);
+    want.and_then(find)
+        .or_else(|| find(&doc.meta.default_variant))
+        .or_else(|| doc.variants.first())
+        .ok_or(TemplateError::LastVariant)
 }
 
-fn load_preview(state: &AppState, id: &str) -> AppResult<LiveLayerView> {
+/// Opens a template in the preview screen in ONE call (Templates page, template editor): loads
+/// it (the draft's variant when it names one the template has, else the default), applies the
+/// editor's unsaved `draft` (variant look, preview values, auto-out) and, with `show`, puts it
+/// on air. One `layer` message, so the renderer compiles once. Ordered with [`preview_draft`].
+#[tauri::command]
+pub async fn preview_open(
+    state: State<'_, AppState>,
+    id: String,
+    draft: Option<TemplateDraft>,
+    show: bool,
+) -> AppResult<LiveLayerView> {
+    let _turn = DRAFTS.lock().await;
+    let state = state.inner().clone();
+    blocking(move || open_preview(&state, &id, draft, show)).await
+}
+
+fn open_preview(
+    state: &AppState,
+    id: &str,
+    draft: Option<TemplateDraft>,
+    show: bool,
+) -> AppResult<LiveLayerView> {
     let dir = state.project_dir()?;
     let doc = state.templates().get(&dir, id)?;
-    let variant = doc
-        .variants
-        .iter()
-        .find(|v| v.id == doc.meta.default_variant)
-        .or_else(|| doc.variants.first())
-        .ok_or(TemplateError::LastVariant)?;
-    Ok(state
+    let variant = look_of(&doc, draft.as_ref().and_then(|d| d.variant.as_deref()))?;
+    let view = state
         .live()
         .update_layer(PREVIEW_SCREEN_ID, PREVIEW_LAYER_ID, |l| {
-            preview::load_template(l, &doc.meta, variant)
-        })?)
+            preview::open(l, &doc.meta, variant, draft)
+        })?;
+    if show {
+        return set_preview_on_air(state, true);
+    }
+    Ok(view)
 }
 
 /// Applies unsaved editor changes to the preview layer. `invalid` if a variable value fails
@@ -378,7 +401,10 @@ mod tests {
     fn preview_needs_a_project_and_follows_the_template() {
         let tmp = tempfile::tempdir().unwrap();
         let st = AppState::load(tmp.path().join("config"), Arc::new(NullSink)).unwrap();
-        assert!(matches!(load_preview(&st, "x"), Err(AppError::NoProject)));
+        assert!(matches!(
+            open_preview(&st, "x", None, false),
+            Err(AppError::NoProject)
+        ));
         assert!(matches!(
             apply_draft(&st, TemplateDraft::default()),
             Err(AppError::NoProject)
@@ -395,16 +421,16 @@ mod tests {
             .create(&dir, "Lower", &TemplateSource::Blank)
             .unwrap();
         assert!(matches!(
-            load_preview(&st, "nope"),
+            open_preview(&st, "nope", None, false),
             Err(AppError::NotFound(_))
         ));
         assert!(matches!(
-            load_preview(&st, "../x"),
+            open_preview(&st, "../x", None, false),
             Err(AppError::Invalid(_))
         ));
 
         let mut rx = st.live().subscribe();
-        let view = load_preview(&st, &doc.id).unwrap();
+        let view = open_preview(&st, &doc.id, None, false).unwrap();
         assert!(!view.on_air);
         assert_eq!(view.fields["name"], "Name", "preview text is the label");
         let m = json(&rx.try_recv().unwrap());
@@ -437,6 +463,88 @@ mod tests {
             .layer_view(PREVIEW_SCREEN_ID, PREVIEW_LAYER_ID)
             .unwrap();
         assert!(view.fields.is_empty() && !view.on_air);
+    }
+
+    #[test]
+    fn preview_open_loads_applies_and_shows_in_one_step() {
+        let tmp = tempfile::tempdir().unwrap();
+        let st = AppState::load(tmp.path().join("config"), Arc::new(NullSink)).unwrap();
+        assert!(matches!(
+            open_preview(&st, "x", None, true),
+            Err(AppError::NoProject)
+        ));
+        st.create_project(tmp.path(), "Show").unwrap();
+        let dir = st.project_dir().unwrap();
+        let doc = st
+            .templates()
+            .create(&dir, "Lower", &TemplateSource::Blank)
+            .unwrap();
+        let two = st
+            .templates()
+            .create_variant(&dir, &doc.id, &doc.meta.default_variant, "Compact")
+            .unwrap();
+        let compact = two.variants.iter().find(|v| v.name == "Compact").unwrap();
+        st.templates()
+            .save_variant(
+                &dir,
+                &doc.id,
+                &compact.id,
+                "<div class=\"c\">{{name}}</div>",
+                "",
+                Fields::new(),
+            )
+            .unwrap();
+
+        let mut rx = st.live().subscribe();
+        let draft = TemplateDraft {
+            variant: Some(compact.id.clone()),
+            field_values: Some(Fields::from([("name".to_string(), "Ada".to_string())])),
+            auto_out_ms: Some(None),
+            ..Default::default()
+        };
+        let view = open_preview(&st, &doc.id, Some(draft), true).unwrap();
+        assert!(view.on_air);
+        assert_eq!(view.fields["name"], "Ada");
+        let layer = json(&rx.try_recv().unwrap());
+        assert_eq!(layer["t"], "layer", "one layer message: {layer}");
+        assert_eq!(layer["layer"]["html"], "<div class=\"c\">{{name}}</div>");
+        assert_eq!(layer["layer"]["fields"]["name"], "Ada");
+        assert_ne!(json(&rx.try_recv().unwrap())["t"], "layer");
+        assert!(
+            rx.try_recv().is_err(),
+            "a layer message and the show, nothing more"
+        );
+
+        // An unsaved look in the draft wins over the saved one; without `show` it stays off air.
+        let draft = TemplateDraft {
+            html: Some("<p>{{name}}</p>".into()),
+            ..Default::default()
+        };
+        let view = open_preview(&st, &doc.id, Some(draft), false).unwrap();
+        assert!(!view.on_air);
+        assert_eq!(view.fields["name"], "Name", "a fresh load: labels again");
+        assert_eq!(
+            json(&rx.try_recv().unwrap())["layer"]["html"],
+            "<p>{{name}}</p>"
+        );
+
+        // A refused draft changes nothing and sends nothing.
+        let before = st
+            .live()
+            .layer_view(PREVIEW_SCREEN_ID, PREVIEW_LAYER_ID)
+            .unwrap();
+        let bad = TemplateDraft {
+            field_values: Some(Fields::from([("nope".to_string(), "1".to_string())])),
+            ..Default::default()
+        };
+        assert!(open_preview(&st, &doc.id, Some(bad), true).is_err());
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            st.live()
+                .layer_view(PREVIEW_SCREEN_ID, PREVIEW_LAYER_ID)
+                .unwrap(),
+            before
+        );
     }
 
     #[test]

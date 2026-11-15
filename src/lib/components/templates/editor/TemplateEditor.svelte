@@ -60,6 +60,7 @@
     type PresetUpdate,
     type TemplateDesign,
     type TemplateDoc,
+    type TemplateDraft,
     type VariableDef,
     type VariantDoc,
   } from "$lib/types";
@@ -476,16 +477,33 @@
     ]);
   });
 
-  /** Points the preview at the active variant when it isn't the default (which previewTemplate shows). */
-  function previewActive() {
+  /**
+   * What the preview needs on top of the saved template (`previewOpen`, one call): the active
+   * variant's look when it isn't the default, the preview values, and no auto-out when shown.
+   */
+  function openDraft(show: boolean): TemplateDraft | null {
+    const d: TemplateDraft = {};
     const v = activeDoc;
-    if (!v || v.id === defaultVariant) return Promise.resolve();
-    return api.previewDraft({
-      variant: v.id,
-      html: v.html,
-      css: v.css,
-      variableValues: effectiveValues(variables, v.vars),
-    });
+    if (v && v.id !== defaultVariant) {
+      d.variant = v.id;
+      d.html = v.html;
+      d.css = v.css;
+      d.variableValues = effectiveValues(variables, v.vars);
+    }
+    // Preview text: each field's label until the user types something else.
+    if (fields.length > 0) d.fieldValues = { ...previewValues };
+    if (show) d.autoOutMs = null;
+    return Object.keys(d).length > 0 ? d : null;
+  }
+
+  /**
+   * Opens the working copy in the preview. `show` puts it on air without auto-out (the editor
+   * opens this way, so what the user sets is visible at once); Play in plays it for real.
+   */
+  async function openPreview(show: boolean) {
+    if (show) clearAutoOutTimer();
+    const layer = await api.previewOpen(id, openDraft(show), show);
+    onAir = layer.onAir;
   }
 
   /** Replaces the working copy with the file on disk and reloads the preview. */
@@ -505,10 +523,7 @@
     loadGen++;
     disk = null;
     try {
-      await api.previewTemplate(id);
-      await previewActive();
-      if (fields.length > 0) await api.previewDraft({ fieldValues: { ...previewValues } });
-      if (onAir) await showHeld();
+      await openPreview(onAir);
     } catch (e) {
       fail(e);
     }
@@ -577,17 +592,10 @@
       loaded = true;
       const samples = doc.preset ? loadSampleLists(doc.preset.id) : null;
       try {
-        const layer = await api.previewTemplate(id);
-        if (!alive) return;
-        onAir = layer.onAir;
-        await previewActive();
         await samples;
         if (!alive) return;
-        // Preview text: each field's label until the user types something else.
-        if (fields.length > 0) await api.previewDraft({ fieldValues: { ...previewValues } });
-        if (!alive) return;
         // Show the graphic right away, so a picked image or a typed value is visible at once.
-        await showHeld();
+        await openPreview(true);
       } catch (e) {
         if (alive) fail(e);
       }
@@ -676,17 +684,6 @@
   function clearAutoOutTimer() {
     if (autoOutTimer !== undefined) clearTimeout(autoOutTimer);
     autoOutTimer = undefined;
-  }
-
-  /**
-   * Puts the graphic on air in the preview without auto-out (the editor opens this way, so what
-   * the user sets is visible at once). Play in plays it for real, auto-out included.
-   */
-  async function showHeld() {
-    clearAutoOutTimer();
-    await api.previewDraft({ autoOutMs: null });
-    const layer = await api.previewShow();
-    onAir = layer.onAir;
   }
 
   async function playIn() {

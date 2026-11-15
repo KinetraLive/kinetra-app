@@ -5,9 +5,9 @@
   - listTemplates once on mount and after each mutation; no polling.
   - A return visit draws from the kept list, presets and fields (`stores/projectData`), then
     refreshes.
-  - Selection loads the template into the backend preview screen (`previewTemplate`; debounced
-    150 ms while browsing, at once for the page's first selection) and puts it on air there (`previewShow`) so the static look shows; leaving the page
-    takes it off (`previewHide`). Exactly one preview iframe on this page (PreviewPane).
+  - Selection opens the template in the backend preview screen, on air so the static look shows
+    (`previewOpen`, one call; debounced 150 ms while browsing, at once for the page's first
+    selection); leaving the page takes it off (`previewHide`). Exactly one preview iframe on this page (PreviewPane).
   - The gallery, the delete confirmation and the empty state are lazy chunks.
   - Keyboard: arrows/Home/End move the selection, Enter/Space select, Delete asks to delete.
     Double-click (or "Open editor") opens /templates/<id>.
@@ -29,8 +29,7 @@
     listPresets,
     listTemplates,
     previewHide,
-    previewShow,
-    previewTemplate,
+    previewOpen,
     renameTemplate,
   } from "$lib/api/templates";
   import Button from "$lib/components/Button.svelte";
@@ -152,9 +151,8 @@
         () => {},
       );
       try {
-        await previewTemplate(id);
+        await previewOpen(id, null, true);
         if (g !== gen) return;
-        await previewShow();
         shown = true;
       } catch (e) {
         if (g === gen) fail("Couldn't preview the template", e);
