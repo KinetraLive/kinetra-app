@@ -65,8 +65,33 @@ class ProjectStore {
     this.current = p;
   }
 
-  async loadRecents() {
-    this.recents = await api.listRecents();
+  /** The last recents load: for which open project (null = none), and its request. */
+  #recentsLoad: { path: string | null; done: Promise<void> } | null = null;
+
+  loadRecents(): Promise<void> {
+    const done = api.listRecents().then((r) => {
+      this.recents = r;
+    });
+    const load = { path: this.current?.path ?? null, done };
+    this.#recentsLoad = load;
+    done.catch(() => {
+      if (this.#recentsLoad === load) this.#recentsLoad = null;
+    });
+    return done;
+  }
+
+  /** The next `loadRecentsIfStale` loads again (tests). */
+  forgetRecents() {
+    this.#recentsLoad = null;
+  }
+
+  /**
+   * Loads the recents unless they were loaded (or are loading) with this same project open: the
+   * picker and the menu both want them at start, and opening or closing a project reorders them.
+   */
+  loadRecentsIfStale(): Promise<void> {
+    const l = this.#recentsLoad;
+    return l && l.path === (this.current?.path ?? null) ? l.done : this.loadRecents();
   }
 
   async removeRecent(path: string) {

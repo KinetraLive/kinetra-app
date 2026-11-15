@@ -281,9 +281,10 @@ pub fn set_app_menu(app: AppHandle, menus: State<'_, MenuState>, spec: MenuSpec)
             }
             built.spec = spec;
             tracing::debug!(
-                "menu: {} in-place updates in {:.2} ms",
+                "menu: {} in-place updates in {:.2} ms ({})",
                 list.len(),
-                started.elapsed().as_secs_f64() * 1000.0
+                started.elapsed().as_secs_f64() * 1000.0,
+                changed_names(&list)
             );
             return Ok(());
         }
@@ -307,6 +308,25 @@ pub fn set_app_menu(app: AppHandle, menus: State<'_, MenuState>, spec: MenuSpec)
         started.elapsed().as_secs_f64() * 1000.0
     );
     Ok(())
+}
+
+/// What changed, for the log: each item's id up to its `:` (`show.take`, `cue.go`; never a flow
+/// id or a recent project's path), the same name once, at most 8.
+pub fn changed_names(list: &[MenuChange]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for c in list {
+        let name = c.id.split(':').next().unwrap_or("");
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let more = names.len().saturating_sub(8);
+    names.truncate(8);
+    let mut out = names.join(", ");
+    if more > 0 {
+        out.push_str(&format!(" +{more}"));
+    }
+    out
 }
 
 fn apply_change(handles: &HashMap<String, Handle>, c: &MenuChange) -> tauri::Result<()> {
@@ -701,6 +721,26 @@ mod tests {
             mac[0].accelerator,
             Some(Some("CmdOrCtrl+Shift+N".to_string()))
         );
+    }
+
+    #[test]
+    fn changed_names_hide_ids_and_paths() {
+        let c = |id: &str| MenuChange {
+            id: id.into(),
+            text: None,
+            enabled: Some(true),
+            checked: None,
+            accelerator: None,
+        };
+        let list = [
+            c("show.take"),
+            c("cue.go:abc123"),
+            c("cue.go:def456"),
+            c("app.openRecent:C:/Users/x/Show"),
+        ];
+        assert_eq!(changed_names(&list), "show.take, cue.go, app.openRecent");
+        let many: Vec<MenuChange> = (0..10).map(|i| c(&format!("a{i}"))).collect();
+        assert_eq!(changed_names(&many), "a0, a1, a2, a3, a4, a5, a6, a7 +2");
     }
 
     #[test]

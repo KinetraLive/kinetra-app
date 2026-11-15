@@ -5,7 +5,13 @@
 //
 // One effect rebuilds the spec when anything it read changed (Svelte batches changes into one run
 // per microtask); the JSON is compared with the last one sent and `set_app_menu` is called only on a
-// change, so a route change or keystroke that doesn't change the menu sends nothing.
+// change, so a route change or keystroke that doesn't change the menu sends nothing. The first spec
+// goes out as soon as the recents are in (≤ 300 ms: the menu bar must not appear late, and is built
+// once instead of again for Open recent); later ones wait until nothing changed for
+// MENU_SETTLE_MS, so a page switch (route, then the page's own commands) sends one update, after the
+// page has drawn, instead of two inside the switch (perf pass: menu calls hold Windows' main thread,
+// which every IPC reply waits behind). A click is checked against the registry when it runs, so a
+// menu that is a moment behind can't run anything it shouldn't.
 //
 // The window's close button (`close-requested`, sent only with a project open; the picker closes
 // at once) is answered at once, then runs File › Exit (`app.exit`: asks first while anything is on
@@ -127,6 +133,11 @@ export async function onCloseRequested(): Promise<void> {
   }
 }
 
+/** How long the menu waits for changes to stop before it is updated (after the first one). */
+export const MENU_SETTLE_MS = 150;
+/** The first menu waits for the recents this long at most. */
+const FIRST_WAIT_MS = 300;
+
 /** Starts the sync; returns the function that stops it (and unregisters the commands). */
 export function startMenuSync(send: (spec: ReturnType<typeof buildMenuSpec>) => Promise<unknown> = setAppMenu): () => void {
   const offCommands = registerCommands(appCommands());
@@ -136,26 +147,46 @@ export function startMenuSync(send: (spec: ReturnType<typeof buildMenuSpec>) => 
   const offClose = on("close-requested", () => void onCloseRequested());
   const offChecked = project.watchRecents();
   let last = "";
+  let pending: { spec: ReturnType<typeof buildMenuSpec>; json: string } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let sentOnce = false;
+  /** The recents load the first spec waits for (so the menu is built once, with Open recent). */
+  let recentsReady: Promise<unknown> = Promise.resolve();
+  const flush = () => {
+    timer = undefined;
+    const p = pending;
+    pending = null;
+    if (!p || p.json === last) return;
+    last = p.json;
+    send(p.spec).catch(() => {
+      // Not sent (no backend, or it failed): try again on the next change.
+      if (last === p.json) last = "";
+    });
+  };
   const stop = $effect.root(() => {
     // Opening or closing a project reorders the recents: reload them.
     $effect(() => {
       void project.current?.path;
-      untrack(() => project.loadRecents().catch(() => {}));
+      recentsReady = untrack(() => project.loadRecentsIfStale().catch(() => {}));
     });
     $effect(() => {
       const spec = buildMenuSpec(menuInput());
       const json = JSON.stringify(spec);
-      if (json === last) return;
-      last = json;
-      untrack(() =>
-        send(spec).catch(() => {
-          // Not sent (no backend, or it failed): try again on the next change.
-          if (last === json) last = "";
-        }),
-      );
+      clearTimeout(timer);
+      if (json === last) {
+        pending = null;
+        return;
+      }
+      pending = { spec, json };
+      if (!sentOnce) {
+        sentOnce = true;
+        const capped = new Promise((r) => setTimeout(r, FIRST_WAIT_MS));
+        void Promise.race([recentsReady, capped]).then(flush);
+      } else timer = setTimeout(flush, MENU_SETTLE_MS);
     });
   });
   return () => {
+    clearTimeout(timer);
     stop();
     offMenu();
     offClose();

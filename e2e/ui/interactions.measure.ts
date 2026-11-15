@@ -107,7 +107,7 @@ function watch(page: Page, trigger: string | null, ms = 1500) {
             ipc: calls.length,
             ipcBytes: calls.reduce((n, c) => n + c.size, 0),
             listens,
-            cmds: calls.map((c) => `${c.cmd}:${c.size}`),
+            cmds: calls.map((c) => `${c.cmd}:${c.size}@${Math.round(c.t0 - t0)}-${Math.round(c.t1 - t0)}`),
           });
         }, ms);
       }),

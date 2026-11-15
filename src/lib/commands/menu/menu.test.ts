@@ -52,7 +52,7 @@ import { setKeys } from "../bindings.svelte";
 import { provideContext, registerCommands, registerProvider, type Command } from "../registry.svelte";
 import { appCommands, clampZoom } from "./commands";
 import { buildMenuSpec, escapeMenuText } from "./spec";
-import { menuInput, onCloseRequested, runMenuCommand, startMenuSync } from "./sync.svelte";
+import { MENU_SETTLE_MS, menuInput, onCloseRequested, runMenuCommand, startMenuSync } from "./sync.svelte";
 
 const basePrefs = (patch: Partial<Prefs> = {}): Prefs => ({
   theme: "dark",
@@ -370,21 +370,46 @@ describe("menu clicks and the sync", () => {
     expect(app.exitApp).toHaveBeenCalled();
   });
 
-  it("sends the spec once, again only when it changed, and runs `menu` clicks", async () => {
+  it("sends the spec once the recents are in, later changes once they settle, only when it changed, and runs `menu` clicks", async () => {
+    vi.useFakeTimers();
     const send = vi.fn(async (_s: MenuSpec) => {});
     const stop = startMenuSync(send);
     keep(stop);
+    keep(() => vi.useRealTimers());
+    project.forgetRecents();
+    api.listRecents.mockResolvedValueOnce([{ path: "C:/shows/Gala", name: "Gala", lastOpenedAt: "", missing: false }]);
     flushSync();
+    // The first spec waits for the recents (one menu, Open recent filled in), not for a timer.
+    await vi.advanceTimersByTimeAsync(0);
     expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(send.mock.calls[0][0])).toContain("app.openRecent:C:/shows/Gala");
     // A context change that doesn't change the menu sends nothing.
     keep(provideContext({ screenId: "zzz" }));
     flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS);
     expect(send).toHaveBeenCalledTimes(1);
-    // A mode change does.
+    // Changes in a row (a page switch: the route, then the page's commands) send ONE update,
+    // after they settle.
     prefs.set(basePrefs({ uiMode: "simple" }));
     flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS - 10);
+    prefs.set(basePrefs({ uiMode: "advanced" }));
+    flushSync();
+    prefs.set(basePrefs({ uiMode: "simple" }));
+    flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS - 1);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(send).toHaveBeenCalledTimes(2);
     expect(itemOf(send.mock.calls[1][0], "view.simple").checked).toBe(true);
+    // A change undone before it settled sends nothing.
+    prefs.set(basePrefs({ uiMode: "advanced" }));
+    flushSync();
+    prefs.set(basePrefs({ uiMode: "simple" }));
+    flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS);
+    expect(send).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
     // A click.
     api.handlers.get("menu")?.({ id: "help.docs.x" });
     api.handlers.get("menu")?.({ id: "help.about" });
