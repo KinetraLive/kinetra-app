@@ -10,6 +10,7 @@
   import Copy from "lucide-svelte/icons/copy";
   import Button from "$lib/components/Button.svelte";
   import { pollQr } from "$lib/api/polls";
+  import { copyWhenReady } from "$lib/clipboard";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { PollData } from "$lib/types";
   import { shortUrl } from "./model";
@@ -36,24 +37,28 @@
     }
   }
 
-  async function copyImage() {
-    try {
-      const img = new Image();
-      img.src = qr;
-      await img.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 1024;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("no canvas");
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, 0, 0, 1024, 1024);
-      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
-      if (!blob) throw new Error("no image");
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      toasts.push({ kind: "success", message: "QR code copied" });
-    } catch {
-      toasts.push({ kind: "error", message: "Couldn't copy the QR code" });
-    }
+  /** The QR code as a 1024 px PNG. */
+  async function qrPng(): Promise<Blob> {
+    const img = new Image();
+    img.src = qr;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no canvas");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, 1024, 1024);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+    if (!blob) throw new Error("no image");
+    return blob;
+  }
+
+  /** The write starts inside the click and takes the image once drawn (macOS refuses a later one). */
+  function copyImage() {
+    copyWhenReady("image/png", qrPng()).then(
+      () => toasts.push({ kind: "success", message: "QR code copied" }),
+      () => toasts.push({ kind: "error", message: "Couldn't copy the QR code" }),
+    );
   }
 </script>
 

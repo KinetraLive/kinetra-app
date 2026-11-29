@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Copy token for the Control API works on Mac: it showed "Couldn't copy to the clipboard" there, so scripts and Companion couldn't get the token. Copy QR image on a poll works on Mac too.
+
 ## Next stable release
 
 Studio mode lets you check a graphic before it goes on air. Play in and Play out run its animation in Preview only, so you can see how it enters and leaves without touching Program. When you edit a graphic that is on air, Control says your changes wait in Preview, and Update on air sends just that graphic's fix straight to air (Kinetra asks the first time). The Preview tells you what a take will do ("1 in · 1 updated"), and TAKE stays off until there is something to take.

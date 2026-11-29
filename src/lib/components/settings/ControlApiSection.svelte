@@ -27,6 +27,7 @@
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { ControlApiView } from "$lib/types";
   import { toAppError } from "$lib/api";
+  import { copyWhenReady } from "$lib/clipboard";
 
   let view = $state.raw<ControlApiView | null>(null);
   // Writable derived: follows the view, snaps back when switching fails.
@@ -73,12 +74,17 @@
     }
   }
 
-  async function copyToken() {
-    try {
-      await copy(await controlApiToken(), "the API token");
-    } catch (e) {
-      toasts.push({ kind: "error", message: toAppError(e).message });
-    }
+  /** Starts the clipboard write inside the click (macOS refuses one after waiting for the token). */
+  function copyToken() {
+    copyWhenReady("text/plain", controlApiToken()).then(
+      () => toasts.push({ kind: "info", message: "Copied the API token" }),
+      (e: unknown) => {
+        // The token command's own error (a keychain problem) says what went wrong; a refused
+        // clipboard write keeps the usual words.
+        const fromCore = !!e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string";
+        toasts.push({ kind: "error", message: fromCore ? toAppError(e).message : "Couldn't copy to the clipboard." });
+      },
+    );
   }
 
   async function regenerate() {
@@ -127,7 +133,7 @@
     </SettingsRow>
     <SettingsRow label="API token" description="Companion and scripts need it.">
       <div class="actions">
-        <Button size="sm" onclick={() => void copyToken()}>
+        <Button size="sm" onclick={copyToken}>
           {#snippet icon()}<Copy size={14} />{/snippet}
           Copy token
         </Button>
