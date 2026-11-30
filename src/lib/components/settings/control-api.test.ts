@@ -21,7 +21,8 @@ const server = vi.hoisted(() => ({ status: null as ServerStatus | null, watch: (
 vi.mock("$lib/api/control-api", () => api);
 vi.mock("$lib/api", () => ({
   on: () => () => {},
-  toAppError: (e: unknown) => ({ code: "internal", message: String(e) }),
+  // As the real one: an AppError passes through, anything else becomes its text.
+  toAppError: (e: unknown) => (e && typeof e === "object" && "code" in e && "message" in e ? e : { code: "internal", message: String(e) }),
 }));
 vi.mock("$lib/stores/server.svelte", () => ({ server }));
 
@@ -83,6 +84,49 @@ describe("Control API section", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Copy token" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("kt_secret"));
     expect(toasts.list.at(-1)?.message).toBe("Copied the API token");
+  });
+
+  it("copies the token like macOS needs: the write starts inside the click (issue #6)", async () => {
+    // WebKit: a write after waiting is refused; a ClipboardItem given during the click takes the
+    // token when it arrives.
+    let copied = "";
+    class Item {
+      constructor(public data: Record<string, Promise<Blob>>) {}
+    }
+    const write = vi.fn(async (items: Item[]) => {
+      copied = await (await items[0].data["text/plain"]).text();
+    });
+    const refused = vi.fn(async () => {
+      throw new DOMException("Not allowed", "NotAllowedError");
+    });
+    vi.stubGlobal("ClipboardItem", Item);
+    Object.defineProperty(navigator, "clipboard", { value: { write, writeText: refused }, configurable: true });
+    let give!: (t: string) => void;
+    api.controlApiToken.mockImplementationOnce(() => new Promise<string>((r) => (give = r)));
+    try {
+      api.controlApiView.mockResolvedValue(on);
+      render(ControlApiSection);
+      const copy = await screen.findByRole("button", { name: "Copy token" });
+      copy.click();
+      // Started in the click, before the token came back.
+      expect(write).toHaveBeenCalledTimes(1);
+      give("kt_late");
+      await waitFor(() => expect(toasts.list.at(-1)?.message).toBe("Copied the API token"));
+      expect(copied).toBe("kt_late");
+      expect(refused).not.toHaveBeenCalled();
+
+      // The token command's own error is what the operator sees.
+      api.controlApiToken.mockRejectedValueOnce({ code: "io", message: "Keychain unavailable" });
+      copy.click();
+      await waitFor(() => expect(toasts.list.at(-1)?.message).toBe("Keychain unavailable"));
+
+      // A clipboard that refuses everything: the usual words.
+      write.mockRejectedValueOnce(new DOMException("Not allowed", "NotAllowedError"));
+      copy.click();
+      await waitFor(() => expect(toasts.list.at(-1)?.message).toBe("Couldn't copy to the clipboard."));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("snaps back when switching fails", async () => {
