@@ -13,6 +13,12 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.
+
+The Templates page shows a picture of each template's look on its card. Rest the pointer on a card to see the graphic play in its own fonts.
+
+The template editor, the layout editor and the Templates page open faster, and Kinetra stays responsive while it loads lists of looks, recipes and flow templates.
+
 Copy token for the Control API works on Mac: it showed "Couldn't copy to the clipboard" there, so scripts and Companion couldn't get the token. Copy QR image on a poll works on Mac too.
 
 ## Next stable release
