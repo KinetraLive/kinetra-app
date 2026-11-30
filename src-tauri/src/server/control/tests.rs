@@ -475,6 +475,8 @@ fn kicks_close_with_their_codes() {
     let mut c = e.connect(&token).unwrap();
     e.send(&mut c, json!({"t": "hello", "protocol": 1, "client": "c"}));
     assert_eq!(e.recv(&mut c).unwrap()["t"], "welcome");
+    // The snapshot always follows; read it first so the close is the next message.
+    assert_eq!(e.recv(&mut c).unwrap()["t"], "snapshot");
     e.st.control_api_set_enabled(false).unwrap();
     assert_eq!(e.recv_skipping_diffs(&mut c), Err(Some(close::TURNED_OFF)));
     wait_until("clients gone", || {
