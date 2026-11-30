@@ -33,7 +33,7 @@ const api = vi.hoisted(() => ({
   getSchedule: vi.fn(),
   listScreens: vi.fn(),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   listTemplates: vi.fn(),
 }));
 vi.mock("$lib/api", () => ({
@@ -491,7 +491,7 @@ describe("Inspector", () => {
       live: view,
       warnings: [],
     });
-    api.getTemplate.mockResolvedValue({ id: "t1", defaultVariant: "full", variants: [look("full", "Full"), look("compact", "Compact")] });
+    api.getTemplateMeta.mockResolvedValue({ id: "t1", defaultVariant: "full", variants: [look("full", "Full"), look("compact", "Compact")] });
     const sv = n("sv", { type: "action.setVariant", config: { screenId: "s1", layerId: "l1", variant: "compact", transition: "outIn" } }, 720);
     const { ed, off } = await open(flow({ nodes: [cue, branch, take, sv] }));
     vi.useRealTimers();
@@ -501,7 +501,7 @@ describe("Inspector", () => {
     await waitFor(() => expect([...variant.options].map((o) => o.textContent)).toEqual(["Full (default)", "Compact"]));
     expect(variant.value).toBe("compact");
     expect(api.getScreen).toHaveBeenCalledWith("s1");
-    expect(api.getTemplate).toHaveBeenCalledWith("t1");
+    expect(api.getTemplateMeta).toHaveBeenCalledWith("t1");
     await fireEvent.change(variant, { target: { value: "full" } });
     expect(ed.graph.nodes.find((x) => x.id === "sv")!.config).toMatchObject({ variant: "full", transition: "outIn" });
     const transition = screen.getByRole("combobox", { name: "Transition" }) as HTMLSelectElement;

@@ -110,11 +110,12 @@
     type ScreenGuides,
     type ScreenLayer,
     type ScreenState,
+    type ScreenWithTemplates,
     type ScreenWarning,
     type SourceBinding,
     type TemplateScreenLayer,
     type SourceSummary,
-    type TemplateDoc,
+    type TemplateInfo,
     type TemplateSummary,
     type TimerAction,
   } from "$lib/types";
@@ -168,7 +169,7 @@
   let liveLayers = $state.raw<Record<string, LiveLayerView>>({});
   let warnings = $state.raw<ScreenWarning[]>([]);
   let summaries = $state.raw<TemplateSummary[]>([]);
-  let templates = $state.raw<Map<string, TemplateDoc>>(new Map());
+  let templates = $state.raw<Map<string, TemplateInfo>>(new Map());
   /** Selected layer ids, in the order they were selected. */
   let selection = $state.raw<string[]>([]);
   const selectedId = $derived(selection.length === 1 ? selection[0] : null);
@@ -230,13 +231,21 @@
   async function ensureTemplates(ids: Iterable<string>, refresh = false): Promise<void> {
     const want = [...new Set(ids)].filter((t) => refresh || !templates.has(t));
     if (want.length === 0) return;
-    const got = await Promise.all(want.map((t) => templatesApi.getTemplate(t).catch(() => null)));
+    const got = await Promise.all(want.map((t) => templatesApi.getTemplateMeta(t).catch(() => null)));
     const next = new Map(templates);
     want.forEach((t, i) => {
       const d = got[i];
       if (d) next.set(t, d);
       else next.delete(t);
     });
+    templates = next;
+  }
+
+  /** Takes the templates a `getScreenWithTemplates` reply carries (missing ones dropped). */
+  function takeTemplates(st: ScreenWithTemplates) {
+    const next = new Map(templates);
+    for (const t of tids(st.doc.layers)) next.delete(t);
+    for (const t of st.templates) next.set(t.id, t);
     templates = next;
   }
 
@@ -848,18 +857,18 @@
   }
 
   async function reloadFromDisk(): Promise<boolean> {
-    let st: ScreenState;
+    let st: ScreenWithTemplates;
     try {
-      st = await screensApi.getScreen(id);
+      st = await screensApi.getScreenWithTemplates(id);
     } catch (e) {
       fail(e);
       return false;
     }
     autosave.discard();
     rectSender.cancel();
+    takeTemplates(st);
     applyDoc(st);
     disk = null;
-    await ensureTemplates(tids(st.doc.layers), true).catch(() => {});
     return true;
   }
 
@@ -985,18 +994,19 @@
       offStyles();
     };
     void (async () => {
-      let st: ScreenState;
+      let st: ScreenWithTemplates;
       try {
-        [st] = await Promise.all([screensApi.getScreen(id), refreshSummaries()]);
+        // One call for the screen and its templates' fields, looks and design boxes.
+        [st] = await Promise.all([screensApi.getScreenWithTemplates(id), refreshSummaries()]);
       } catch (e) {
         if (alive) loadError = toAppError(e).message;
         return;
       }
       if (!alive) return;
+      takeTemplates(st);
       applyDoc(st);
       loaded = true;
       if (hasBindings(st.doc)) void loadSources();
-      await ensureTemplates(tids(st.doc.layers)).catch(() => {});
     })();
 
     return () => {

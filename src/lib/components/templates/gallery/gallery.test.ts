@@ -4,12 +4,13 @@ import "../list/matchers";
 import type { PresetInfo, StyleInfo } from "$lib/types";
 import Gallery from "./Gallery.svelte";
 import { loadGallery } from "./launcher.svelte";
+import { HOVER_DELAY_MS } from "../hover-preview";
 
 const api = vi.hoisted(() => ({
   createTemplate: vi.fn(),
   listPresets: vi.fn(),
   listStyles: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setDefaultTemplateVariant: vi.fn(),
 }));
 vi.mock("$lib/api", () => ({
@@ -66,7 +67,7 @@ beforeEach(() => {
   api.listStyles.mockResolvedValue(styles);
   api.createTemplate.mockResolvedValue({ id: "new1", defaultVariant: "classic" });
   api.setDefaultTemplateVariant.mockResolvedValue({});
-  api.getTemplate.mockResolvedValue({ id: "t1", preset: { id: "lower-third", version: 1 } });
+  api.getTemplateMeta.mockResolvedValue({ id: "t1", preset: { id: "lower-third", version: 1 } });
   preview.showPreview.mockResolvedValue(true);
   nav.goto.mockResolvedValue(undefined);
 });
@@ -178,6 +179,36 @@ describe("Gallery", () => {
     await fireEvent.click(chip("All"));
     await fireEvent.pointerEnter(screen.getByRole("option", { name: /^Blank/ }));
     expect(screen.getByRole("option", { name: /^Blank/ }).querySelector("[data-preview]")).toBeNull();
+  });
+
+  it("plays only after the pointer rests 300 ms, shows the live box once drawn, and never with reduced motion", async () => {
+    await openGallery();
+    const lt = screen.getByRole("option", { name: /^Lower third/ });
+    vi.useFakeTimers();
+    try {
+      // Passing over a card plays nothing.
+      await fireEvent.pointerEnter(lt);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS - 1);
+      await fireEvent.pointerLeave(lt);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+      expect(preview.showPreview).not.toHaveBeenCalled();
+      // Resting on it plays; the live box is invisible until drawn.
+      await fireEvent.pointerEnter(lt);
+      const box = lt.querySelector<HTMLElement>("[data-preview]")!;
+      expect(box.hasAttribute("data-on")).toBe(false);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);
+      expect(preview.showPreview).toHaveBeenCalledTimes(1);
+      expect(box.hasAttribute("data-on")).toBe(true);
+      await fireEvent.pointerLeave(lt);
+      // Reduced motion: the static thumbnail stays.
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q }) as MediaQueryList);
+      await fireEvent.pointerEnter(lt);
+      await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS * 2);
+      expect(preview.showPreview).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("the name input has no placeholder and is filled from the chosen preset", async () => {
@@ -313,7 +344,7 @@ describe("Gallery", () => {
     const onclose = await openGallery(layer);
     expect(screen.getByRole("heading", { name: "Styles for “Lower third”" })).toBeInTheDocument();
     await waitFor(() => expect(names(screen.getByRole("listbox", { name: "Template" }))).toEqual(["Lower third"]));
-    expect(api.getTemplate).toHaveBeenCalledWith("t1");
+    expect(api.getTemplateMeta).toHaveBeenCalledWith("t1");
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.queryByRole("button", { name: /Legacy/ })).toBeNull();
     const only = screen.getByRole("button", { name: "Apply to this layer only" });

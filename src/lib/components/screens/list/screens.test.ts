@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
 import "../../templates/list/matchers";
 import type { LiveScreenView, Project, ScreenState, ScreenSummary, ServerStatus } from "$lib/types";
 
@@ -44,7 +45,7 @@ vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/screens", () => api);
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/screens") } }));
 
 // Observers: tests drive intersections by hand.
@@ -158,6 +159,7 @@ const main = summary("m1", "Main program");
 const vert = summary("v2", "Vertical", { width: 1080, height: 1920, layerCount: 1 });
 
 beforeEach(() => {
+  forgetAll();
   obs.io.length = 0;
   events.handlers.clear();
   server.status = null;

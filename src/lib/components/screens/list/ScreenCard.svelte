@@ -26,6 +26,7 @@
     onrename: (name: string) => Promise<boolean>   resolves true when the rename was saved
 -->
 <script lang="ts">
+  import { revealOnLoad } from "$lib/components/live/reveal";
   import type { Attachment } from "svelte/attachments";
   import ArrowUpRight from "lucide-svelte/icons/arrow-up-right";
   import Copy from "lucide-svelte/icons/copy";
@@ -164,6 +165,7 @@
           title="{screen.name} preview"
           tabindex="-1"
           sandbox="allow-scripts allow-same-origin"
+          {@attach revealOnLoad}
           style:width="{nativeW}px"
           style:height="{nativeH}px"
           style:transform="scale({scale})"

@@ -15,8 +15,8 @@ use super::project::blocking;
 
 /// The built-in recipes, in gallery order.
 #[tauri::command]
-pub fn list_recipes() -> AppResult<Vec<RecipeInfo>> {
-    Ok(crate::core::recipes::list())
+pub async fn list_recipes() -> AppResult<Vec<RecipeInfo>> {
+    blocking(|| Ok(crate::core::recipes::list())).await
 }
 
 /// The project's installed recipes, in creation order.

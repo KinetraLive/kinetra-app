@@ -21,9 +21,14 @@ export class App {
   /** The Layer class: the media chunk's once loaded (it handles every layer from then on). */
   private L: typeof Layer | undefined;
 
-  constructor(stage: Stage, onUnknown: () => void = () => {}) {
+  /** The first snapshot shows on-air layers settled (the app's previews, `?mute=1`: remounted on
+   *  every visit, so graphics already on air never fly in again). */
+  private calm: boolean;
+
+  constructor(stage: Stage, onUnknown: () => void = () => {}, calm = false) {
     this.stage = stage;
     this.onUnknown = onUnknown;
+    this.calm = calm;
   }
 
   /** Never throws: a failure is logged and the renderer keeps running. */
@@ -138,7 +143,7 @@ export class App {
   upsert(def: WireLayer, swap?: Swap) {
     const l = this.layers.get(def.id);
     if (l) l.apply(def, swap);
-    else this.layers.set(def.id, this.make(def));
+    else this.layers.set(def.id, this.make(def, this.calm && def.state == "in"));
   }
 
   /** A new layer on this stage (`calm`: its next play-in appears settled). */
@@ -160,5 +165,6 @@ export class App {
     const ids = new Set(defs.map((d) => d.id));
     for (const id of [...this.layers.keys()]) if (!ids.has(id)) this.drop(id);
     for (const d of defs) this.guard(d.id, () => this.upsert(d));
+    this.calm = false;
   }
 }

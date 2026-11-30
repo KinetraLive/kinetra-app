@@ -6,7 +6,8 @@
 //
 // Templates live in memory (`templates`, built by the spec from the real preset files). The
 // preview-screen commands also drive the fixture output server through `window.__kinetraFixture`
-// (a Playwright binding the spec exposes): `preview_template` → `template <presetId>`,
+// (a Playwright binding the spec exposes): `preview_template` → `template <presetId>`
+// (`preview_open` = template + draft + show),
 // `preview_show`/`preview_hide` → `show`/`hide`, `preview_draft` values → `fields`/`vars`. The
 // spec bridges the `__preview` screen's WebSocket to the fixture's `test` screen, so the preview
 // iframe shows the real renderer drawing the real preset.
@@ -138,6 +139,8 @@ export interface MockScenario {
   /** Preferences > About: what `check_for_update` answers (after ~400 ms); "fail" rejects with
    * code "updateCheck". Default: up to date. */
   update?: UpdateCheck | "fail";
+  /** Commands that answer only after this many ms (a network round trip, e.g. `list_polls`). */
+  slow?: Record<string, number>;
   /** prefs.json `uiMode` (absent: the app treats it as Advanced). */
   prefsUiMode?: "simple" | "advanced";
   /** The core's license view (`license_view`), merged over a signed-in Pro default. */
@@ -751,6 +754,15 @@ export function installMockTauri(s: MockScenario): void {
   const screenHandlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     list_screen_docs: () => [...sdocs.values()].map(screenSummary),
     get_screen: (a) => screenState(findScreen(a.id)),
+    get_screen_with_templates: (a) => {
+      const st = screenState(findScreen(a.id));
+      const ids = [...new Set(st.doc.layers.flatMap((l) => ("templateId" in l && l.templateId ? [l.templateId] : [])))];
+      const templates = ids.flatMap((id) => {
+        const d = docs.get(id);
+        return d ? [{ ...d, variants: d.variants.map(({ id, name, vars }) => ({ id, name, vars })) }] : [];
+      });
+      return { ...st, templates };
+    },
     create_screen: async (a) => {
       const n = a.screen as { name: string; width: number; height: number; background: string };
       const d: SDoc = { id: newId(), ...n, layers: [], updatedAt: new Date().toISOString() };
@@ -1681,6 +1693,18 @@ export function installMockTauri(s: MockScenario): void {
     ...styleHandlers,
     list_templates: () => [...docs.values()].map(summary),
     get_template: (a) => find(a.id),
+    get_template_metas: (a) =>
+      (a.ids as string[]).map((id) => {
+        const d = docs.get(id);
+        return d ? { ...d, variants: d.variants.map(({ id, name, vars }) => ({ id, name, vars })) } : null;
+      }),
+    template_looks: (a) =>
+      (a.ids as string[]).map((id) => {
+        const d = docs.get(id);
+        if (!d) return null;
+        const v = d.variants.find((x) => x.id === d.defaultVariant) ?? d.variants[0];
+        return { id, updatedAt: d.updatedAt, preset: d.preset, variant: v.id, fields: d.fields, variables: d.variables, vars: v.vars, html: v.html, css: v.css };
+      }),
     list_presets: () => presets,
     create_template: (a) => {
       const source = a.source as { kind: "blank" } | { kind: "preset"; presetId: string };
@@ -1810,6 +1834,11 @@ export function installMockTauri(s: MockScenario): void {
       }
       if (d.variableValues) await fixture(`vars ${JSON.stringify(d.variableValues)}`);
       return previewLayer();
+    },
+    preview_open: async (a) => {
+      await handlers.preview_template({ id: a.id });
+      if (a.draft) await handlers.preview_draft({ draft: a.draft });
+      return a.show ? handlers.preview_show({}) : previewLayer();
     },
     preview_show: async () => {
       preview.onAir = true;
@@ -2073,6 +2102,8 @@ export function installMockTauri(s: MockScenario): void {
     },
     async invoke(cmd: string, args: Record<string, unknown> = {}) {
       const h = handlers[cmd];
+      const wait = s.slow?.[cmd];
+      if (wait) await new Promise((r) => setTimeout(r, wait));
       return h ? structuredClone(await h(args)) : null;
     },
     convertFileSrc: (p: string) => p,

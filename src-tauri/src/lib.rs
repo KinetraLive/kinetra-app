@@ -6,6 +6,7 @@ pub mod frames;
 mod menu;
 pub mod ndi;
 mod outputs;
+mod perf;
 mod power;
 #[cfg(windows)]
 pub mod preview;
@@ -118,6 +119,7 @@ fn init_logging(log_dir: &Path) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    perf::run_started();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -153,15 +155,18 @@ pub fn run() {
             _ => {}
         })
         .setup(|app| {
+            let mut t = core::perf::Phases::start();
             // A debug dev profile (`core::devprofile`) keeps its own folders.
             let profile = core::devprofile::active();
             init_logging(&core::devprofile::dir(app.path().app_log_dir()?, profile));
+            t.step("logging");
             let config_dir = core::devprofile::dir(app.path().app_config_dir()?, profile);
             if profile.is_none() {
                 core::fsx::migrate_legacy_config(&config_dir);
             }
             let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.handle().clone()));
             let state = AppState::load(config_dir, sink.clone())?;
+            t.step("state");
             // Auto-out timers run on Tauri's runtime (live commands may be sync, off-runtime).
             state
                 .live()
@@ -171,6 +176,7 @@ pub fn run() {
             // The Control API rides on it (/api/*; off until switched on in Preferences).
             server.set_extra_routes(server::control::routes(&state));
             state.add_project_observer(Arc::new(server.clone()));
+            t.step("server");
             // Display outputs: reconciles on Tauri's blocking pool; windows follow the server
             // port. No window and no displays thread until an output is on.
             state.set_outputs_runtime(tauri::async_runtime::handle().inner().clone());
@@ -203,6 +209,7 @@ pub fn run() {
                     Some((pos.x + size.width / 2.0, pos.y + size.height / 2.0))
                 }));
             }
+            t.step("displays");
             state.set_output_host(Some(outputs::OutputWindows::new(app.handle().clone())));
             // NDI outputs (Windows): nothing loads or runs until one is on.
             #[cfg(windows)]
@@ -238,6 +245,7 @@ pub fn run() {
                 // environments; nothing runs until a collaborator watches.
                 state.set_preview_host(Some(preview::PreviewCaptures::new(data, Some(app_env))));
             }
+            t.step("outputs");
             app.manage(server);
             // OSC control: no task or socket until a project enables it.
             let osc = OscManager::new(&state, tauri::async_runtime::handle().inner().clone());
@@ -245,10 +253,12 @@ pub fn run() {
             app.manage(osc);
             // MIDI control: no port or thread until a project uses MIDI.
             state.use_system_midi();
+            t.step("osc and midi");
             // Licensing: the stored token is verified and evaluated locally (no network), then
             // one background task refreshes (keys, revocations, beta, token).
             state.cloud_init();
             state.cloud_start();
+            t.step("license");
             if let Some(main) = app.get_webview_window(commands::app::MAIN_WINDOW) {
                 if state.prefs().zoom.is_some() {
                     commands::app::apply_zoom(&main, state.prefs().zoom);
@@ -263,11 +273,16 @@ pub fn run() {
             }
             app.manage(state);
 
+            t.step("window");
+            perf::setup_done(t);
+            perf::start_heartbeat(app.handle().clone());
             commands::app::show_if_never_shown(app.handle().clone(), commands::app::MAIN_WINDOW);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(perf::timed(tauri::generate_handler![
             commands::app::app_info,
+            perf::startup_report,
+            perf::perf_log,
             commands::license::license_view,
             commands::license::sign_in_start,
             commands::license::sign_in_cancel,
@@ -330,6 +345,7 @@ pub fn run() {
             commands::live::preview_view,
             commands::screens::list_screen_docs,
             commands::screens::get_screen,
+            commands::screens::get_screen_with_templates,
             commands::screens::create_screen,
             commands::screens::save_screen,
             commands::screens::rename_screen,
@@ -470,6 +486,8 @@ pub fn run() {
             commands::templates::list_templates,
             commands::templates::format_template_code,
             commands::templates::get_template,
+            commands::templates::get_template_metas,
+            commands::templates::template_looks,
             commands::templates::create_template,
             commands::templates::save_template,
             commands::templates::rename_template,
@@ -487,11 +505,11 @@ pub fn run() {
             commands::styles::apply_style,
             commands::styles::undo_apply_style,
             commands::styles::save_brand_kit,
-            commands::templates::preview_template,
+            commands::templates::preview_open,
             commands::templates::preview_draft,
             commands::templates::preview_show,
             commands::templates::preview_hide,
-        ])
+        ]))
         .build(tauri::generate_context!());
 
     let app = match app {

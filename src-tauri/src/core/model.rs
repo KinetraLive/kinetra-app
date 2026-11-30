@@ -2081,6 +2081,37 @@ pub struct TemplateDoc {
     pub variants: Vec<VariantDoc>,
 }
 
+/// A template without its looks (`get_template_metas`): what Control, the layout editor and the
+/// other "using" places need (fields, variables, look names, design box). Read from
+/// `template.json` only; a few KB where the whole doc carries every look's HTML and CSS.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateInfo {
+    pub id: String,
+    #[serde(flatten)]
+    pub meta: TemplateMeta,
+    /// In tab order, without HTML and CSS.
+    pub variants: Vec<TemplateVariant>,
+}
+
+/// A template's default look, for the Templates page's card thumbnails (`template_looks`):
+/// what `renderThumb` needs and no other variant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateLook {
+    pub id: String,
+    pub updated_at: String,
+    pub preset: Option<PresetRef>,
+    /// The default variant's id (the preset's style id for a preset template).
+    pub variant: String,
+    pub fields: Vec<crate::core::live::FieldDef>,
+    pub variables: Vec<VariableDef>,
+    /// The default variant's own variable values.
+    pub vars: crate::core::protocol::Fields,
+    pub html: String,
+    pub css: String,
+}
+
 /// What lists show; read from `template.json` only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2528,6 +2559,16 @@ pub struct ScreenState {
     pub doc: ScreenDoc,
     pub live: crate::core::live::LiveScreenView,
     pub warnings: Vec<ScreenWarning>,
+}
+
+/// `get_screen_with_templates`: the screen plus its layers' templates without their looks, in
+/// first-use order (missing templates left out), so the layout editor opens in one call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenWithTemplates {
+    #[serde(flatten)]
+    pub state: ScreenState,
+    pub templates: Vec<TemplateInfo>,
 }
 
 // ---- Sources (sources/<id>.json) ------------------------------------------------------------

@@ -99,6 +99,7 @@ describe("project picker", () => {
     history.replaceState(null, "", "/"); // the picker reads ?new from location
     project.current = null;
     project.recents = [];
+    project.forgetRecents();
     project.busy = false;
     uiState.set(null);
     h.api.currentProject.mockResolvedValue(null);

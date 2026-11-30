@@ -30,6 +30,10 @@ export const DEFAULT_STUDIO: StudioSettings = {
 /** The lazy studio chunk (./ui.svelte.ts). */
 export type StudioUi = typeof import("./ui.svelte");
 
+/** The chunk once loaded (any visit): a new Control page draws the Studio stage and row parts in
+ *  its first frame instead of swapping them in a moment later. */
+let loadedUi: StudioUi | null = null;
+
 export class StudioCtl {
   readonly #settings: () => StudioSettings | undefined;
   settings = $derived.by(() => this.#settings() ?? DEFAULT_STUDIO);
@@ -39,7 +43,7 @@ export class StudioCtl {
   transition = $derived(this.settings.transition);
 
   /** The lazy studio chunk, loaded once Studio mode is on. */
-  ui = $state.raw<StudioUi | null>(null);
+  ui = $state.raw<StudioUi | null>(loadedUi);
   /** Screens with a pending Preview while the exit question is open (null = closed). */
   asking = $state.raw<string[] | null>(null);
   #uiLoad: Promise<void> | null = null;
@@ -50,7 +54,7 @@ export class StudioCtl {
 
   loadUi(): Promise<void> {
     this.#uiLoad ??= import("./ui.svelte").then(
-      (m) => void (this.ui = m),
+      (m) => void (this.ui = loadedUi = m),
       () => void (this.#uiLoad = null),
     );
     return this.#uiLoad;

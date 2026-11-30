@@ -33,6 +33,7 @@ pub mod model;
 pub mod osc;
 pub mod outputs;
 pub mod panel;
+pub mod perf;
 pub mod persist;
 pub mod polls;
 pub mod presets;

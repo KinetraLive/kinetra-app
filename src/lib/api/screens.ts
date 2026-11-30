@@ -8,12 +8,16 @@ import type {
   ScreenDoc,
   ScreenState,
   ScreenSummary,
+  ScreenWithTemplates,
 } from "../types";
 import { call } from "./index";
 
 /** Newest first by `updatedAt`. */
 export const listScreenDocs = () => call<ScreenSummary[]>("list_screen_docs");
 export const getScreen = (id: string) => call<ScreenState>("get_screen", { id });
+/** The screen plus its layers' templates without their looks: the layout editor's one call. */
+export const getScreenWithTemplates = (id: string) =>
+  call<ScreenWithTemplates>("get_screen_with_templates", { id });
 export const createScreen = (screen: NewScreen) => call<ScreenState>("create_screen", { screen });
 /** Validates, writes, and applies the live rules (on-air layers follow `liveEdit`). */
 export const saveScreen = (doc: ScreenDoc) => call<ScreenState>("save_screen", { doc });

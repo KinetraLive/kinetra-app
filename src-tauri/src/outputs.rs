@@ -137,7 +137,22 @@ impl OutputWindows {
             WindowUrl::Http(_) => WebviewUrl::External(self.url(&p.url)?),
             WindowUrl::App(path) => WebviewUrl::App(path.into()),
         };
+        // The perf pass's "output first frame": creation → the page has loaded (the renderer
+        // then draws from its first snapshot), logged for the first load of each window.
+        let created = std::time::Instant::now();
+        let first_load = std::sync::atomic::AtomicBool::new(true);
         let w = tauri::WebviewWindowBuilder::new(&self.app, &p.label, url)
+            .on_page_load(move |w, load| {
+                if matches!(load.event(), tauri::webview::PageLoadEvent::Finished)
+                    && first_load.swap(false, std::sync::atomic::Ordering::Relaxed)
+                {
+                    tracing::info!(
+                        "{}: page loaded {:.1} ms after the window was created",
+                        w.label(),
+                        crate::core::perf::ms(created.elapsed())
+                    );
+                }
+            })
             .title("Kinetra output")
             .decorations(false)
             .shadow(false)

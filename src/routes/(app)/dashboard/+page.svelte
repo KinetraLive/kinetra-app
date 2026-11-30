@@ -20,6 +20,7 @@
   import { live } from "$lib/stores/live.svelte";
   import { listPresets, listTemplates } from "$lib/api/templates";
   import IconButton from "$lib/components/IconButton.svelte";
+  import Pending from "$lib/components/Pending.svelte";
   import CreateAction from "$lib/components/dashboard/CreateAction.svelte";
   import RecentTemplates from "$lib/components/dashboard/RecentTemplates.svelte";
   import ScreensGrid from "$lib/components/dashboard/ScreensGrid.svelte";
@@ -30,6 +31,7 @@
   import { revealInExplorer } from "$lib/projectFlow";
   import { revealLabel } from "$lib/platform";
   import { project } from "$lib/stores/project.svelte";
+  import { fetchKept, kept } from "$lib/stores/projectData";
   import { server } from "$lib/stores/server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { uiState } from "$lib/stores/uiState.svelte";
@@ -48,25 +50,25 @@
   /** All live screens; null until loaded. Reloaded when another project opens. */
   $effect(() => live.watch());
   const all = $derived(live.loaded ? live.list : null);
-  /** The project's templates; null until loaded. */
-  let templates = $state.raw<TemplateSummary[] | null>(null);
+  /** The project's templates; null until loaded (a return visit starts from the kept list). */
+  let templates = $state.raw<TemplateSummary[] | null>(kept("templates"));
   /** Built-in presets, only for the "From <preset>" origin labels (ids are the fallback). */
-  let presets = $state.raw<PresetInfo[]>([]);
+  let presets = $state.raw<PresetInfo[]>(kept("app:presets") ?? []);
   $effect(() => {
     const path = current?.path;
     if (!path) return;
     let alive = true;
-    listTemplates().then(
+    fetchKept("templates", listTemplates).then(
       (list) => {
         if (alive) templates = list;
       },
       (e: unknown) => {
         if (!alive) return;
-        templates = [];
+        templates ??= [];
         toasts.push({ kind: "error", message: `Couldn't load templates: ${toAppError(e).message}` });
       },
     );
-    listPresets().then(
+    fetchKept("app:presets", listPresets).then(
       (list) => {
         if (alive) presets = list;
       },
@@ -152,6 +154,8 @@
               </div>
             {/if}
           </section>
+        {:else}
+          <Pending height="240px" label="Loading screens" />
         {/if}
 
       </div>

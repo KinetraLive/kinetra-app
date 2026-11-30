@@ -1036,31 +1036,43 @@ impl AppState {
     /// recents. Touches the disk: call from a blocking context.
     pub fn open_project(&self, path: &Path) -> AppResult<Project> {
         self.ensure_not_moving()?;
+        // One log line naming the slow steps (`core::perf`; the perf pass measures opening).
+        let mut t = crate::core::perf::Phases::start();
         let project = {
             let _io = lock(&self.inner.io);
             self.inner.flush_locked();
+            t.step("flush");
             let dir = fsx::absolute(path);
             let file = self.inner.open_project_file(&dir)?;
+            t.step("project file");
             // Schema-1 templates → variants, before anything loads them (after a `pre-migrate`
             // backup, shared with the flows migration: one per open).
             let mut backed_up = false;
             self.templates_migrate_locked(&dir, &mut backed_up);
             self.templates_rewrite_fonts_locked(&dir);
+            t.step("templates check");
             let ui = self.inner.load_ui_state(&dir);
             let project = self.inner.install_locked(dir.clone(), file, ui);
+            t.step("load");
             // Rules and macros → flows (once; after a `pre-migrate` backup).
             self.flows_migrate_locked(&dir, &mut backed_up);
+            t.step("flows check");
             project
         };
         self.flows_project_opened();
         self.rules_project_opened();
+        t.step("flows and rules");
         self.notify_project();
+        t.step("observers");
         self.emit_ui_state_changed();
         self.controls_announce();
         self.panel_announce();
+        t.step("announce");
         // Cloud backup: a copied folder gets its own cloud ID; registers in the background.
         self.cloud_project_opened();
         self.web_images_sweep();
+        t.step("cloud and web images");
+        tracing::info!("{}", t.line("open project"));
         Ok(project)
     }
 

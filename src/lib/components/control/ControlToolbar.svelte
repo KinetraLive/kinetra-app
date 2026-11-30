@@ -24,6 +24,7 @@
   import NumberInput from "$lib/components/NumberInput.svelte";
   import type { ControlView, LiveEdit } from "$lib/types";
   import { GRID_COLUMNS, onAirCount, type ControlCtl } from "./control.svelte";
+  import { PANIC_KEYS } from "./hotkeys";
   import { keysFor } from "$lib/commands/bindings.svelte";
   import { ariaKeys, shortKeys } from "$lib/commands/keys";
   import Menu, { type MenuItem } from "./Menu.svelte";
@@ -107,8 +108,9 @@
 
 
   const uid = $props.id();
-  /** PANIC's key (Shift+Escape unless rebound in Keyboard shortcuts). */
-  const panicKey = $derived(keysFor("live.panic")[0] ?? null);
+  /** PANIC's key (Shift+Escape unless rebound in Keyboard shortcuts), known before the commands
+   *  chunk registers it, so PANIC is drawn at its final width from the first frame. */
+  const panicKey = $derived(keysFor("live.panic", PANIC_KEYS)[0] ?? null);
 
   const VIEWS: { value: ControlView; label: string }[] = [
     { value: "grid", label: "Grid" },

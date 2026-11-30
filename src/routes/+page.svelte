@@ -162,7 +162,7 @@
         // No backend (or it failed): stay on the picker.
       }
       try {
-        await project.loadRecents();
+        await project.loadRecentsIfStale();
       } catch (e) {
         recentsError = `Couldn't load recent projects. ${toAppError(e).message}`;
       }

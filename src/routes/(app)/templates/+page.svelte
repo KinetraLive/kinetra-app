@@ -3,9 +3,11 @@
   preview pane: right of the grid (sticky) when the content is ≥ 1100px wide, under it otherwise.
 
   - listTemplates once on mount and after each mutation; no polling.
-  - Selection loads the template into the backend preview screen (`previewTemplate`, debounced
-    150 ms) and puts it on air there (`previewShow`) so the static look shows; leaving the page
-    takes it off (`previewHide`). Exactly one preview iframe on this page (PreviewPane).
+  - A return visit draws from the kept list, presets and fields (`stores/projectData`), then
+    refreshes.
+  - Selection opens the template in the backend preview screen, on air so the static look shows
+    (`previewOpen`, one call; debounced 150 ms while browsing, at once for the page's first
+    selection); leaving the page takes it off (`previewHide`). Exactly one preview iframe on this page (PreviewPane).
   - The gallery, the delete confirmation and the empty state are lazy chunks.
   - Keyboard: arrows/Home/End move the selection, Enter/Space select, Delete asks to delete.
     Double-click (or "Open editor") opens /templates/<id>.
@@ -23,15 +25,15 @@
   import {
     deleteTemplate,
     duplicateTemplate,
-    getTemplate,
+    getTemplateMeta,
     listPresets,
     listTemplates,
     previewHide,
-    previewShow,
-    previewTemplate,
+    previewOpen,
     renameTemplate,
   } from "$lib/api/templates";
   import Button from "$lib/components/Button.svelte";
+  import Pending from "$lib/components/Pending.svelte";
   import { GalleryLauncher } from "$lib/components/templates/gallery/launcher.svelte";
   import PreviewPane from "$lib/components/templates/list/PreviewPane.svelte";
   import TemplateCard from "$lib/components/templates/list/TemplateCard.svelte";
@@ -42,6 +44,7 @@
     originLabel,
     sortTemplates,
   } from "$lib/components/templates/list/format";
+  import { fetchKept, keep, kept } from "$lib/stores/projectData";
   import { screenUrl, server } from "$lib/stores/server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   // Not from $lib/types: this route needs only the id, not that module's runtime half.
@@ -55,14 +58,32 @@
   $effect(() => server.watch());
   const previewSrc = $derived(screenUrl(server.status, PREVIEW_SCREEN_ID));
 
+  // Card thumbnails and the hover preview: a lazy chunk, started once the grid shows.
+  $effect(() => {
+    const g = grid;
+    if (!g) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    void import("$lib/components/templates/list/card-thumbs").then((m) => {
+      if (alive)
+        stop = m.startCardThumbs(g, {
+          fontBase: () => (server.status?.state === "running" ? server.status.url : null),
+        });
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  });
+
   const gallery = new GalleryLauncher();
 
   /** Sorted by name; null until loaded. */
-  let list = $state.raw<TemplateSummary[] | null>(null);
-  let presets = $state.raw<PresetInfo[]>([]);
+  let list = $state.raw<TemplateSummary[] | null>(sortedKept());
+  let presets = $state.raw<PresetInfo[]>(kept("app:presets") ?? []);
   let selectedId = $state<string | null>(remembered);
   /** Fields of the selected template, once its full document has loaded. */
-  let fields = $state.raw<{ id: string; fields: FieldDef[] } | null>(null);
+  let fields = $state.raw<{ id: string; fields: FieldDef[] } | null>(kept("templates:fields"));
   let busy = $state(false);
   let now = $state(Date.now());
   let grid: HTMLDivElement | undefined = $state();
@@ -77,6 +98,11 @@
   /** Changes when the selected template takes its preset's latest look (or the undo): preview again. */
   const previewAt = $derived(selected?.preset?.version);
 
+  function sortedKept(): TemplateSummary[] | null {
+    const k = kept<TemplateSummary[]>("templates");
+    return k ? sortTemplates(k) : null;
+  }
+
   function fail(what: string, e: unknown) {
     toasts.push({ kind: "error", message: `${what}: ${toAppError(e).message}` });
   }
@@ -84,7 +110,7 @@
   /** Reloads the list; keeps the selection when it still exists, else `prefer`, else the first. */
   async function refresh(prefer?: string | null) {
     try {
-      const next = sortTemplates(await listTemplates());
+      const next = sortTemplates(await fetchKept("templates", listTemplates));
       now = Date.now();
       list = next;
       const want = prefer !== undefined ? prefer : selectedId;
@@ -109,7 +135,7 @@
 
   onMount(() => {
     void refresh();
-    listPresets().then(
+    fetchKept("app:presets", listPresets).then(
       (p) => (presets = p),
       () => {
         // Origins fall back to the preset id.
@@ -120,6 +146,8 @@
   // Selection → preview screen (debounced) + the full document for the fields list.
   let shown = false;
   let gen = 0;
+  /** The page's first selection previews at once; later ones wait for browsing to pause. */
+  let firstPreview = true;
   $effect(() => {
     const id = previewId;
     void previewAt;
@@ -132,21 +160,23 @@
       return;
     }
     const t = setTimeout(async () => {
-      getTemplate(id).then(
+      getTemplateMeta(id).then(
         (doc) => {
-          if (g === gen) fields = { id, fields: doc.fields };
+          if (g !== gen) return;
+          fields = { id, fields: doc.fields };
+          keep("templates:fields", fields);
         },
         () => {},
       );
       try {
-        await previewTemplate(id);
+        await previewOpen(id, null, true);
         if (g !== gen) return;
-        await previewShow();
         shown = true;
       } catch (e) {
         if (g === gen) fail("Couldn't preview the template", e);
       }
-    }, PREVIEW_DEBOUNCE_MS);
+    }, firstPreview ? 0 : PREVIEW_DEBOUNCE_MS);
+    firstPreview = false;
     return () => clearTimeout(t);
   });
 
@@ -292,6 +322,8 @@
             />
           {/each}
         </div>
+      {:else}
+        <Pending height="320px" label="Loading templates" />
       {/if}
     </div>
 

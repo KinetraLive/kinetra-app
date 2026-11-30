@@ -277,7 +277,16 @@
         {#if s.auto && s.nextAt !== null}
           {#key s.nextAt}
             {@const ms = remainingMs(s.nextAt)}
-            <span class="countdown" data-countdown style:animation-duration="{ms}ms" aria-hidden="true"></span>
+            <!-- Over the whole interval, started part-way: a remount (back from another page)
+                 continues where the bar was instead of jumping to full width. -->
+            {@const total = Math.max(s.auto.everyMs, ms)}
+            <span
+              class="countdown"
+              data-countdown
+              style:animation-duration="{total}ms"
+              style:animation-delay="{ms - total}ms"
+              aria-hidden="true"
+            ></span>
             <span class="visually-hidden">Next row in about {seconds(ms)}</span>
           {/key}
         {/if}

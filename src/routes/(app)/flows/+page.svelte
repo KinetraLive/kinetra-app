@@ -21,11 +21,13 @@
   import { createFlow, deleteFlow, duplicateFlow, renameFlow } from "$lib/api/flows";
   import { listRecipeInstances } from "$lib/api/recipes";
   import Button from "$lib/components/Button.svelte";
+  import Pending from "$lib/components/Pending.svelte";
   import { newNodeId } from "$lib/components/flows/common";
   import FlowRows from "$lib/components/flows/list/FlowRows.svelte";
   import { groupFlows } from "$lib/components/flows/list/groups";
   import { FlowList } from "$lib/components/flows/list/store.svelte";
   import type { Summaries } from "$lib/components/flows/list/summaries.svelte";
+  import { fetchKept, kept } from "$lib/stores/projectData";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { uiState } from "$lib/stores/project.svelte";
   import type { FlowInfo } from "$lib/types";
@@ -43,11 +45,14 @@
   summariesReady.catch(() => {});
   $effect(() => summaries?.connect());
 
-  let recipeNames = $state.raw<ReadonlyMap<string, string>>(new Map());
+  let recipeNames = $state.raw<ReadonlyMap<string, string>>(kept("recipeNames") ?? new Map());
 
   async function loadRecipes() {
     try {
-      recipeNames = new Map(((await listRecipeInstances()) ?? []).map((r) => [r.id, r.name]));
+      recipeNames = await fetchKept(
+        "recipeNames",
+        async () => new Map(((await listRecipeInstances()) ?? []).map((r) => [r.id, r.name])),
+      );
     } catch {
       // Group headings fall back to "Removed recipe".
     }
@@ -214,6 +219,7 @@
       <FirstFlow oncreate={openNew} ontemplate={openTemplates} onrecipe={addRecipe} />
     {/await}
   {:else}
+    {#if !flows.loaded}<Pending height="240px" label="Loading flows" />{/if}
     {#each groups as g (g.id)}
       <section class="group" data-origin={g.id || "project"} aria-labelledby="group-{g.id || 'project'}">
         <h2 class="section-label" id="group-{g.id || 'project'}">

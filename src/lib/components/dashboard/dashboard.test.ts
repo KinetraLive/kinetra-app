@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
 import type {
   LiveScreenView,
   PresetInfo,
@@ -31,7 +32,7 @@ const api = vi.hoisted(() => ({
   listTemplates: vi.fn(),
   listPresets: vi.fn(),
   listStyles: vi.fn(() => Promise.resolve([])),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setDefaultTemplateVariant: vi.fn(),
   createTemplate: vi.fn(),
   getUiState: vi.fn(),
@@ -50,7 +51,7 @@ vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/templates", () => api);
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/dashboard") } }));
 vi.mock("$lib/projectFlow", () => ({ revealInExplorer: vi.fn() }));
 
@@ -190,6 +191,7 @@ const presets: PresetInfo[] = [
 ];
 
 beforeEach(() => {
+  forgetAll();
   live.reset();
   vi.clearAllMocks();
   obs.io.length = 0;

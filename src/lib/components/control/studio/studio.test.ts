@@ -45,7 +45,7 @@ const api = vi.hoisted(() => ({
   studioOp: vi.fn(),
   previewView: vi.fn(),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setLayerVariant: vi.fn(),
   listSources: vi.fn(),
   stepSource: vi.fn(),
@@ -78,7 +78,7 @@ vi.mock("$lib/api/templates", () => api);
 vi.mock("$lib/api/automation", () => api);
 vi.mock("$lib/api/recipes", () => api);
 vi.mock("$lib/api/flows", () => api);
-vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/control") } }));
 
 const obs = vi.hoisted(() => ({

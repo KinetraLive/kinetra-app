@@ -11,7 +11,7 @@
     layers: ScreenLayer[]                 the selected layers, doc order
     onmove: (dx: number, dy: number) => void
     onsizing: (sizing: ContentSizing) => void   content sizing for every selected layer
-    templates?: ReadonlyMap<string, TemplateDoc>   the loaded templates (for their design boxes)
+    templates?: ReadonlyMap<string, TemplateInfo>   the loaded templates (for their design boxes)
     screen?: { width, height }
     onfit?: (changes: { id: string; rect: Rect }[]) => void   Fit box to graphic
     onalign: (kind: AlignKind) => void
@@ -23,7 +23,7 @@
   import Button from "$lib/components/Button.svelte";
   import NumberInput from "$lib/components/NumberInput.svelte";
   import Select from "$lib/components/Select.svelte";
-  import type { ContentSizing, LayerAnchor, Rect, ScreenLayer, TemplateDoc } from "$lib/types";
+  import type { ContentSizing, LayerAnchor, Rect, ScreenLayer, TemplateInfo } from "$lib/types";
   import AlignBar from "./AlignBar.svelte";
   import AnchorPad from "./AnchorPad.svelte";
   import { commonAnchor } from "./anchor-pad";
@@ -47,7 +47,7 @@
     onalign: (kind: AlignKind) => void;
     ondistribute: (axis: "x" | "y") => void;
     onanchor: (patch: Partial<LayerAnchor>) => void;
-    templates?: ReadonlyMap<string, TemplateDoc>;
+    templates?: ReadonlyMap<string, TemplateInfo>;
     screen?: { width: number; height: number };
     onfit?: (changes: { id: string; rect: Rect }[]) => void;
   } = $props();

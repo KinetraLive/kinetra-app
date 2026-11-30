@@ -39,11 +39,19 @@ export function toAppError(e: unknown): AppError {
 // of every route (picker budget) at the cost of one cached dynamic import.
 const tauriCore = () => import("@tauri-apps/api/core");
 
+/** Perf mode only (`$lib/perf/trace`): told about every command with its time and reply. */
+let traceCall: ((cmd: string, ms: number, reply: unknown) => void) | null = null;
+export const setCallTrace = (f: typeof traceCall) => void (traceCall = f);
+
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const t0 = traceCall ? performance.now() : 0;
   try {
     const { invoke } = await tauriCore();
-    return await invoke<T>(cmd, args);
+    const r = await invoke<T>(cmd, args);
+    traceCall?.(cmd, performance.now() - t0, r);
+    return r;
   } catch (e) {
+    traceCall?.(cmd, performance.now() - t0, null);
     throw toAppError(e);
   }
 }

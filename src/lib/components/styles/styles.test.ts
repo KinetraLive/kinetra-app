@@ -18,7 +18,7 @@ const api = vi.hoisted(() => ({
   getScreen: vi.fn(),
   listPresets: vi.fn(),
   listTemplates: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   listStyles: vi.fn(),
   applyStyle: vi.fn(),
   undoApplyStyle: vi.fn(),
@@ -125,7 +125,7 @@ describe("apply to project", () => {
       { id: "tLt", preset: { id: "lower-third", version: 1 }, variantCount: 1 },
       { id: "tCustom", preset: null, variantCount: 2 },
     ]);
-    api.getTemplate.mockResolvedValue({ variants: [{ id: "default" }, { id: "frame" }] });
+    api.getTemplateMeta.mockResolvedValue({ variants: [{ id: "default" }, { id: "frame" }] });
     expect(await onAirAffected("frame")).toBe(2);
     scenario(false);
     api.listScreens.mockResolvedValue([view("s1", [layer("lt", false)])]);

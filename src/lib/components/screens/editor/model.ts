@@ -17,7 +17,7 @@ import {
   type TemplateScreenLayer,
   type SourceSummary,
   type TemplateDesign,
-  type TemplateDoc,
+  type TemplateInfo,
   type VariableDef,
 } from "$lib/types";
 import { valueIssue } from "$lib/components/templates/editor/model";
@@ -36,7 +36,7 @@ export function newLayerId(
 }
 
 /** Each field's template default, by key. */
-export function fieldDefaults(t: Pick<TemplateDoc, "fields">): Record<string, string> {
+export function fieldDefaults(t: Pick<TemplateInfo, "fields">): Record<string, string> {
   return Object.fromEntries(t.fields.map((f) => [f.key, f.default]));
 }
 
@@ -73,7 +73,7 @@ export function designRect(design: TemplateDesign, screen: { width: number; heig
  * the layer's sizing; a "reflow" one leaves it absent (reflow until the user resizes the layer,
  * which scales it; only a Reflow the user picks is kept on resize). The core does the same.
  */
-export function newLayer(t: TemplateDoc, screen: { width: number; height: number }, id = newLayerId()): TemplateScreenLayer {
+export function newLayer(t: TemplateInfo, screen: { width: number; height: number }, id = newLayerId()): TemplateScreenLayer {
   const layer: TemplateScreenLayer = {
     id,
     name: t.name,
@@ -187,7 +187,7 @@ export const panelToDoc = (count: number, row: number) => count - 1 - row;
 export function switchTemplate(
   layer: TemplateScreenLayer,
   prev: { name: string } | null,
-  next: TemplateDoc,
+  next: TemplateInfo,
 ): TemplateScreenLayer {
   const fields: Record<string, string> = {};
   for (const f of next.fields) fields[f.key] = Object.hasOwn(layer.fields, f.key) ? layer.fields[f.key] : f.default;
@@ -266,7 +266,7 @@ const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 export const isBackground = (v: string) => v === "transparent" || HEX.test(v);
 
 /** Why the working copy can't be saved, or null. `templates` = the loaded docs by id. */
-export function blockedReason(doc: ScreenDoc, templates: ReadonlyMap<string, TemplateDoc>): string | null {
+export function blockedReason(doc: ScreenDoc, templates: ReadonlyMap<string, TemplateInfo>): string | null {
   if (!isBackground(doc.background)) return "Background: enter a color like #1a1a1a.";
   if (doc.safeAreas?.some((a) => a.name.trim() === "")) return "Safe areas: every safe area needs a name.";
   for (const l of doc.layers) {

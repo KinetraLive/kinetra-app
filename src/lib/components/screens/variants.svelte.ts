@@ -11,9 +11,9 @@
 import { untrack } from "svelte";
 import { registerCommands, type Command, type KeyScope, type Section } from "$lib/commands/registry.svelte";
 import { getScreen } from "$lib/api/screens";
-import { getTemplate } from "$lib/api/templates";
+import { getTemplateMeta } from "$lib/api/templates";
 import { t } from "$lib/i18n";
-import type { ScreenDoc, TemplateDoc, VariantTransition } from "$lib/types";
+import type { ScreenDoc, TemplateInfo, VariantTransition } from "$lib/types";
 
 export type VariantOpt = { value: string; label: string };
 
@@ -144,7 +144,7 @@ export function watchVariantCommands(
 export function docVariantLayers(
   screenId: string,
   doc: ScreenDoc | null,
-  templates: ReadonlyMap<string, TemplateDoc>,
+  templates: ReadonlyMap<string, TemplateInfo>,
 ): VariantLayer[] {
   const out: VariantLayer[] = [];
   for (const l of doc?.layers ?? []) {
@@ -218,7 +218,7 @@ class VariantCache {
   #loadTemplate(key: string, id: string) {
     if (key in this.#templates) return;
     this.#templates = { ...this.#templates, [key]: null };
-    getTemplate(id).then(
+    getTemplateMeta(id).then(
       (doc) => {
         const loaded: Loaded = {
           defaultVariant: doc.defaultVariant,

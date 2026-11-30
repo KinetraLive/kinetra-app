@@ -35,6 +35,8 @@ const app = vi.hoisted(() => ({
 }));
 vi.mock("$lib/api/app", () => app);
 vi.mock("$lib/api/live", () => ({ listScreens: vi.fn(async () => []) }));
+const flowsApi = vi.hoisted(() => ({ runFlow: vi.fn(async (_id: string) => {}) }));
+vi.mock("$lib/api/flows", () => flowsApi);
 const outputsApi = vi.hoisted(() => ({
   listOutputs: vi.fn(async () => [] as OutputStatus[]),
   allOutputsOff: vi.fn(async () => {}),
@@ -50,7 +52,7 @@ import { setKeys } from "../bindings.svelte";
 import { provideContext, registerCommands, registerProvider, type Command } from "../registry.svelte";
 import { appCommands, clampZoom } from "./commands";
 import { buildMenuSpec, escapeMenuText } from "./spec";
-import { menuInput, onCloseRequested, runMenuCommand, startMenuSync } from "./sync.svelte";
+import { MENU_SETTLE_MS, menuInput, onCloseRequested, runMenuCommand, startMenuSync } from "./sync.svelte";
 
 const basePrefs = (patch: Partial<Prefs> = {}): Prefs => ({
   theme: "dark",
@@ -226,6 +228,26 @@ describe("buildMenuSpec", () => {
     expect(itemOf(spec, "show.clear").enabled).toBe(false);
   });
 
+  it("Show › Go keeps the project's cues on other pages (a page switch doesn't change the menu); a click runs the flow", async () => {
+    const at = (path: string) => ({ path, name: "A", createdAt: "", settings: { port: 7770, lanAccess: false, defaultResolution: { width: 1920, height: 1080 } } });
+    project.current = at("C:\\a");
+    keep(provideContext({ route: "control", project: true }));
+    const unmount = registerCommands([
+      cmd("cue.go:f1", { title: "GO {cue}", params: () => ({ cue: "Intro" }), defaultKeys: ["F5"] }),
+    ]);
+    const inControl = menu(buildMenuSpec(menuInput(false)), "menu.show.go");
+    expect(items(inControl).map((i) => i.id)).toEqual(["cue.go:f1"]);
+    // Leaving Control: its commands go, the menu stays the same.
+    unmount();
+    keep(provideContext({ route: "screens" }));
+    expect(menu(buildMenuSpec(menuInput(false)), "menu.show.go")).toEqual(inControl);
+    expect(await runMenuCommand("cue.go:f1")).toBe(true);
+    expect(flowsApi.runFlow).toHaveBeenCalledWith("f1");
+    // Another project's menu doesn't show them.
+    project.current = at("C:\\b");
+    expect(items(menu(buildMenuSpec(menuInput(false)), "menu.show.go"))).toEqual([]);
+  });
+
   it("File › Open recent lists the other recent projects, newest first; missing ones disabled", () => {
     project.current = { path: "C:\\a", name: "A", createdAt: "", settings: { port: 7770, lanAccess: false, defaultResolution: { width: 1920, height: 1080 } } };
     project.recents = [
@@ -348,21 +370,46 @@ describe("menu clicks and the sync", () => {
     expect(app.exitApp).toHaveBeenCalled();
   });
 
-  it("sends the spec once, again only when it changed, and runs `menu` clicks", async () => {
+  it("sends the spec once the recents are in, later changes once they settle, only when it changed, and runs `menu` clicks", async () => {
+    vi.useFakeTimers();
     const send = vi.fn(async (_s: MenuSpec) => {});
     const stop = startMenuSync(send);
     keep(stop);
+    keep(() => vi.useRealTimers());
+    project.forgetRecents();
+    api.listRecents.mockResolvedValueOnce([{ path: "C:/shows/Gala", name: "Gala", lastOpenedAt: "", missing: false }]);
     flushSync();
+    // The first spec waits for the recents (one menu, Open recent filled in), not for a timer.
+    await vi.advanceTimersByTimeAsync(0);
     expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(send.mock.calls[0][0])).toContain("app.openRecent:C:/shows/Gala");
     // A context change that doesn't change the menu sends nothing.
     keep(provideContext({ screenId: "zzz" }));
     flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS);
     expect(send).toHaveBeenCalledTimes(1);
-    // A mode change does.
+    // Changes in a row (a page switch: the route, then the page's commands) send ONE update,
+    // after they settle.
     prefs.set(basePrefs({ uiMode: "simple" }));
     flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS - 10);
+    prefs.set(basePrefs({ uiMode: "advanced" }));
+    flushSync();
+    prefs.set(basePrefs({ uiMode: "simple" }));
+    flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS - 1);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(send).toHaveBeenCalledTimes(2);
     expect(itemOf(send.mock.calls[1][0], "view.simple").checked).toBe(true);
+    // A change undone before it settled sends nothing.
+    prefs.set(basePrefs({ uiMode: "advanced" }));
+    flushSync();
+    prefs.set(basePrefs({ uiMode: "simple" }));
+    flushSync();
+    await vi.advanceTimersByTimeAsync(MENU_SETTLE_MS);
+    expect(send).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
     // A click.
     api.handlers.get("menu")?.({ id: "help.docs.x" });
     api.handlers.get("menu")?.({ id: "help.about" });

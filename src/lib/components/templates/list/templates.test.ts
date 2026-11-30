@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
+import { project } from "$lib/stores/project.svelte";
+import type { Project } from "$lib/types";
 import "./matchers";
 import type { PresetInfo, ServerStatus, TemplateDoc, TemplateSummary } from "$lib/types";
 import Page from "../../../../routes/(app)/templates/+page.svelte";
@@ -11,7 +14,7 @@ const api = vi.hoisted(() => ({
   serverStatus: vi.fn(),
   on: vi.fn(),
   listTemplates: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   createTemplate: vi.fn(),
   renameTemplate: vi.fn(),
   duplicateTemplate: vi.fn(),
@@ -19,8 +22,7 @@ const api = vi.hoisted(() => ({
   listPresets: vi.fn(),
   listStyles: vi.fn(() => Promise.resolve([])),
   setDefaultTemplateVariant: vi.fn(),
-  previewTemplate: vi.fn(),
-  previewShow: vi.fn(),
+  previewOpen: vi.fn(),
   previewHide: vi.fn(),
 }));
 vi.mock("$lib/api", () => ({
@@ -37,8 +39,11 @@ vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/license", () => ({ licenseView: () => new Promise(() => {}) }));
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/templates") } }));
+// The card thumbnails are their own lazy chunk (tested in card-thumbs.test.ts).
+const thumbs = vi.hoisted(() => ({ startCardThumbs: vi.fn((_grid: HTMLElement, _opts: unknown) => () => {}) }));
+vi.mock("./card-thumbs", () => thumbs);
 
 // Every preview box is "in the viewport" as soon as it is observed.
 class FakeIO {
@@ -128,13 +133,13 @@ const alpha = summary("a1", "Alpha", {
 const beta = summary("b2", "Beta", { fieldCount: 1, variableCount: 0 });
 
 beforeEach(() => {
+  forgetAll();
   api.serverStatus.mockResolvedValue(running);
   api.on.mockReturnValue(() => {});
   api.listTemplates.mockResolvedValue([beta, alpha]);
-  api.getTemplate.mockImplementation(async (id: string) => doc(id, id));
+  api.getTemplateMeta.mockImplementation(async (id: string) => doc(id, id));
   api.listPresets.mockResolvedValue(presets);
-  api.previewTemplate.mockResolvedValue({});
-  api.previewShow.mockResolvedValue({});
+  api.previewOpen.mockResolvedValue({});
   api.previewHide.mockResolvedValue({});
   api.renameTemplate.mockResolvedValue(alpha);
   api.duplicateTemplate.mockResolvedValue(doc("c3", "Alpha copy"));
@@ -202,16 +207,16 @@ describe("/templates", () => {
 
   it("selecting a card previews it (debounced) and shows it; leaving hides it", async () => {
     const { unmount, container } = render(Page);
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(1));
-    expect(api.previewTemplate).toHaveBeenLastCalledWith("a1");
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(1));
+    expect(api.previewOpen).toHaveBeenLastCalledWith("a1", null, true);
 
     await fireEvent.click(option("Beta"));
     expect(option("Beta")).toHaveAttribute("aria-selected", "true");
     expect(option("Alpha")).toHaveAttribute("aria-selected", "false");
     // Debounced: nothing yet.
-    expect(api.previewTemplate).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(api.previewTemplate).toHaveBeenLastCalledWith("b2"));
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(2));
+    expect(api.previewOpen).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.previewOpen).toHaveBeenLastCalledWith("b2", null, true));
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(2));
 
     // One preview iframe, of the backend preview screen.
     const frames = container.querySelectorAll("iframe");
@@ -226,15 +231,52 @@ describe("/templates", () => {
     expect(api.previewHide).toHaveBeenCalledTimes(1);
   });
 
+  it("a return visit draws the last list, selection and fields in its first frame, and previews at once", async () => {
+    project.current = { path: "C:/show", name: "Show", createdAt: "" } as Project;
+    const first = render(Page);
+    const pane = () => screen.getByRole("complementary", { name: "Selected template" });
+    await selectAlpha();
+    await waitFor(() => expect(within(pane()).getByText("multiline")).toBeInTheDocument());
+    first.unmount();
+    vi.clearAllMocks();
+    // The refresh hangs: what shows comes from the kept data.
+    api.listTemplates.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      render(Page);
+      expect(screen.getAllByRole("option")).toHaveLength(2);
+      expect(option("Alpha")).toHaveAttribute("aria-selected", "true");
+      expect(within(pane()).getByText("multiline")).toBeInTheDocument();
+      // The page's first selection doesn't wait for the browsing debounce.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.previewOpen).toHaveBeenCalledWith("a1", null, true);
+    } finally {
+      vi.useRealTimers();
+      project.current = null;
+    }
+  });
+
+  it("every card reserves a thumbnail slot, and the grid starts the thumbnails once", async () => {
+    const { unmount } = render(Page);
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    const slot = option("Alpha").querySelector<HTMLElement>("[data-thumb]")!;
+    expect(slot.dataset.thumb).toBe("a1");
+    expect(slot.dataset.rev).toBeTruthy();
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    await waitFor(() => expect(thumbs.startCardThumbs).toHaveBeenCalledTimes(1));
+    expect(thumbs.startCardThumbs.mock.calls[0][0]).toBe(screen.getByRole("listbox", { name: "Templates" }));
+    unmount();
+  });
+
   it("debounces quick selection changes into one preview", async () => {
     render(Page);
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(1));
     await fireEvent.click(option("Beta"));
     await fireEvent.click(option("Alpha"));
     await fireEvent.click(option("Beta"));
-    await waitFor(() => expect(api.previewShow).toHaveBeenCalledTimes(2));
-    expect(api.previewTemplate).toHaveBeenCalledTimes(2);
-    expect(api.previewTemplate).toHaveBeenLastCalledWith("b2");
+    await waitFor(() => expect(api.previewOpen).toHaveBeenCalledTimes(2));
+    expect(api.previewOpen).toHaveBeenCalledTimes(2);
+    expect(api.previewOpen).toHaveBeenLastCalledWith("b2", null, true);
   });
 
   it("arrow keys move the selection; double-click opens the editor", async () => {

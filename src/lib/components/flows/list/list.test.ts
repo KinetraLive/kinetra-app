@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetAll } from "$lib/stores/projectData";
 import type { FlowInfo, FlowNode, LiveScreenView, NewFlow, RecipeInstance, UiState } from "$lib/types";
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
@@ -110,6 +111,7 @@ const recipe = { id: "r1", name: "Main stage" } as RecipeInstance;
 let list: FlowInfo[];
 
 beforeEach(() => {
+  forgetAll();
   events.handlers.clear();
   toasts.list = [];
   nav.url = new URL("http://localhost/flows");
@@ -163,7 +165,7 @@ describe("/flows page", () => {
     render(FlowsPage);
     const own = await screen.findByRole("list", { name: "Project flows" });
     expect(within(own).getAllByRole("listitem")).toHaveLength(4);
-    expect(screen.getByRole("list", { name: "Main stage flows" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Main stage flows" })).toBeTruthy();
     expect(row("f3").textContent).toContain("Not deployed");
     // Branchy is armed: what runs isn't its draft, and the row says so.
     expect(row("f3").querySelector(".undeployed.armed")?.textContent).toBe("Not deployed: runs the old version");

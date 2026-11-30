@@ -125,14 +125,15 @@ export function bindingIn(commandId: string, defaults: readonly string[] | undef
 }
 
 /** A command's binding: the project table for layer/cue commands, else the machine table, else
- * its `defaultKeys` (of the registered command with this id). */
-export function bindingOf(commandId: string): Binding {
+ * its `defaultKeys` (of the registered command with this id; `fallback` while none is). */
+export function bindingOf(commandId: string, fallback?: readonly string[]): Binding {
   const c = registry.list.find((x) => x.id === commandId);
-  return bindingIn(commandId, c?.defaultKeys, prefs.value, uiState.value);
+  return bindingIn(commandId, c?.defaultKeys ?? fallback, prefs.value, uiState.value);
 }
 
-/** The effective keys of a command. */
-export const keysFor = (commandId: string): readonly string[] => bindingOf(commandId).keys;
+/** The effective keys of a command. `fallback`: its default keys while it isn't registered yet
+ *  (a label shown before the chunk that registers it arrives, so it never changes width). */
+export const keysFor = (commandId: string, fallback?: readonly string[]): readonly string[] => bindingOf(commandId, fallback).keys;
 
 // ---- Lookups, cached per change --------------------------------------------------------------------
 

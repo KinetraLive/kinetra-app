@@ -1455,6 +1455,30 @@ export interface TemplateDoc {
   variants: VariantDoc[];
 }
 
+/**
+ * A template without its looks (`get_template_metas`): fields, variables, look names and the
+ * design box, read from template.json only. A TemplateDoc is one too.
+ */
+export interface TemplateInfo extends Omit<TemplateDoc, "variants"> {
+  /** In tab order, without HTML and CSS. */
+  variants: TemplateVariant[];
+}
+
+/** A template's default look (`template_looks`): the Templates page's card thumbnails. */
+export interface TemplateLook {
+  id: string;
+  updatedAt: string;
+  preset: PresetRef | null;
+  /** The default variant's id (the preset's style id for a preset template). */
+  variant: string;
+  fields: FieldDef[];
+  variables: VariableDef[];
+  /** The default variant's own variable values. */
+  vars: Record<string, string>;
+  html: string;
+  css: string;
+}
+
 export interface TemplateSummary {
   id: string;
   name: string;
@@ -1712,6 +1736,12 @@ export interface ScreenState {
   doc: ScreenDoc;
   live: LiveScreenView;
   warnings: ScreenWarning[];
+}
+
+/** `get_screen_with_templates`: the screen plus its layers' templates without their looks, in
+ * first-use order (missing templates left out). */
+export interface ScreenWithTemplates extends ScreenState {
+  templates: TemplateInfo[];
 }
 
 // ---- Project files watcher ------------------------------------------------------------------

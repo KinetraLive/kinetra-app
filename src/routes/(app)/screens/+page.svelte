@@ -22,9 +22,11 @@
   import { live } from "$lib/stores/live.svelte";
   import { deleteScreen, duplicateScreen, listScreenDocs, renameScreen } from "$lib/api/screens";
   import Button from "$lib/components/Button.svelte";
+  import Pending from "$lib/components/Pending.svelte";
   import ScreenGrid from "$lib/components/screens/list/ScreenGrid.svelte";
   import { sortScreens } from "$lib/components/screens/list/format";
   import { NewScreenLauncher } from "$lib/components/screens/new/launcher.svelte";
+  import { fetchKept, kept } from "$lib/stores/projectData";
   import { server } from "$lib/stores/server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { SCREEN_NAME_MAX } from "$lib/types";
@@ -36,8 +38,12 @@
 
   const newScreen = new NewScreenLauncher();
 
-  /** Sorted by name; null until loaded. */
-  let list = $state.raw<ScreenSummary[] | null>(null);
+  /** Sorted by name; null until loaded (a return visit starts from the kept list). */
+  let list = $state.raw<ScreenSummary[] | null>(keptSorted());
+  function keptSorted(): ScreenSummary[] | null {
+    const k = kept<ScreenSummary[]>("screenDocs");
+    return k ? sortScreens(k) : null;
+  }
   // Live state (tally) from the live store: kept current by `live-changed`.
   $effect(() => live.watch());
   const views = $derived(live.screens);
@@ -70,7 +76,7 @@
   async function refresh(prefer?: string | null) {
     const g = ++gen;
     try {
-      const [docs] = await Promise.all([listScreenDocs(), live.refresh()]);
+      const [docs] = await Promise.all([fetchKept("screenDocs", listScreenDocs), live.refresh()]);
       if (g !== gen) return;
       setList(sortScreens(docs), prefer);
     } catch (e) {
@@ -193,6 +199,8 @@
       ondelete={askDelete}
       onrename={rename}
     />
+  {:else}
+    <Pending height="320px" label="Loading screens" />
   {/if}
 </div>
 

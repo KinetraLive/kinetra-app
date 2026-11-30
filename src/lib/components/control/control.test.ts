@@ -44,7 +44,7 @@ const api = vi.hoisted(() => ({
   liveClearAll: vi.fn(),
   livePanic: vi.fn(),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   setLayerVariant: vi.fn(),
   listSources: vi.fn(),
   stepSource: vi.fn(),
@@ -87,7 +87,7 @@ vi.mock("$lib/api/flows", () => api);
 vi.mock("$lib/components/sheet/SheetEditor.svelte", async () => ({
   default: (await import("../fields/SheetStub.test.svelte")).default,
 }));
-vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { url: new URL("http://localhost/control") } }));
 
 // Observers: tests drive intersections by hand.
@@ -625,12 +625,14 @@ describe("Control auto-advance", () => {
     expect(screen.queryByRole("dialog", { name: /Auto-advance/ })).toBeNull();
   });
 
-  it("while armed a CSS countdown runs for the remaining time, restarted by source-changed", async () => {
+  it("while armed a CSS countdown runs over the interval from where it is, restarted by source-changed", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     api.listSources.mockResolvedValue([{ ...guests, auto: AUTO, nextAt: 1_004_000 }]);
     await mount([s1()]);
     let bar = strip().querySelector<HTMLElement>("[data-countdown]")!;
-    expect(bar.style.animationDuration).toBe("4000ms");
+    // 4 s left of a 5 s interval: the bar starts 1 s in (a remount continues, never jumps to full).
+    expect(bar.style.animationDuration).toBe("5000ms");
+    expect(bar.style.animationDelay).toBe("-1000ms");
 
     events.handlers.get("source-changed")?.({
       ...guests,
@@ -642,6 +644,7 @@ describe("Control auto-advance", () => {
     await tick();
     bar = strip().querySelector<HTMLElement>("[data-countdown]")!;
     expect(bar.style.animationDuration).toBe("5000ms");
+    expect(bar.style.animationDelay).toBe("0ms");
     expect(strip().textContent).toContain("Linus · Kernel");
     expect(strip().textContent).toContain("3 / 3");
 
@@ -891,7 +894,7 @@ describe("Control variants", () => {
       { id: "t1", name: "Classic bar", description: "", preset: null, fieldCount: 2, variableCount: 0, variantCount: 3, updatedAt: "u1" },
       { id: "t2", name: "Logo bug", description: "", preset: null, fieldCount: 0, variableCount: 0, variantCount: 1, updatedAt: "u1" },
     ]);
-    api.getTemplate.mockImplementation(async (id: string) => ({
+    api.getTemplateMeta.mockImplementation(async (id: string) => ({
       id,
       name: "Classic bar",
       description: "",

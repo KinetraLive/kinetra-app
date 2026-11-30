@@ -9,6 +9,7 @@ import type { LiveLayerView, Project, ScreenDoc as AnyScreenDoc, TemplateScreenL
 const events = vi.hoisted(() => ({ handlers: new Map<string, Set<(p: unknown) => void>>() }));
 const api = vi.hoisted(() => ({
   getScreen: vi.fn(),
+  getScreenWithTemplates: vi.fn(),
   saveScreen: vi.fn(),
   setLayerRect: vi.fn(),
   renameScreen: vi.fn(),
@@ -18,7 +19,7 @@ const api = vi.hoisted(() => ({
   liveHide: vi.fn(),
   serverStatus: vi.fn(),
   listTemplates: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   listSources: vi.fn(),
   getUiState: vi.fn(),
   setUiState: vi.fn(),
@@ -188,11 +189,18 @@ beforeEach(() => {
     return () => set.delete(h);
   });
   api.getScreen.mockImplementation(async () => stateFor(docOnDisk));
+  // The editor opens with one call: the screen plus its templates (built from the two mocks).
+  api.getScreenWithTemplates.mockImplementation(async (id: string) => {
+    const st = await api.getScreen(id);
+    const ids = [...new Set(st.doc.layers.flatMap((l: { kind: string; templateId?: string }) => (l.kind === "media" || !l.templateId ? [] : [l.templateId])))];
+    const got = await Promise.all(ids.map((t) => api.getTemplateMeta(t).catch(() => null)));
+    return { ...st, templates: got.filter(Boolean) };
+  });
   api.saveScreen.mockImplementation(async (doc: ScreenDoc) => stateFor({ ...doc, updatedAt: "2026-10-03T21:00:00Z" }));
   api.setLayerRect.mockImplementation(async (_s: string, id: string) => view(id));
   api.serverStatus.mockResolvedValue({ state: "running", port: 7770, url: "http://127.0.0.1:7770", lanUrl: null });
   api.listTemplates.mockResolvedValue([{ id: "t1", name: "Bar", description: "", preset: null, fieldCount: 0, variableCount: 0, updatedAt: "" }]);
-  api.getTemplate.mockResolvedValue(template);
+  api.getTemplateMeta.mockResolvedValue(template);
   api.setUiState.mockImplementation(async (u: UiState) => u);
   project.current = theProject;
   uiState.set(baseUi());

@@ -62,7 +62,7 @@ const api = vi.hoisted(() => ({
   getControls: vi.fn(async () => ({ schemaVersion: 1, mappings: [] })),
   saveControls: vi.fn(async (d: unknown) => d),
   getScreen: vi.fn(),
-  getTemplate: vi.fn(),
+  getTemplateMeta: vi.fn(),
   checkForUpdate: vi.fn(),
   installUpdate: vi.fn(),
   setZoom: vi.fn(async (z: number) => z),
@@ -100,7 +100,7 @@ vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 const nav = vi.hoisted(() => ({
   goto: vi.fn(async (_url: string) => {}),
-  afterNavigate: vi.fn(),
+  afterNavigate: vi.fn(), beforeNavigate: vi.fn(),
   replaceState: vi.fn(),
 }));
 vi.mock("$app/navigation", () => nav);

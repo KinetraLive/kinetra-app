@@ -69,7 +69,6 @@
   --dur: 160ms;
   --dur-slow: 220ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --page-shift: 8px;
   --tally-pulse: 1.2s;
   --delay-tooltip: 400ms;
   --period-spin: 800ms;
@@ -207,7 +206,6 @@
     --dur-fast: 0ms;
     --dur: 0ms;
     --dur-slow: 0ms;
-    --page-shift: 0px;
     --period-spin: 1600ms;
     --period-indeterminate: 2800ms;
   }
@@ -501,4 +499,14 @@ pre {
   clip-path: inset(50%) !important;
   white-space: nowrap !important;
   border: 0 !important;
+}
+
+/* Page switches: nothing animates while the next page appears (AppShell sets data-switching
+   from the click until SWITCH_STILL_MS after the page is there). The auto-advance countdown is
+   information, not decoration: it keeps running. */
+:root[data-switching] *:not([data-countdown]),
+:root[data-switching] *::before,
+:root[data-switching] *::after {
+  transition: none !important;
+  animation: none !important;
 }
