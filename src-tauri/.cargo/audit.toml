@@ -12,9 +12,15 @@
 # The zip GHSAs noted on 2026-10-30 (GHSA-m665-v7pm-7grj, GHSA-q7v9-x93c-xqv3,
 # GHSA-8hxf-qr8p-62x4) that still have no RUSTSEC id get it added here, same reason, once it appears
 # (docs/RELEASING.md › Supply chain).
+# Also RUSTSEC-2026-0545 (AES entries returned without checking their authentication code) and
+# RUSTSEC-2026-0548 (ZipStreamReader names can differ from the central directory), same reason;
+# 2026-11-30, `cargo tree -i zip@4.6.1` still empty for Windows and both macOS targets.
+# tauri-plugin-updater 2.14.1 moves to zip 9 (Windows-only): updating it retires these ignores.
 ignore = [
   "RUSTSEC-2026-0367",
   "RUSTSEC-2026-0368",
   "RUSTSEC-2026-0369",
   "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0548",
 ]
