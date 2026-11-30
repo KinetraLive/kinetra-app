@@ -167,15 +167,11 @@ pub fn conflicts(doc: &ControlsDoc) -> Vec<(MidiSource, Vec<String>)> {
         }
     }
     let mut out: Vec<(usize, MidiSource, Vec<String>)> = Vec::new();
-    for i in 0..n {
+    for (i, m) in doc.mappings.iter().enumerate() {
         let r = root(&mut group, i);
         match out.iter_mut().find(|(g, _, _)| *g == r) {
-            Some((_, _, ids)) => ids.push(doc.mappings[i].id.clone()),
-            None => out.push((
-                r,
-                doc.mappings[i].source.clone(),
-                vec![doc.mappings[i].id.clone()],
-            )),
+            Some((_, _, ids)) => ids.push(m.id.clone()),
+            None => out.push((r, m.source.clone(), vec![m.id.clone()])),
         }
     }
     out.into_iter()
