@@ -325,7 +325,9 @@ pub fn apply(state: &AppState, file: &ImportFile, sections: &[SettingsSection]) 
     if project_open {
         state.create_snapshot(BackupReason::PreImport)?;
     }
-    if let Some(p) = prefs {
+    if let Some(mut p) = prefs {
+        // The closed update popup is this computer's, not the file's.
+        p.updates.dismissed = state.prefs().updates.dismissed;
         state.set_prefs(p);
     }
     if let Some(p) = project {

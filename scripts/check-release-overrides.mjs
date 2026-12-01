@@ -19,6 +19,7 @@ export const OVERRIDES = [
   "dev_profile",
   "extra_trusted_keys",
   "corrupt_downloads",
+  "update_test_feed",
 ];
 
 /**

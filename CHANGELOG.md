@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Kinetra tells you when an update is out: a small note in the corner offers Update now, or View changes to see what's new. It never appears while anything is on air, and once you close it, that version won't ask again. Turn it off in Preferences › About › Check for updates automatically.
+
 ## Next stable release
 
 Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.

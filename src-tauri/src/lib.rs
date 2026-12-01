@@ -272,6 +272,8 @@ pub fn run() {
                 }
             }
             app.manage(state);
+            // Automatic update checks: one sleeping task, the first check a minute from now.
+            updates::start_auto_check(app.handle().clone());
 
             t.step("window");
             perf::setup_done(t);
@@ -308,6 +310,8 @@ pub fn run() {
             menu::set_app_menu,
             updates::check_for_update,
             updates::install_update,
+            updates::update_offer,
+            updates::dismiss_update,
             commands::project::inspect_folder,
             commands::project::create_project,
             commands::project::init_project,

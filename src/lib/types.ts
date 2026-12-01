@@ -324,6 +324,16 @@ export interface Prefs {
   cloud?: CloudPrefs;
   /** Remote control on this machine. Absent = defaults. */
   remote?: RemotePrefs;
+  /** Automatic update checks and the update popup on this machine. Absent = defaults. */
+  updates?: UpdatePrefs;
+}
+
+/** `Prefs.updates`. */
+export interface UpdatePrefs {
+  /** Check about a minute after start, then every 12 hours (default true). */
+  autoCheck: boolean;
+  /** The version whose popup was closed: never shown again (a newer one is). */
+  dismissed?: string;
 }
 
 /** `Prefs.remote`. */

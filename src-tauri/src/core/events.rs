@@ -89,6 +89,8 @@ pub mod names {
     pub const PREFS_SECTION: &str = "prefs-section";
     /// Payload: `UpdateProgress` while installing an update (≤ 10 per second).
     pub const UPDATE_PROGRESS: &str = "update-progress";
+    /// An update the automatic check found, offered once nothing is on air (`UpdateCheck`).
+    pub const UPDATE_AVAILABLE: &str = "update-available";
     /// Payload: `DisplayInfo[]` when the connected displays changed (plugged, unplugged,
     /// rearranged, mode changed); never at rest.
     pub const DISPLAYS_CHANGED: &str = "displays-changed";

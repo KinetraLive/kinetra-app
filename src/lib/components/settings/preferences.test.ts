@@ -505,6 +505,16 @@ describe("About: updates", () => {
     expect(events.handlers.has("update-progress")).toBe(false);
   });
 
+  it("Check for updates automatically is on by default and writes prefs.updates", async () => {
+    render(AboutSection);
+    const sw = screen.getByRole("switch", { name: "Check for updates automatically" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(sw);
+    await waitFor(() =>
+      expect(api.setPrefs).toHaveBeenCalledWith(expect.objectContaining({ updates: { autoCheck: false } })),
+    );
+  });
+
   it("other install errors show under the button", async () => {
     api.checkForUpdate.mockResolvedValue(check());
     api.installUpdate.mockRejectedValue({ code: "internal", message: "signature mismatch" });

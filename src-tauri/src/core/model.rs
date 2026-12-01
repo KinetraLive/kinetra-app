@@ -704,6 +704,39 @@ pub struct Prefs {
     /// Remote control on this machine. Omitted while default.
     #[serde(skip_serializing_if = "RemotePrefs::is_default")]
     pub remote: RemotePrefs,
+    /// Automatic update checks on this machine. Omitted while default.
+    #[serde(skip_serializing_if = "UpdatePrefs::is_default")]
+    pub updates: UpdatePrefs,
+}
+
+/// `Prefs.updates`: automatic update checks (`src-tauri/src/updates.rs`) and the update popup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdatePrefs {
+    /// Check about a minute after start, then every 12 hours (on by default).
+    pub auto_check: bool,
+    /// The version whose popup was closed: it never shows again, a newer one does.
+    /// `clamp_prefs` caps it at [`UPDATE_VERSION_MAX`] characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dismissed: Option<String>,
+}
+
+/// `UpdatePrefs.dismissed` length cap (characters).
+pub const UPDATE_VERSION_MAX: usize = 64;
+
+impl Default for UpdatePrefs {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            dismissed: None,
+        }
+    }
+}
+
+impl UpdatePrefs {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `Prefs.remote`: remote control settings of this machine.

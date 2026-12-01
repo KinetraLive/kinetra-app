@@ -134,6 +134,8 @@ export interface EventPayloads {
   "prefs-section": { section: string };
   /** Installing an update. */
   "update-progress": import("../types").UpdateProgress;
+  /** An update the automatic check found, offered once nothing is on air (main window popup). */
+  "update-available": import("../types").UpdateCheck;
   // Display outputs (wrappers: $lib/api/outputs).
   /** The connected displays changed (plugged in, unplugged, rearranged), or a watch started. */
   "displays-changed": import("../types").DisplayInfo[];
