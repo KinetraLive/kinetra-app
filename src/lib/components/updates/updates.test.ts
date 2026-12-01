@@ -99,6 +99,14 @@ describe("update popup", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Couldn't install the update: signature mismatch");
   });
 
+  it("a failed download shows the core's sentence on its own", async () => {
+    api.installUpdate.mockRejectedValue({ code: "updateDownload", message: "Couldn't download the update. Try again later." });
+    render(UpdatePopup);
+    emit("update-available", offer());
+    await fireEvent.click(await screen.findByRole("button", { name: "Update now" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't download the update. Try again later.");
+  });
+
   it("View changes opens the download page", async () => {
     render(UpdatePopup);
     emit("update-available", offer());

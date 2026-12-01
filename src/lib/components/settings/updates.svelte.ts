@@ -74,12 +74,19 @@ export class Updater {
       this.state = {
         kind: "available",
         check: { ...s.check, blocked },
-        installError: blocked ? null : `Couldn't install the update: ${err.message}`,
+        installError: blocked ? null : installErrorText(err),
       };
     } finally {
       off();
     }
   }
+}
+
+/** The line under Install: the core's own sentence for update errors ("Couldn't download the
+ * update. Try again later."), else "Couldn't install the update: <reason>". */
+export function installErrorText(err: { code: string; message: string }): string {
+  if (err.code === "updateDownload" || err.code === "updateCheck") return err.message;
+  return `Couldn't install the update: ${err.message}`;
 }
 
 export const updater = new Updater();

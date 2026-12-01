@@ -6,8 +6,10 @@
 //! UI. The feed follows the build channel; the public key is in tauri.conf.json
 //! (`plugins.updater.pubkey`).
 //!
-//! Errors reach the UI as `updateCheck` ("Couldn't check for updates. Try again later.") with the
-//! real error at debug in the log; installing while anything is on air fails with `onAir`.
+//! Errors reach the UI as `updateCheck` ("Couldn't check for updates. Try again later.", the real
+//! error at debug in the log) or, from Install, `updateDownload` ("Couldn't download the update.
+//! Try again later.", the real error as a warning); installing while anything is on air fails
+//! with `onAir`.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -79,6 +81,11 @@ fn install_error(live: &LiveHub, outputs_showing: bool) -> Option<AppError> {
 fn check_failed(e: impl std::fmt::Display) -> AppError {
     tracing::debug!("update check failed: {e}");
     AppError::UpdateCheck
+}
+
+fn download_failed(e: impl std::fmt::Display) -> AppError {
+    tracing::warn!("update download or install failed: {e}");
+    AppError::UpdateDownload
 }
 
 /// The feed this build checks (debug builds: `KINETRA_UPDATE_FEED` when set).
@@ -257,7 +264,7 @@ pub async fn install_update(
             || {},
         )
         .await
-        .map_err(check_failed)?;
+        .map_err(download_failed)?;
     // Something may have gone on air during the download.
     if let Some(e) = install_error(state.live(), state.any_output_showing()) {
         return Err(e);
@@ -273,7 +280,7 @@ pub async fn install_update(
     let installed = tauri::async_runtime::spawn_blocking(move || update.install(bytes))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
-    installed.map_err(check_failed)?;
+    installed.map_err(download_failed)?;
     // The Exit event (lib.rs) flushes and stops the services on the way out.
     app.restart()
 }
@@ -320,6 +327,12 @@ mod tests {
         assert_eq!(
             err["message"],
             "Couldn't check for updates. Try again later."
+        );
+        let err = serde_json::to_value(AppError::UpdateDownload).unwrap();
+        assert_eq!(err["code"], "updateDownload");
+        assert_eq!(
+            err["message"],
+            "Couldn't download the update. Try again later."
         );
     }
 }

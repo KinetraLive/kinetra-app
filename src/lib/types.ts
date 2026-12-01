@@ -985,6 +985,7 @@ export type AppErrorCode =
   | "cancelled"
   | "busy"
   | "updateCheck"
+  | "updateDownload"
   | "onAir"
   | "proRequired"
   | "proLimited"
