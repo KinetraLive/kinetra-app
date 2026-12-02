@@ -90,12 +90,17 @@ fn http_get(port: u16, path: &str) -> (u16, String, String) {
 
 /// Opens `/ws?screen=<screen>` and returns the stream positioned after the handshake.
 fn ws_connect(port: u16, screen: &str) -> TcpStream {
+    ws_connect_with(port, screen, "")
+}
+
+/// [`ws_connect`] with extra request header lines (each ending in `\r\n`).
+fn ws_connect_with(port: u16, screen: &str, extra: &str) -> TcpStream {
     let mut s = connect(port);
     write!(
         s,
         "GET /ws?screen={screen} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\n\
          Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
-         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n{extra}\r\n"
     )
     .unwrap();
     let mut head = Vec::new();
@@ -166,6 +171,7 @@ fn follows_project_open_change_and_close() {
             port: p1,
             url: format!("http://127.0.0.1:{p1}"),
             lan_url: None,
+            outdated_renderers: Vec::new(),
         }
     );
     assert_eq!(http_get(p1, "/health").0, 200);
@@ -919,4 +925,57 @@ fn web_images_download_only_links_in_use_and_keep_the_copy() {
 
     let _ = tx.send(());
     rt.block_on(task).unwrap();
+}
+
+#[test]
+fn outdated_browser_sources_ride_the_running_status_while_connected() {
+    use crate::core::model::OutdatedRenderer;
+    let (m, rec, _) = manager();
+    let port = free_port();
+    m.project_changed(Some(&project(port)));
+    wait_for_status(&m, "running", running_on(port));
+    let ua = |v: &str| {
+        format!(
+            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+             (KHTML, like Gecko) Chrome/{v} Safari/537.36\r\n"
+        )
+    };
+    let listed = |s: &ServerStatus| match s {
+        ServerStatus::Running {
+            outdated_renderers, ..
+        } => outdated_renderers.clone(),
+        _ => Vec::new(),
+    };
+    // An app preview (mute=1) and a current browser are never listed; the hello after each
+    // handshake means its session (and registration) has started.
+    let mut app = ws_connect_with(port, &format!("{TEST_SCREEN_ID}&mute=1"), &ua("90.0.1"));
+    let mut current = ws_connect_with(port, TEST_SCREEN_ID, &ua("127.0.6533.120"));
+    let mut none = ws_connect(port, TEST_SCREEN_ID);
+    for s in [&mut app, &mut current, &mut none] {
+        assert_eq!(ws_json(s)["t"], "hello");
+    }
+    assert!(listed(&m.status()).is_empty());
+    let mut old = ws_connect_with(port, TEST_SCREEN_ID, &ua("103.0.5060.134"));
+    assert_eq!(ws_json(&mut old)["t"], "hello");
+    wait_for_status(&m, "an outdated renderer", |s| !listed(s).is_empty());
+    assert_eq!(
+        listed(&m.status()),
+        vec![OutdatedRenderer {
+            screen: TEST_SCREEN_ID.into(),
+            chromium: 103
+        }]
+    );
+    let last = rec.0.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        last["outdatedRenderers"],
+        serde_json::json!([{"screen": TEST_SCREEN_ID, "chromium": 103}])
+    );
+    drop(old);
+    wait_for_status(&m, "the list cleared", |s| {
+        matches!(s, ServerStatus::Running { .. }) && listed(s).is_empty()
+    });
+    // A running status without outdated renderers serializes without the key.
+    let last = rec.0.lock().unwrap().last().cloned().unwrap();
+    assert!(last.get("outdatedRenderers").is_none(), "{last}");
+    m.shutdown();
 }

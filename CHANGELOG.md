@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
+
 ## Next stable release
 
 Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.

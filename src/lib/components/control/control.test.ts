@@ -312,6 +312,20 @@ describe("Control layout", () => {
     expect(screen.getByRole("button", { name: "New screen" })).toBeTruthy();
   });
 
+  it("warns while a browser source of a screen runs on an old browser", async () => {
+    // The notice is a lazy chunk: preloaded so the test never waits on a cold import.
+    await import("$lib/components/server/OutdatedBrowsers.svelte");
+    await mount([s1()]);
+    expect(screen.queryByText(/old browser/)).toBeNull();
+    server.status = { ...running, outdatedRenderers: [{ screen: "s1", chromium: 103 }] };
+    await vi.waitFor(() =>
+      expect(screen.getByText(/^The browser source for “.+” uses an old browser \(Chromium 103\)/)).toBeTruthy(),
+    );
+    server.status = running;
+    await tick();
+    expect(screen.queryByText(/old browser/)).toBeNull();
+  });
+
   it("all screens hidden: Show screens clears the hidden list", async () => {
     await mount([s1()], control({ hiddenScreenIds: ["s1"] }));
     expect(frames()).toHaveLength(0);

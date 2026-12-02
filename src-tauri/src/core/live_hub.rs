@@ -627,6 +627,8 @@ pub struct LiveHub {
     media_ended: Arc<RwLock<Option<MediaEndedHook>>>,
     /// Renderer registrations and their media reports.
     shared: Arc<HubShared>,
+    /// Browser sources on an outdated browser engine (`core::browsers`).
+    browsers: crate::core::browsers::BrowserBook,
 }
 
 fn call_hook(hook: &HookSlot) {
@@ -749,7 +751,13 @@ impl LiveHub {
             hold_countdowns: AtomicBool::new(false),
             tbar: Arc::new(Mutex::new(HashMap::new())),
             studio_ops: AtomicU64::new(0),
+            browsers: crate::core::browsers::BrowserBook::default(),
         }
+    }
+
+    /// Browser sources on an outdated browser engine, registered by the output server.
+    pub fn browsers(&self) -> &crate::core::browsers::BrowserBook {
+        &self.browsers
     }
 
     /// Installs the callback run (with no hub lock held) after a Studio Preview view changed (cues
