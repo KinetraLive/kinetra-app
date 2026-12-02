@@ -74,6 +74,7 @@ function view(over: Partial<LicenseView> = {}): LicenseView {
     licenses: [lic()],
     upgradeBlocked: null,
     beta: null,
+    trial: null,
     notice: null,
     welcome: false,
     onAir: false,

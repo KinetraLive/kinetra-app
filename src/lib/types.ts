@@ -1061,6 +1061,17 @@ export interface BetaView {
   blocking: boolean;
 }
 
+/** The Pro trial this computer saw (core/cloud/trial.rs); unix seconds. */
+export interface TrialView {
+  endsAt: number;
+  /** Its length in days, when the server said when it started. */
+  days: number | null;
+  /** This computer uses the trial now. */
+  active: boolean;
+  /** The popup to show now (never while on air); closed with `licenseTrialDismiss`. */
+  show: "started" | "endsSoon" | "ended" | null;
+}
+
 // ---- AI templates (mirrors core/cloud/ai.rs and api.rs; the core gates and checks) ----
 
 export interface AiLimits {
@@ -1148,6 +1159,7 @@ export interface LicenseView {
   licenses: CloudLicense[];
   upgradeBlocked: UpgradeBlocked | null;
   beta: BetaView | null;
+  trial: TrialView | null;
   notice: LicenseNotice | null;
   welcome: boolean;
   /** Something is on air (screens like Beta Ended wait for the show to end). */

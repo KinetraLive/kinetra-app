@@ -5,15 +5,18 @@
   - a quiet notice bar: reduced mode, a change waiting for the show to end, a wrong clock, a
     license that couldn't be saved;
   - "Pro is active on <computer>. Move Pro here?" and the seats-full choices;
+  - the Pro trial popups (started, ends soon, ended; each once, never while on air);
   - the Beta Ended screen (signed end message), only when nothing is on air: beta and canary
     builds stay blocked there ("Download the stable version"); stable builds can Continue (Free).
   Display only: the core decides and gates; nothing here sets license state.
 -->
 <script lang="ts">
   import Button from "$lib/components/Button.svelte";
-  import { cloudLinks, licenseActivate, licenseDeactivate, licenseMoveHere, signInCancel } from "$lib/api/license";
+  import { cloudLinks, licenseActivate, licenseDeactivate, licenseMoveHere, licenseTrialDismiss, signInCancel } from "$lib/api/license";
+  import { toasts } from "$lib/stores/toasts.svelte";
+  import { trialCopy } from "./trial";
   import { openInBrowser } from "./open";
-  import { saveFailedText } from "./messages";
+  import { cloudMessage, saveFailedText } from "./messages";
   import AiJobsChip from "$lib/components/ai/AiJobsChip.svelte";
   import SignInCode from "./SignInCode.svelte";
   import Welcome from "./Welcome.svelte";
@@ -33,7 +36,9 @@
     if (v.pending) {
       const why =
         v.status === "expired"
-          ? "Your Pro subscription ended."
+          ? v.plan === "trial"
+            ? "Your Pro trial ended."
+            : "Your Pro subscription ended."
           : v.status === "revoked"
             ? "Your license was revoked. Contact hello@kinetra.live."
             : "Your license changed.";
@@ -55,6 +60,30 @@
   const showSeats = $derived(!!seats && license.dismissed.seats !== seatsKey);
 
   const beta = $derived(v?.beta?.ended && !v.onAir && !license.dismissed.beta ? v.beta : null);
+
+  /** The trial popup due now; waits behind the welcome, sign-in and the other dialogs. */
+  let closedTrial = $state<string | null>(null);
+  const trialKind = $derived(
+    v?.trial?.show && v.trial.show !== closedTrial && !v.welcome && v.signin.state === "idle" && !beta && !showMove && !showSeats
+      ? v.trial.show
+      : null,
+  );
+  const trial = $derived(trialKind && v?.trial ? trialCopy(v.trial) : null);
+  let trialCard = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (trial) trialCard?.querySelector<HTMLElement>("[data-trial-close]")?.focus();
+  });
+
+  function closeTrial(upgrade = false) {
+    const kind = trialKind;
+    if (!kind) return;
+    closedTrial = kind;
+    if (upgrade) void cloudLinks().then((l) => openInBrowser(l.billing));
+    licenseTrialDismiss(kind).catch((e) => {
+      closedTrial = null;
+      toasts.push({ kind: "error", message: `Couldn't close the message: ${cloudMessage(e)}` });
+    });
+  }
 
   let busy = $state(false);
   async function act(label: string, f: () => Promise<void>) {
@@ -87,6 +116,36 @@
       {:else}
         <Button onclick={() => (license.dismissed.beta = true)}>Continue</Button>
       {/if}
+    </div>
+  </div>
+{/if}
+
+{#if trial}
+  <div
+    class="scrim"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="trial-title"
+    aria-describedby="trial-body"
+    tabindex="-1"
+    onkeydown={(e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeTrial();
+      }
+    }}
+  >
+    <div class="card" bind:this={trialCard}>
+      <h2 id="trial-title">{trial.title}</h2>
+      <p id="trial-body" class="muted">{trial.body}</p>
+      <div class="row">
+        {#if trial.upgrade}
+          <Button variant="primary" onclick={() => closeTrial(true)}>Upgrade to Pro</Button>
+          <Button variant="ghost" data-trial-close onclick={() => closeTrial()}>{trial.close}</Button>
+        {:else}
+          <Button variant="primary" data-trial-close onclick={() => closeTrial()}>{trial.close}</Button>
+        {/if}
+      </div>
     </div>
   </div>
 {/if}
