@@ -13,6 +13,9 @@
     onplayin, onplayout: () => void
     onpreviewvalue: (key: string, value: string) => void
     onautoout: (ms: number | null) => void
+    frame?: HTMLIFrameElement | null        (bindable) the preview iframe (the Motion dock's bridge)
+    picking?: boolean                       the Motion dock waits for a click on an element
+    onpick?: (x: number, y: number) => void the click, in the screen's px
 -->
 <script lang="ts">
   import Play from "lucide-svelte/icons/play";
@@ -37,6 +40,9 @@
     onplayout,
     onpreviewvalue,
     onautoout,
+    frame = $bindable(null),
+    picking = false,
+    onpick,
   }: {
     fields: readonly FieldDef[];
     previewValues: Record<string, string>;
@@ -47,7 +53,16 @@
     onplayout: () => void;
     onpreviewvalue: (key: string, value: string) => void;
     onautoout: (ms: number | null) => void;
+    frame?: HTMLIFrameElement | null;
+    picking?: boolean;
+    onpick?: (x: number, y: number) => void;
   } = $props();
+
+  /** A click on the pick layer, in the preview screen's px (1920 wide). */
+  function pickAt(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (r.width > 0) onpick?.(((e.clientX - r.left) * 1920) / r.width, ((e.clientY - r.top) * 1920) / r.width);
+  }
 
   const uid = $props.id();
   /** One input per key: while editing, two fields can briefly share a key. */
@@ -68,7 +83,12 @@
 <div class="panel">
   <section class="block" aria-labelledby="{uid}-preview">
     <h2 class="section-label" id="{uid}-preview">Preview</h2>
-    <LivePreview src={url} title="Template preview" selected={onAir}>
+    <LivePreview src={url} title="Template preview" selected={onAir} query="&edit=1" bind:frame>
+      {#snippet overlay()}
+        {#if picking}
+          <button type="button" class="pick" aria-label="Pick an element to animate" onclick={pickAt}></button>
+        {/if}
+      {/snippet}
       <span class:warn={status?.state === "error"}>
         {statusText(status) ?? "The output server isn't running."}
       </span>
@@ -132,6 +152,13 @@
 </div>
 
 <style>
+  .pick {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--r-panel);
+    box-shadow: inset 0 0 0 2px var(--accent);
+    cursor: crosshair;
+  }
   .panel {
     display: flex;
     flex-direction: column;

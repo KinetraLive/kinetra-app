@@ -131,6 +131,10 @@ export class PreviewBridge {
   pause() {
     this.#post({ t: "pause" });
   }
+  /** Hands the preview back to the renderer (its own state, animations settled). */
+  release() {
+    this.#post({ t: "release" });
+  }
   /** Holds `props` (CSS property → value) on the named elements; `null` drops it. */
   override(name: string, props: Record<string, string> | null) {
     this.#post({ t: "override", name, props });

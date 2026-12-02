@@ -1,0 +1,526 @@
+<!--
+  MotionDock: the template editor's timeline for the active look (a lazy chunk; Simple level:
+  bars and presets). Plan: kinetra-private docs/TIMELINE_PLAN.md §10.
+
+  Header: Play / Pause, Restart, the phase (In | Hold | Out), the playhead readout (seconds and
+  frame), the preview speed, and "Animate…" (pick an element in the preview to name and animate
+  it). Body: one row per element (every `data-anim` element of the look and every element the
+  timeline names; names the HTML lacks are marked "Not in the HTML"), each with the phase's
+  preset and one bar: drag it to move, drag an edge to stretch (keys keep their place). List
+  elements get "each" (stagger). The ruler scrubs; the Out phase shows the 3 s cap.
+
+  The preview follows the playhead through the renderer's edit chunk (PreviewBridge): scrubbing
+  and playing seek it every frame; closing the dock hands it back (release). Changes go to
+  `onchange` at most 8 times a second while dragging, plus one on release.
+
+  Props:
+    motion: MotionDoc | null           the active look's timeline
+    readHtml: () => string             the look's current HTML (names, lists)
+    htmlRev: number                    bumped when the HTML changed
+    textKeys: ReadonlySet<string>      text / multiline field keys (their elements default to %)
+    frame: HTMLIFrameElement | null    the preview iframe
+    origin: string | null              the output server's origin (null while stopped)
+    picking: boolean                   (bindable) waiting for a click in the preview
+    onchange: (doc: MotionDoc, final: boolean) => void
+    onhtml: (html: string) => void     the HTML with an element named
+  Exported: pickAt(x, y)               a click in the preview (screen px) while picking
+-->
+<script lang="ts">
+  import { onMount } from "svelte";
+  import Crosshair from "lucide-svelte/icons/crosshair";
+  import Pause from "lucide-svelte/icons/pause";
+  import Play from "lucide-svelte/icons/play";
+  import RotateCcw from "lucide-svelte/icons/rotate-ccw";
+  import Button from "$lib/components/Button.svelte";
+  import IconButton from "$lib/components/IconButton.svelte";
+  import NumberInput from "$lib/components/NumberInput.svelte";
+  import Select from "$lib/components/Select.svelte";
+  import { MOTION_OUT_MAX_MS, type MotionDoc, type MotionPhase, type MotionUnit } from "$lib/types";
+  import { PreviewBridge, seekFor } from "./bridge";
+  import { animElements, atPath, rootOf, setAnimName, suggestName } from "./html";
+  import {
+    applyPreset,
+    barOf,
+    emptyDoc,
+    inEnd,
+    moveBar,
+    outEnd,
+    presetOf,
+    PRESETS,
+    setStagger,
+    snap,
+    stretchBar,
+    type EditPhase,
+    type PresetId,
+  } from "./model";
+
+  let {
+    motion,
+    readHtml,
+    htmlRev,
+    textKeys,
+    frame,
+    origin,
+    picking = $bindable(false),
+    onchange,
+    onhtml,
+  }: {
+    motion: MotionDoc | null;
+    readHtml: () => string;
+    htmlRev: number;
+    textKeys: ReadonlySet<string>;
+    frame: HTMLIFrameElement | null;
+    origin: string | null;
+    picking?: boolean;
+    onchange: (doc: MotionDoc, final: boolean) => void;
+    onhtml: (html: string) => void;
+  } = $props();
+
+  const uid = $props.id();
+  /** The document shown: a drag's working copy, else the editor's. */
+  let working = $state.raw<MotionDoc | null>(null);
+  const doc = $derived(working ?? motion ?? emptyDoc());
+  const fps = $derived(doc.fps || 50);
+
+  let phase = $state<MotionPhase>("in");
+  let ms = $state(0);
+  let playing = $state(false);
+  let speed = $state("1");
+
+  // ---- Elements ------------------------------------------------------------------------------
+  const html = $derived.by(() => {
+    void htmlRev;
+    return readHtml();
+  });
+  const inHtml = $derived(animElements(html, textKeys));
+  const rows = $derived.by(() => {
+    const names = new Map(inHtml.map((e) => [e.name, e]));
+    const out = inHtml.map((e) => ({ name: e.name, list: e.list, unit: (e.pct ? "%" : "px") as MotionUnit, orphan: false }));
+    for (const e of doc.elements)
+      if (!names.has(e.name)) out.push({ name: e.name, list: !!e.stagger, unit: "px", orphan: true });
+    return out;
+  });
+
+  // ---- Time ----------------------------------------------------------------------------------
+  const holdLen = $derived(Math.max(0, ...doc.elements.map((e) => e.phases.hold?.length ?? 0)));
+  const range = $derived(
+    phase === "out" ? MOTION_OUT_MAX_MS : phase === "hold" ? Math.max(holdLen, 1000) : Math.max(1000, Math.ceil((inEnd(doc) + 200) / 500) * 500),
+  );
+  /** Where playing stops: the phase's last key (a hold loops). */
+  const playEnd = $derived(phase === "out" ? outEnd(doc) : phase === "in" ? inEnd(doc) : holdLen);
+  const ticks = $derived.by(() => {
+    const step = range > 4000 ? 1000 : 500;
+    return Array.from({ length: Math.floor(range / step) + 1 }, (_, i) => i * step);
+  });
+  const frameNo = $derived(Math.round((ms * fps) / 1000));
+
+  // ---- The preview ---------------------------------------------------------------------------
+  const bridge = new PreviewBridge(
+    () => frame,
+    () => origin,
+    () => bridge.seek(seekFor(phase, ms, doc)),
+  );
+  onMount(() => {
+    const off = bridge.connect();
+    // Opening shows the end of the in phase: the graphic as it rests on air.
+    ms = inEnd(doc);
+    bridge.seek(seekFor(phase, ms, doc));
+    return () => {
+      cancelAnimationFrame(raf);
+      bridge.release();
+      off();
+    };
+  });
+  // Seek whenever the playhead, the phase or the timeline changes (a draft recompiles; the
+  // chunk seeks again by itself after that).
+  $effect(() => bridge.seek(seekFor(phase, ms, doc)));
+
+  let raf = 0;
+  function toggle() {
+    if (playing) return stop();
+    if (ms >= playEnd && phase !== "hold") ms = 0;
+    playing = true;
+    let last = performance.now();
+    const step = (now: number) => {
+      ms += (now - last) * Number(speed);
+      last = now;
+      if (phase !== "hold" && ms >= playEnd) {
+        ms = playEnd;
+        return stop();
+      }
+      if (phase === "hold" && holdLen > 0) ms %= holdLen;
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+  function stop() {
+    playing = false;
+    cancelAnimationFrame(raf);
+  }
+  function restart() {
+    stop();
+    ms = 0;
+  }
+  function setPhase(p: MotionPhase) {
+    stop();
+    phase = p;
+    ms = 0;
+  }
+
+  // ---- Editing -------------------------------------------------------------------------------
+  let lastSent = 0;
+  /** A change: drafts ≤ 8/s while dragging, always the final one. */
+  function emit(next: MotionDoc, final: boolean) {
+    working = final ? null : next;
+    const now = performance.now();
+    if (final || now - lastSent >= 125) {
+      lastSent = now;
+      onchange(next, final);
+    }
+  }
+
+  function preset(name: string, p: EditPhase, id: PresetId, unit: MotionUnit) {
+    emit(applyPreset(doc, name, p, id, unit), true);
+  }
+
+  type Drag = { name: string; mode: "move" | "start" | "end"; x0: number; width: number; bar: { start: number; end: number }; base: MotionDoc };
+  let drag: Drag | null = null;
+
+  function down(e: PointerEvent, name: string, mode: Drag["mode"]) {
+    if (phase === "hold") return;
+    const el = doc.elements.find((x) => x.name === name);
+    const bar = barOf(el, phase);
+    const track = (e.currentTarget as HTMLElement).closest(".track") as HTMLElement | null;
+    if (!bar || !track) return;
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag = { name, mode, x0: e.clientX, width: track.getBoundingClientRect().width, bar, base: doc };
+  }
+  function move(e: PointerEvent) {
+    if (!drag || phase === "hold") return;
+    const p = phase;
+    let dt = ((e.clientX - drag.x0) / Math.max(1, drag.width)) * range;
+    if (!e.shiftKey) dt = snap(dt, fps);
+    const { bar, base, name } = drag;
+    const next =
+      drag.mode === "move"
+        ? moveBar(base, name, p, bar.start + dt)
+        : drag.mode === "start"
+          ? stretchBar(base, name, p, Math.min(bar.start + dt, bar.end - 1), bar.end)
+          : stretchBar(base, name, p, bar.start, Math.max(bar.end + dt, bar.start + 1));
+    emit(next, false);
+  }
+  function up() {
+    if (!drag) return;
+    drag = null;
+    if (working) emit(working, true);
+  }
+
+  /** Scrubbing on the ruler or an empty part of a track. */
+  function scrub(e: PointerEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const at = (x: number) => {
+      const t = ((x - r.left) / Math.max(1, r.width)) * range;
+      ms = Math.max(0, Math.min(range, e.shiftKey ? t : snap(t, fps)));
+    };
+    stop();
+    at(e.clientX);
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const mv = (ev: PointerEvent) => at(ev.clientX);
+    const done = () => {
+      el.removeEventListener("pointermove", mv);
+      el.removeEventListener("pointerup", done);
+      el.removeEventListener("pointercancel", done);
+    };
+    el.addEventListener("pointermove", mv);
+    el.addEventListener("pointerup", done);
+    el.addEventListener("pointercancel", done);
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    const t = e.target as HTMLElement;
+    if (t.closest("input, select, textarea, [role=listbox]")) return;
+    const frameMs = 1000 / fps;
+    if (e.key === " ") {
+      e.preventDefault();
+      toggle();
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      stop();
+      const d = (e.key === "ArrowLeft" ? -1 : 1) * frameMs * (e.shiftKey ? 10 : 1);
+      ms = Math.max(0, Math.min(range, snap(ms + d, fps)));
+    } else if (e.key === "Home") {
+      ms = 0;
+    } else if (e.key === "End") {
+      ms = playEnd;
+    }
+  }
+
+  /** A click in the preview while picking: name the element (if it has no name yet) and give it
+   *  a fade in and out to start from. */
+  export async function pickAt(x: number, y: number) {
+    picking = false;
+    const p = await bridge.pick(x, y);
+    if (!p?.path) return;
+    const source = readHtml();
+    const el = atPath(rootOf(source), p.path);
+    if (!el) return;
+    let name = el.attrs.get("data-anim")?.value ?? "";
+    if (!name) {
+      name = suggestName(el, new Set(rows.map((r) => r.name)));
+      onhtml(setAnimName(source, el, name));
+    }
+    if (!doc.elements.some((e) => e.name === name)) {
+      const unit: MotionUnit = el.attrs.has("data-each") || /\{\{/.test(el.text) ? "%" : "px";
+      let next = applyPreset(doc, name, "in", "fade", unit);
+      next = applyPreset(next, name, "out", "fade", unit);
+      emit(next, true);
+    }
+  }
+
+  const presetOptions = PRESETS.map((p) => ({ value: p.id, label: p.label }));
+  const pct = (t: number) => `${(Math.min(range, Math.max(0, t)) / range) * 100}%`;
+</script>
+
+<svelte:window onpointermove={move} onpointerup={up} />
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="dock" aria-labelledby="{uid}-h" {onkeydown}>
+  <header class="bar">
+    <h2 class="section-label" id="{uid}-h">Motion</h2>
+    <IconButton label={playing ? "Pause" : "Play"} size="sm" onclick={toggle}>
+      {#if playing}<Pause size={14} />{:else}<Play size={14} />{/if}
+    </IconButton>
+    <IconButton label="Back to the start" size="sm" onclick={restart}><RotateCcw size={14} /></IconButton>
+    <div class="phases" role="tablist" aria-label="Phase">
+      {#each [["in", "In"], ["hold", "Hold"], ["out", "Out"]] as [p, label] (p)}
+        <button type="button" role="tab" class="vf" aria-selected={phase === p} onclick={() => setPhase(p as MotionPhase)}>{label}</button>
+      {/each}
+    </div>
+    <span class="mono readout" aria-live="off">{(ms / 1000).toFixed(2)} s · f{frameNo}</span>
+    <Select
+      size="sm"
+      aria-label="Preview speed"
+      value={speed}
+      options={[{ value: "0.25", label: "0.25×" }, { value: "0.5", label: "0.5×" }, { value: "1", label: "1×" }, { value: "2", label: "2×" }]}
+      onchange={(v) => (speed = v)}
+    />
+    <span class="grow"></span>
+    <Button size="sm" variant={picking ? "primary" : "ghost"} disabled={!origin} onclick={() => (picking = !picking)}>
+      {#snippet icon()}<Crosshair size={14} />{/snippet}
+      {picking ? "Click an element in the preview" : "Animate…"}
+    </Button>
+  </header>
+
+  <div class="grid">
+    <div class="head-cell"></div>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="ruler track" onpointerdown={scrub}>
+      {#each ticks as t (t)}
+        <span class="tick mono" style:left={pct(t)}>{t / 1000} s</span>
+      {/each}
+      {#if phase === "out"}<span class="cap" title="Out animations end within 3 s">3 s cap</span>{/if}
+      <span class="playhead" style:left={pct(ms)}></span>
+    </div>
+
+    {#each rows as r (r.name)}
+      {@const el = doc.elements.find((e) => e.name === r.name)}
+      {@const p = phase === "hold" ? null : (phase as EditPhase)}
+      {@const bar = p ? barOf(el, p) : null}
+      <div class="head-cell row-head">
+        <span class="name" title={r.name}>{r.name}</span>
+        {#if r.orphan}
+          <span class="orphan">Not in the HTML</span>
+        {:else if p}
+          <Select
+            size="sm"
+            aria-label="{p === 'in' ? 'In' : 'Out'} animation of {r.name}"
+            value={presetOf(el, p, r.unit) ?? "custom"}
+            options={presetOf(el, p, r.unit) ? presetOptions : [{ value: "custom", label: "Custom" }, ...presetOptions]}
+            onchange={(v) => v !== "custom" && preset(r.name, p, v as PresetId, r.unit)}
+          />
+          {#if r.list && el}
+            <NumberInput
+              aria-label="Delay between rows of {r.name}"
+              value={el.stagger?.each ?? 0}
+              min={0}
+              max={2000}
+              step={10}
+              digits={4}
+              suffix="ms each"
+              onchange={(v) => emit(setStagger(doc, r.name, v), true)}
+            />
+          {/if}
+        {:else}
+          <span class="muted small">{el?.phases.hold ? "Loops" : "No loop"}</span>
+        {/if}
+      </div>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="track" onpointerdown={scrub}>
+        {#if bar}
+          <div
+            class="span"
+            role="slider"
+            tabindex="-1"
+            aria-label="{r.name}: {bar.start} to {bar.end} ms"
+            aria-valuenow={bar.start}
+            style:left={pct(bar.start)}
+            style:width={pct(bar.end - bar.start)}
+            onpointerdown={(e) => down(e, r.name, "move")}
+          >
+            <span class="edge start" onpointerdown={(e) => down(e, r.name, "start")}></span>
+            <span class="edge end" onpointerdown={(e) => down(e, r.name, "end")}></span>
+          </div>
+        {:else if phase === "hold" && el?.phases.hold}
+          <div class="span loop" style:left="0" style:width={pct(el.phases.hold.length)}></div>
+        {/if}
+        <span class="playhead" style:left={pct(ms)}></span>
+      </div>
+    {:else}
+      <p class="empty muted">Click Animate… and pick a part of the graphic to give it motion.</p>
+    {/each}
+  </div>
+</section>
+
+<style>
+  .dock {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: var(--row-h);
+    padding: var(--s-1) var(--s-3);
+    border-bottom: 1px solid var(--line);
+  }
+  .phases {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-control);
+    background: var(--surface-2);
+  }
+  .phases button {
+    height: 22px;
+    padding: 0 var(--s-2);
+    border-radius: var(--r-control);
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+  }
+  .phases button[aria-selected="true"] {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .readout {
+    min-width: 9ch;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+  }
+  .grow {
+    flex: 1;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+    overflow: auto;
+    max-height: 16rem;
+  }
+  .head-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: var(--row-h);
+    padding: 0 var(--s-3);
+    border-bottom: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .orphan {
+    color: var(--warning);
+    font-size: var(--fs-xs);
+  }
+  .track {
+    position: relative;
+    min-height: var(--row-h);
+    border-bottom: 1px solid var(--line);
+    cursor: text;
+    touch-action: none;
+  }
+  .ruler {
+    min-height: 24px;
+    cursor: ew-resize;
+  }
+  .tick {
+    position: absolute;
+    top: 4px;
+    padding-left: 3px;
+    border-left: 1px solid var(--line-strong);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
+  .cap {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+  .playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .span {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    min-width: 6px;
+    border-radius: var(--r-control);
+    background: var(--selected-bg);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    cursor: grab;
+  }
+  .span.loop {
+    cursor: default;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    background: var(--surface-2);
+  }
+  .edge {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: ew-resize;
+  }
+  .edge.start {
+    left: -3px;
+  }
+  .edge.end {
+    right: -3px;
+  }
+  .empty {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: var(--s-3);
+    font-size: var(--fs-sm);
+  }
+  .small {
+    font-size: var(--fs-sm);
+  }
+</style>

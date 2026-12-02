@@ -42,6 +42,7 @@
   import { onMount, untrack } from "svelte";
   import ArrowLeft from "lucide-svelte/icons/arrow-left";
   import Copy from "lucide-svelte/icons/copy";
+  import Spline from "lucide-svelte/icons/spline";
   import RotateCw from "lucide-svelte/icons/rotate-cw";
   import Trash2 from "lucide-svelte/icons/trash-2";
   import { goto } from "$app/navigation";
@@ -50,12 +51,14 @@
   import { registerCommands } from "$lib/commands/registry.svelte";
   import Button from "$lib/components/Button.svelte";
   import { isAdvanced } from "$lib/stores/mode.svelte";
+  import { server } from "$lib/stores/server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import {
     TEMPLATE_CSS_MAX,
     TEMPLATE_HTML_MAX,
     type FieldDef,
     type FilesChanged,
+    type MotionDoc,
     type PresetRef,
     type PresetUpdate,
     type TemplateDesign,
@@ -250,7 +253,7 @@
       blocked: () => saveBlocked ?? (variantList.some((x) => x.id === vid) ? null : "deleted"),
       save: async (v) => {
         await autosave.flush(); // new variable keys must exist before a variant uses them
-        return api.saveTemplateVariant(id, v.id, v.html, v.css, v.vars);
+        return api.saveTemplateVariant(id, v.id, v.html, v.css, v.vars, v.motion);
       },
       onState: (s) => report(vid, s),
       describe,
@@ -271,9 +274,53 @@
 
   const drafts = new DraftSender(DRAFT_DEBOUNCE_MS, (d) => api.previewDraft(d));
 
+  // ---- Motion dock (a lazy chunk) -------------------------------------------------------------
+
+  /** A look without a timeline (what a draft sends for one, so the preview drops the last). */
+  const NO_MOTION: MotionDoc = { schemaVersion: 1, fps: 50, elements: [] };
+  let motionOpen = $state(false);
+  let MotionDock = $state<typeof import("./motion/MotionDock.svelte").default | null>(null);
+  let dock = $state<{ pickAt: (x: number, y: number) => Promise<void> } | null>(null);
+  let previewFrame = $state<HTMLIFrameElement | null>(null);
+  let picking = $state(false);
+  /** Bumped when the HTML changes while the dock is open (it re-reads names). */
+  let htmlRev = $state(0);
+  const outputOrigin = $derived(server.status?.state === "running" ? new URL(server.status.url).origin : null);
+  const textKeys = $derived(new Set(fields.filter((f) => f.type === "text" || f.type === "multiline").map((f) => f.key)));
+
+  function toggleMotion() {
+    motionOpen = !motionOpen;
+    picking = false;
+    if (motionOpen && !MotionDock)
+      void import("./motion/MotionDock.svelte").then((m) => (MotionDock = m.default), fail);
+  }
+
+  /** A timeline change from the dock (it paces drags itself): the preview at once, saved. */
+  function setMotion(doc: MotionDoc, final: boolean) {
+    updateVariant(active, { motion: doc });
+    // With the current HTML: a name the dock just added must be there when it compiles.
+    api.previewDraft({ motion: doc, html: readHtml() }).catch(fail);
+    if (final) variantSave(active).touch();
+  }
+
+  /** The dock named an element: the HTML with its data-anim. */
+  function setHtmlFromDock(html: string) {
+    if (htmlView) {
+      htmlView.replaceAll(html); // fires onHtmlChange
+    } else {
+      updateVariant(active, { html });
+      drafts.queue("html", readHtml);
+      variantSave(active).touch();
+    }
+    htmlRev++;
+  }
+
   function onHtmlChange() {
     if (htmlView) htmlTooBig = htmlView.length() > TEMPLATE_HTML_MAX;
     drafts.queue("html", readHtml);
+    if (motionOpen) htmlRev++;
+    // A timeline compiles against the HTML (names may have come or gone).
+    if (activeDoc?.motion) drafts.queue("motion", () => activeDoc?.motion);
     variantSave(active).touch();
   }
 
@@ -300,6 +347,7 @@
         html: next.html,
         css: next.css,
         variableValues: effectiveValues(variables, next.vars),
+        motion: next.motion ?? NO_MOTION,
       })
       .catch(fail);
   }
@@ -489,6 +537,7 @@
       d.html = v.html;
       d.css = v.css;
       d.variableValues = effectiveValues(variables, v.vars);
+      d.motion = v.motion ?? NO_MOTION;
     }
     // Preview text: each field's label until the user types something else.
     if (fields.length > 0) d.fieldValues = { ...previewValues };
@@ -961,6 +1010,10 @@
         {/if}
 
         <span class="actions">
+          <Button size="sm" variant={motionOpen ? "primary" : "secondary"} aria-pressed={motionOpen} onclick={toggleMotion}>
+            {#snippet icon()}<Spline size={14} />{/snippet}
+            Motion
+          </Button>
           {#await import("$lib/components/ai/AiEntry.svelte") then { default: AiEntry }}
             <AiEntry mode={{ kind: "tweak", templateId: id, name }} />
           {/await}
@@ -1121,9 +1174,26 @@
             onplayout={playOut}
             onpreviewvalue={setPreviewValue}
             onautoout={setAutoOut}
+            bind:frame={previewFrame}
+            {picking}
+            onpick={(x, y) => void dock?.pickAt(x, y)}
           />
         </aside>
       </div>
+      {#if motionOpen && MotionDock}
+        <MotionDock
+          bind:this={dock}
+          motion={activeDoc?.motion ?? null}
+          readHtml={readHtml}
+          {htmlRev}
+          {textKeys}
+          frame={previewFrame}
+          origin={outputOrigin}
+          bind:picking
+          onchange={setMotion}
+          onhtml={setHtmlFromDock}
+        />
+      {/if}
     {/if}
   </div>
 </div>
@@ -1147,14 +1217,14 @@
   }
   .editor {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
     /* The content pane's height under the top bar: both columns scroll inside it. */
     height: calc(100dvh - var(--topbar-h));
     min-width: 0;
   }
   /* The DiskBanner row sits between the header and the body only while it shows. */
   .editor.banner {
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
 
   /* ---- Header ---- */

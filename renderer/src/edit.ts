@@ -5,6 +5,7 @@
 //                                     removes the layer) and its CSS animations pause at `ms`
 //                                     from the state change (a hold at L_in + ms is the editor's)
 //   {t:"play"} / {t:"pause"}          the CSS animations run on from there / stop
+//   {t:"release"}                     back to the renderer: its state, animations settled
 //   {t:"report", id?}                 → {t:"report", id, els, anims}: every [data-anim] element's
 //                                     box (viewport px) and layout size (design px: what % is
 //                                     of), and the hand-written animations (not km-*), for
@@ -58,6 +59,20 @@ export function edit(app: App) {
 
   const handlers: Record<string, (m: Msg, reply: (r: Msg) => void) => void> = {
     seek: (m) => seek((last = m)),
+    // The dock closed: each root back to the renderer's state, its animations shown settled.
+    release: () => {
+      last = null;
+      playing = false;
+      for (const l of app.layers.values()) {
+        const r = l.root as HTMLElement | null;
+        if (!r) continue;
+        r.dataset.state = l.state || "in";
+        for (const a of css(r)) {
+          a.play();
+          if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish();
+        }
+      }
+    },
     play: () => {
       playing = true;
       for (const r of roots()) for (const a of css(r)) a.play();

@@ -90,6 +90,23 @@ describe("edit chunk", () => {
     expect(anims.every((a) => a.paused)).toBe(true);
   });
 
+  it("release hands the root back to the renderer's state, settled, and stops re-seeking", async () => {
+    const { root } = setup();
+    const fin = vi.fn();
+    const a = Object.assign(new FakeAnim("km-plate-in-opacity", { getComputedTiming: () => ({ iterations: 1 }) }), { finish: fin });
+    const loop = Object.assign(new FakeAnim("km-plate-hold-scale", { getComputedTiming: () => ({ iterations: Infinity }) }), { finish: vi.fn() });
+    anims = [a, loop];
+    post({ t: "seek", state: "out", ms: 40 });
+    post({ t: "release" });
+    expect(root.dataset.state).toBe("in");
+    expect(fin).toHaveBeenCalled();
+    expect(loop.finish).not.toHaveBeenCalled();
+    expect(loop.paused).toBe(false);
+    root.dataset.state = "in";
+    await Promise.resolve();
+    expect(root.dataset.state).toBe("in");
+  });
+
   it("applies the last seek again when the renderer sets the state or recompiles", async () => {
     const { app, root } = setup();
     post({ t: "seek", state: "out", ms: 40 });
