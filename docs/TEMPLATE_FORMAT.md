@@ -22,6 +22,8 @@ A template is one folder under the project's `templates/` folder:
     <variantId>/
       template.html             # this look's markup; its first element is the root
       template.css              # this look's styles; goes into the layer's shadow root
+      motion.json               # optional: this look's keyframe timeline (§8a)
+      motion.css                # generated from motion.json at save; never edit it
     <variantId>/
       …
 ```
@@ -375,6 +377,38 @@ interesting part of a `fit` graphic inside its design box; collapse missing part
 7. The output's preview bus shows layers settled: no in/out animation.
 
 Clocks, timers and swaps are the renderer's only timers; a template needs no JavaScript.
+
+---
+
+## 8a. Motion: a look's keyframe timeline
+
+A look may carry a timeline: `variants/<variantId>/motion.json`, edited in the template editor's
+Motion dock. Kinetra compiles it to `motion.css` when the look is saved (never when it goes on
+air). Without `motion.json` the look works exactly as before.
+
+- **Elements.** The timeline animates elements that carry `data-anim="<name>"` (`[a-z][a-z0-9-]{0,31}`,
+  unique per look). Names in the timeline that the HTML lacks are listed as orphans and skipped.
+- **Phases.** `in` plays when the root turns `data-state="in"`; `out` when it turns `out` and
+  must end within **3 s**; `hold` loops from the end of the in phase (the latest in key of the
+  look) and keeps running while the out plays.
+- **Lanes:** `x`, `y` (`translate`, px or % of the element's own box, or `{px, pct}` for
+  `calc()`), `scale`, `rotate` (degrees), `opacity` (0–1), `clip` (`inset()` per side). The
+  timeline owns these properties on its elements; keep `transform` and layout in your CSS (the
+  individual transform properties apply before `transform`, so both add up).
+- **Keys:** `{t, v | rest, u?, ease?}`, `t` in ms from the phase start. `rest` is the element's
+  base value: in lanes end with one, out lanes start with one, hold lanes start and end with
+  one. Easing: `linear`, `ease`, `in`, `out` (default), `inOut`, `backOut`, `hold`, `spring`,
+  `bounce`.
+- **Stagger** `{each}`: list rows (`--i`) start `each` ms apart. Every duration and delay is
+  multiplied by `var(--speed, 1)`.
+- **Cascade.** With a timeline, the look's CSS goes on air as
+  `@layer kinetra-template, kinetra-motion;` + `@layer kinetra-template { template.css }` +
+  `@layer kinetra-motion { motion.css }`, so the timeline's animations win over hand-written ones
+  of any specificity, except `!important` ones (avoid `!important` on animated properties).
+  `@charset` and `@namespace` are refused in template CSS (they are invalid inside a layer).
+- **Limits:** ≤ 64 animated elements per look, ≤ 200 keys per lane, hold 0.1–60 s, stagger ≤ 2 s,
+  `motion.json` ≤ 256 KB, `template.css` + `motion.css` together ≤ 256 KB.
+- **Packages** carry `motion` and `motionCss` per look; importing recompiles from `motion`.
 
 ---
 

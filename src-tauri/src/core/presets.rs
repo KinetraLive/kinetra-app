@@ -281,6 +281,8 @@ pub fn load(id: &str) -> TemplateResult<Preset> {
             vars,
             html,
             css,
+            motion: None,
+            motion_css: String::new(),
         });
     }
     let entry = library().entry(id).cloned().unwrap_or_default();

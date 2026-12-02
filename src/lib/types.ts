@@ -1407,6 +1407,75 @@ export interface TemplateVariant {
 export interface VariantDoc extends TemplateVariant {
   html: string;
   css: string;
+  /** The look's timeline (`motion.json`). On a save, absent keeps the one on disk; a timeline
+   *  without animated elements removes it. */
+  motion?: MotionDoc;
+  /** The compiled timeline as on disk (read only: saves recompile from `motion`). */
+  motionCss?: string;
+}
+
+// ---- Motion: a look's keyframe timeline (mirrors core/motion.rs) ----------------------------
+
+export const MOTION_SCHEMA = 1;
+export const MOTION_ELEMENTS_MAX = 64;
+export const MOTION_KEYS_MAX = 200;
+export const MOTION_MARKERS_MAX = 64;
+/** The out phase ends within this many ms at speed 1. */
+export const MOTION_OUT_MAX_MS = 3000;
+export const MOTION_IN_MAX_MS = 60_000;
+export const MOTION_HOLD_MIN_MS = 100;
+export const MOTION_HOLD_MAX_MS = 60_000;
+export const MOTION_STAGGER_MAX_MS = 2000;
+
+export type MotionPhase = "in" | "hold" | "out";
+export type MotionLane = "x" | "y" | "scale" | "rotate" | "opacity" | "clip";
+export type MotionUnit = "px" | "%";
+export type MotionEase = "linear" | "ease" | "in" | "out" | "inOut" | "backOut" | "hold" | "spring" | "bounce";
+
+/** A number; `{px, pct}` = calc(pct% + px px) (x / y); per side `inset()` (clip). */
+export type MotionValue = number | { px: number; pct: number } | { top: number; right: number; bottom: number; left: number };
+
+export interface MotionKey {
+  /** ms from the phase start. */
+  t: number;
+  /** The element's base value (in lanes end with one, out lanes start with one). */
+  rest?: boolean;
+  v?: MotionValue;
+  /** x, y and clip numbers: px (default) or % of the element's own box. */
+  u?: MotionUnit;
+  /** The easing to the next key (default: ease out). */
+  ease?: MotionEase;
+}
+
+export type MotionLanes = Partial<Record<MotionLane, MotionKey[]>>;
+
+export interface MotionElement {
+  /** The element's `data-anim` value. */
+  name: string;
+  phases: {
+    in?: { lanes: MotionLanes };
+    hold?: { length: number; lanes: MotionLanes };
+    out?: { lanes: MotionLanes };
+  };
+  /** List rows: each row starts `each` ms after the previous one. */
+  stagger?: { each: number };
+  /** Which preset generated a phase. */
+  origin?: { in?: string; out?: string };
+}
+
+export interface MotionMarker {
+  id: string;
+  name: string;
+  phase: MotionPhase;
+  t: number;
+}
+
+export interface MotionDoc {
+  schemaVersion: number;
+  /** For snapping and the frame readout only. */
+  fps: number;
+  markers?: MotionMarker[];
+  elements: MotionElement[];
 }
 
 /** How an on-air layer changes variant (live edit `immediate`, automation). */
@@ -1536,6 +1605,8 @@ export interface TemplateDraft {
   /** Variable values as the user sees them (validated server-side). */
   variableValues?: Record<string, string>;
   autoOutMs?: number | null;
+  /** The edited look's timeline draft (compiled server-side, never on air). */
+  motion?: MotionDoc;
 }
 
 // ---- Screens (mirrors the Screens block in model.rs) ----------------------------------------

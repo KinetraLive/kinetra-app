@@ -4,6 +4,7 @@
 import type {
   LiveLayerView,
   PresetInfo,
+  MotionDoc,
   TemplateDoc,
   TemplateDraft,
   TemplateInfo,
@@ -97,7 +98,9 @@ export const saveTemplateVariant = (
   html: string,
   css: string,
   vars: Record<string, string>,
-) => call<TemplateDoc>("save_template_variant", { templateId, variantId, html, css, vars });
+  /** The look's timeline; absent keeps the one on disk. */
+  motion?: MotionDoc,
+) => call<TemplateDoc>("save_template_variant", { templateId, variantId, html, css, vars, motion });
 /** Duplicates `fromVariant` as a new variant named `name`. */
 export const createTemplateVariant = (templateId: string, fromVariant: string, name: string) =>
   call<TemplateDoc>("create_template_variant", { templateId, fromVariant, name });

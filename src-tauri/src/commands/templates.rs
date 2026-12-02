@@ -163,11 +163,18 @@ pub async fn save_template_variant(
     html: String,
     css: String,
     vars: Fields,
+    motion: Option<crate::core::motion::MotionDoc>,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
-        Ok(st
-            .templates()
-            .save_variant(dir, &template_id, &variant_id, &html, &css, vars)?)
+        Ok(st.templates().save_look(
+            dir,
+            &template_id,
+            &variant_id,
+            &html,
+            &css,
+            vars,
+            motion.as_ref(),
+        )?)
     })
     .await
 }

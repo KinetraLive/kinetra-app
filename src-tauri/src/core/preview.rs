@@ -69,6 +69,7 @@ pub fn load_unchecked_for_tests(layer: &mut LayerLive, html: &str, css: &str) ->
         css: css.to_string(),
         fields,
         design: None,
+        motion_css: String::new(),
     });
     layer.template_rev = layer.template_rev.wrapping_add(1);
     layer.on_air = false;
@@ -103,6 +104,7 @@ pub fn load_template(
     layer.template = Arc::new(TemplateDef {
         html: variant.html.clone(),
         css: variant.css.clone(),
+        motion_css: variant.motion_css.clone(),
         fields: meta.fields.clone(),
         design: meta
             .design
@@ -202,6 +204,19 @@ pub fn apply_draft(layer: &mut LayerLive, draft: TemplateDraft) -> TemplateResul
     if let Some(c) = &draft.css {
         templates::validate_css(c)?;
     }
+    // A timeline draft compiles against the draft's HTML (else the layer's), never on air.
+    let motion_css = match &draft.motion {
+        Some(m) => {
+            let html = draft.html.as_deref().unwrap_or(&layer.template.html);
+            Some(crate::core::motion::compile(m, html)?.css)
+        }
+        None => None,
+    };
+    if motion_css.is_some() || draft.css.is_some() {
+        let css = draft.css.as_deref().unwrap_or(&layer.template.css);
+        let m = motion_css.as_deref().unwrap_or(&layer.template.motion_css);
+        templates::validate_css(&crate::core::motion::join_css(css, m))?;
+    }
     let fields: &[FieldDef] = draft.fields.as_deref().unwrap_or(&layer.template.fields);
     let variables: &[VariableDef] = draft.variables.as_deref().unwrap_or(&layer.variables);
     if draft.fields.is_some() {
@@ -266,11 +281,13 @@ pub fn apply_draft(layer: &mut LayerLive, draft: TemplateDraft) -> TemplateResul
     let old = &layer.template;
     let html_changed = draft.html.as_ref().is_some_and(|h| *h != old.html);
     let css_changed = draft.css.as_ref().is_some_and(|c| *c != old.css);
+    let motion_changed = motion_css.as_ref().is_some_and(|m| *m != old.motion_css);
     let fields_changed = draft.fields.as_ref().is_some_and(|f| *f != old.fields);
     let variant_changed = draft.variant.as_ref().is_some_and(|v| *v != layer.variant);
     let recompile = variant_changed
         || html_changed
         || css_changed
+        || motion_changed
         || (fields_changed
             && templates::field_types(fields) != templates::field_types(&old.fields));
 
@@ -289,12 +306,13 @@ pub fn apply_draft(layer: &mut LayerLive, draft: TemplateDraft) -> TemplateResul
         .collect();
 
     // ---- Commit --------------------------------------------------------------------------
-    if html_changed || css_changed || fields_changed {
+    if html_changed || css_changed || motion_changed || fields_changed {
         let next = TemplateDef {
             html: draft.html.unwrap_or_else(|| old.html.clone()),
             css: draft.css.unwrap_or_else(|| old.css.clone()),
             fields: draft.fields.unwrap_or_else(|| old.fields.clone()),
             design: old.design,
+            motion_css: motion_css.unwrap_or_else(|| old.motion_css.clone()),
         };
         layer.template = Arc::new(next);
     }
@@ -412,6 +430,8 @@ mod tests {
             vars: Fields::new(),
             html: html.into(),
             css: css.into(),
+            motion: None,
+            motion_css: String::new(),
         }
     }
 
@@ -424,6 +444,7 @@ mod tests {
                 css: String::new(),
                 fields: Vec::new(),
                 design: None,
+                motion_css: String::new(),
             },
         );
         l.on_air = true;
