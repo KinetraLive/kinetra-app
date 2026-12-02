@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Animate your templates on a timeline: open Motion in the template editor and pick any part of the graphic in the preview to give it an entrance and an exit. Choose from Fade, Slide, Rise, Pop, Wipe and Spin, drag the bars to time them, stagger list rows, and add a gentle loop while the graphic is on air. Scrub and play it right in the preview. In Advanced mode, open each part into keyframe lanes for position, scale, rotation, opacity and clip: drag keyframes, set exact values in px or %, pick easing per keyframe (including spring and bounce), add markers, and drag the graphic in the preview to set its position at the playhead. Each look keeps its own timeline, and it plays the same in OBS, vMix and Kinetra's outputs.
+
 ## Next stable release
 
 Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.
