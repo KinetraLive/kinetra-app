@@ -89,6 +89,22 @@ describe("MotionDock", () => {
     expect(screen.getByText("3 s cap")).toBeTruthy();
   });
 
+  it("letting go of a dragged bar replays the phase from the start", async () => {
+    const { onchange } = mount({
+      schemaVersion: 1,
+      fps: 50,
+      elements: [{ name: "plate", phases: { in: { lanes: { opacity: [{ t: 0, v: 0 }, { t: 500, rest: true }] } } } }],
+    });
+    const bar = screen.getByRole("slider", { name: "plate: 0 to 500 ms" });
+    await fireEvent.pointerDown(bar, { pointerId: 1, clientX: 0 });
+    await fireEvent.pointerMove(window, { pointerId: 1, clientX: 0.2 });
+    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+    await fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(onchange.mock.calls.at(-1)![1]).toBe(true);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  });
+
   it("picking names an unnamed element in the HTML and gives it a fade in and out", async () => {
     const { component, onhtml, onchange } = mount(null);
     pick.result = { path: [2], name: null };
@@ -236,6 +252,44 @@ describe("MotionDock hold, locked rows and Detach", () => {
     const next = onchange.mock.calls.at(-1)![0] as MotionDoc;
     expect(next.elements[0].name).toBe("logo");
     expect(next.elements[0].phases.in!.lanes.opacity!.map((k) => k.t)).toEqual([100, 600]);
+    pick.report = null;
+  });
+
+  it("Take over copies the hand-written keyframes' movement into lanes", async () => {
+    vi.useFakeTimers();
+    pick.report = {
+      els: [],
+      anims: [
+        {
+          name: "rise",
+          el: "plate",
+          path: [0],
+          delay: 100,
+          duration: 400,
+          iterations: 1,
+          dir: "normal",
+          w: 200,
+          h: 40,
+          org: "100px 20px",
+          kf: [
+            { o: 0, e: "ease-out", tf: "matrix(1, 0, 0, 1, 0, 24)", op: 0 },
+            { o: 1, e: "ease-out", tf: "none", op: 1 },
+          ],
+        },
+      ],
+    };
+    const { onchange } = mount(null);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.useRealTimers();
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    const lanes = (onchange.mock.calls.at(-1)![0] as MotionDoc).elements[0].phases.in!.lanes;
+    // plate shows the `name` field: % of its box (24 px of 40 = 60 %).
+    expect(lanes.y).toEqual([
+      { t: 100, v: 60, u: "%", ease: "out" },
+      { t: 500, rest: true },
+    ]);
+    expect(lanes.opacity!.map((k) => k.t)).toEqual([100, 500]);
     pick.report = null;
   });
 

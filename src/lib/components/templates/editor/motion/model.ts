@@ -353,14 +353,24 @@ export function setHoldLength(doc: MotionDoc, name: string, length: number): Mot
   return putElement(doc, { ...el, phases: { ...el.phases, hold: { length: len, lanes } } });
 }
 
-/** Take over a hand-written animation: the element gets a timeline phase with the same timing,
- *  starting as a fade (the layer order then makes the timeline win). */
-export function takeOver(doc: MotionDoc, name: string, phase: EditPhase, delay: number, duration: number, unit: MotionUnit): MotionDoc {
+/** Take over a hand-written animation: the element gets a timeline phase with the same timing
+ *  and, through `copy` (its keyframes as lanes), the same movement; a fade when nothing can be
+ *  copied (the layer order then makes the timeline win). */
+export function takeOver(
+  doc: MotionDoc,
+  name: string,
+  phase: EditPhase,
+  delay: number,
+  duration: number,
+  unit: MotionUnit,
+  copy?: (start: number, len: number) => MotionLanes | null,
+): MotionDoc {
   const start = Math.max(0, Math.round(delay));
   const len = Math.max(1, Math.round(duration));
   const capped = phase === "out" ? Math.min(len, MOTION_OUT_MAX_MS - Math.min(start, MOTION_OUT_MAX_MS - 1)) : len;
   const el = doc.elements.find((e) => e.name === name) ?? { name, phases: {} };
-  const lanes = presetLanes("fade", phase, unit, phase === "out" ? Math.min(start, MOTION_OUT_MAX_MS - capped) : start, capped);
+  const from = phase === "out" ? Math.min(start, MOTION_OUT_MAX_MS - capped) : start;
+  const lanes = copy?.(from, capped) ?? presetLanes("fade", phase, unit, from, capped);
   const next: MotionElement = { ...el, phases: { ...el.phases, [phase]: { lanes } } };
   const origin = { ...el.origin };
   delete origin[phase];

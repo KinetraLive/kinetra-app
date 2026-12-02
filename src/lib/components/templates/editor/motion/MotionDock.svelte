@@ -6,8 +6,9 @@
   frame), the preview speed, and "Animate…" (pick an element in the preview to name and animate
   it). Body: one row per element (every `data-anim` element of the look and every element the
   timeline names; names the HTML lacks are marked "Not in the HTML"), each with the phase's
-  preset and one bar: drag it to move, drag an edge to stretch (keys keep their place). List
-  elements get "each" (stagger). The ruler scrubs; the Out phase shows the 3 s cap.
+  preset and one bar: drag it to move, drag an edge to stretch (keys keep their place); letting
+  go plays the phase once from the start. List elements get "each" (stagger). The ruler scrubs;
+  the Out phase shows the 3 s cap. Play runs to the phase's last key or hand-written animation.
 
   Advanced adds keyframe lanes: expand an element (▸) into its lanes (Add lane…, remove), keys
   as diamonds (◆ value, ◇ rest): click to select (Shift adds), drag to move (frame snap, Shift
@@ -23,7 +24,8 @@
   playhead and other keys (Shift: no snapping).
   Hold: a loop per element (Breathe, Float, Pulse, Sway; lanes in Advanced) and its length.
   Hand-written animations the preview plays show as locked rows; Take over names the element and
-  gives it a timeline phase with the same timing. Advanced: CSS shows the generated CSS
+  gives it a timeline phase with the same timing and movement (takeover.ts: its keyframes as
+  lanes, else a fade). Advanced: CSS shows the generated CSS
   (read-only); Detach moves an element's rules into template.css as plain CSS (asks once).
 
   The preview follows the playhead through the renderer's edit chunk (PreviewBridge): scrubbing
@@ -97,6 +99,7 @@
     type KeyRef,
   } from "./lanes";
   import { PreviewBridge, seekFor, type HandAnim } from "./bridge";
+  import { copyLanes } from "./takeover";
   import { animElements, atPath, rootOf, setAnimName, suggestName } from "./html";
   import {
     addMarker,
@@ -317,7 +320,16 @@
   function up() {
     if (!drag) return;
     drag = null;
-    if (working) emit(working, true);
+    if (!working) return;
+    const sent = emit(working, true);
+    // Letting go of a bar plays the phase once from the start, once the preview has the timing.
+    void Promise.resolve(sent).then(replay, replay);
+  }
+  function replay() {
+    if (phase === "hold" || drag) return;
+    stop();
+    ms = 0;
+    toggle();
   }
 
   /** Scrubbing on the ruler or an empty part of a track. */
@@ -659,7 +671,9 @@
       onhtml(setAnimName(source, el, name));
     }
     const total = a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1);
-    emit(takeOver(doc, name, phase, a.delay, total, unitOf(name)), true);
+    const unit = unitOf(name);
+    const p = phase;
+    emit(takeOver(doc, name, p, a.delay, total, unit, (start, len) => copyLanes(a, p, start, len, unit)), true);
   }
 
   // ---- Generated CSS and Detach (Advanced) -------------------------------------------------------

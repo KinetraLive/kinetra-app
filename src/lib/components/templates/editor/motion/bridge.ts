@@ -42,6 +42,22 @@ export interface HandAnim {
   delay: number;
   duration: number;
   iterations: number;
+  /** animation-direction. */
+  dir?: string;
+  /** The element's layout size (what % of its own box is) and computed transform-origin. */
+  w?: number;
+  h?: number;
+  org?: string;
+  /** Its keyframes, resolved in the element: offset, easing to the next, computed transform
+   *  (`matrix(…)` / `none`) and opacity, each null where the keyframe doesn't set it. */
+  kf?: HandKeyframe[] | null;
+}
+
+export interface HandKeyframe {
+  o: number;
+  e: string;
+  tf: string | null;
+  op: number | null;
 }
 
 export interface Report {

@@ -48,7 +48,7 @@ async function load(cmd: (l: string) => Promise<string>, extra: { css?: string; 
 async function embed(page: Page, base: string): Promise<Frame> {
   // The listener is in the page before the iframe loads, so "ready" can't come first.
   await page.setContent(
-    `<script>window.__ready = false; addEventListener("message", (e) => { if (e.data && e.data.t === "ready") window.__ready = true; });</script>` +
+    `<script>window.__ready = false; window.__msgs = []; addEventListener("message", (e) => { window.__msgs.push(e.data); if (e.data && e.data.t === "ready") window.__ready = true; });</script>` +
       `<iframe id="f" style="width:1920px;height:1080px;border:0" src="${base}/screen/test?mute=1&edit=1"></iframe>`,
   );
   await page.waitForFunction(() => (window as unknown as { __ready: boolean }).__ready);
@@ -124,6 +124,36 @@ test("the timeline beats a hand-written animation of any specificity and compose
   // translate (the timeline) and transform (hand-written) both apply.
   expect(plate.translate).toBe("-50px");
   expect(plate.transform).toMatch(/^matrix\(0\.98/);
+});
+
+test("the report resolves a hand-written animation's keyframes (var, calc) for Take over", async ({ presetLive, page }) => {
+  const css = `${CSS}
+    .root { --u: 2px; --ease: cubic-bezier(0.2, 0, 0, 1) }
+    .root[data-state="in"] .name { display: inline-block; animation: rise 400ms var(--ease) 100ms both }
+    .root[data-state="in"] .plate { transform-origin: left center; animation: grow 300ms ease-out both }
+    @keyframes rise { from { opacity: 0; transform: translateY(calc(12 * var(--u))) } to { opacity: 1; transform: none } }
+    @keyframes grow { from { transform: scaleX(0) } to { transform: none } }`;
+  await load(presetLive.cmd, { css, motion: { schemaVersion: 1, elements: [] } });
+  await presetLive.cmd("show");
+  await embed(page, presetLive.base);
+  await send(page, presetLive.base, { t: "report", id: 42 });
+  type Anim = { name: string; org: string; w: number; kf: { o: number; e: string; tf: string | null; op: number | null }[] };
+  const report = async () =>
+    page.evaluate(() => (window as unknown as { __msgs: { t: string; id?: number; anims?: unknown }[] }).__msgs.find((m) => m.t === "report" && m.id === 42)?.anims as Anim[] | undefined);
+  await expect.poll(report).toBeTruthy();
+  const anims = (await report())!;
+  const rise = anims.find((a) => a.name === "rise")!;
+  expect(rise.kf).toEqual([
+    { o: 0, e: "cubic-bezier(0.2, 0, 0, 1)", tf: "matrix(1, 0, 0, 1, 0, 24)", op: 0 },
+    { o: 1, e: "cubic-bezier(0.2, 0, 0, 1)", tf: "none", op: 1 },
+  ]);
+  const grow = anims.find((a) => a.name === "grow")!;
+  expect(grow.kf[0].tf).toBe("matrix(0, 0, 0, 1, 0, 0)");
+  expect(grow.org.startsWith("0px")).toBe(true);
+  expect(grow.w).toBe(400);
+  // The probes leave nothing behind: only the CSS animations remain.
+  const left = await page.frames().find((x) => x.url().includes("/screen/test"))!.evaluate(() => document.getAnimations().filter((a) => !("animationName" in a)).length);
+  expect(left).toBe(0);
 });
 
 test("PANIC takes a layer with a timeline off at once; a new look on air shows settled", async ({ presetLive, page }) => {

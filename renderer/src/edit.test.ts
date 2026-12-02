@@ -131,16 +131,47 @@ describe("edit chunk", () => {
 
   it("reports element boxes and the hand-written animations", () => {
     const { root } = setup();
-    const plate = root.querySelector(".plate")!;
+    const plate = root.querySelector(".plate") as HTMLElement;
+    // A probe animation holds a keyframe: here as inline style, which jsdom computes.
+    const probes: unknown[] = [];
+    (plate as unknown as { animate: (f: Keyframe[]) => { cancel(): void } }).animate = (f) => {
+      probes.push(f[0]);
+      plate.style.transform = String(f[0].transform ?? "");
+      plate.style.opacity = String(f[0].opacity ?? "");
+      return { cancel: () => plate.removeAttribute("style") };
+    };
+    const getKeyframes = () => [
+      { computedOffset: 0, easing: "ease-out", transform: "translateY(10px)", opacity: "0" },
+      { computedOffset: 1, easing: "ease-out", transform: "none" },
+    ];
     anims = [
       new FakeAnim("km-plate-in-opacity", { target: plate, getTiming: () => ({ delay: 0, duration: 300, iterations: 1 }) }),
-      new FakeAnim("bob", { target: plate, getTiming: () => ({ delay: 100, duration: 500, iterations: Infinity }) }),
+      new FakeAnim("bob", { target: plate, getKeyframes, getTiming: () => ({ delay: 100, duration: 500, iterations: Infinity, direction: "normal" }) }),
     ];
     post({ t: "report", id: 7 });
     const r = replies[replies.length - 1] as { id: number; els: { name: string }[]; anims: unknown[] };
     expect(r.id).toBe(7);
     expect(r.els.map((e) => e.name)).toEqual(["root", "plate", "row", "row", "row"]);
-    expect(r.anims).toEqual([{ name: "bob", el: "plate", path: [0], delay: 100, duration: 500, iterations: Infinity }]);
+    expect(r.anims).toEqual([
+      {
+        name: "bob",
+        el: "plate",
+        path: [0],
+        delay: 100,
+        duration: 500,
+        iterations: Infinity,
+        dir: "normal",
+        w: 0,
+        h: 0,
+        org: expect.any(String),
+        kf: [
+          { o: 0, e: "ease-out", tf: "translateY(10px)", op: 0 },
+          { o: 1, e: "ease-out", tf: "none", op: null },
+        ],
+      },
+    ]);
+    expect(probes).toEqual([{ transform: "translateY(10px)", opacity: "0" }, { transform: "none" }]);
+    expect(plate.getAttribute("style")).toBeNull();
   });
 
   it("picks the element under the point as a path in the source HTML", () => {

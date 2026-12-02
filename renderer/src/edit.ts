@@ -9,7 +9,8 @@
 //   {t:"report", id?}                 → {t:"report", id, els, anims}: every [data-anim] element's
 //                                     box (viewport px) and layout size (design px: what % is
 //                                     of), and the hand-written animations (not km-*), for
-//                                     locked bars
+//                                     locked bars, with each keyframe's resolved transform /
+//                                     opacity (Take over copies them into the timeline)
 //   {t:"pick", x, y, id?}             → {t:"pick", id, path, name}: the element under the point
 //                                     as child indices from the root (a data-each run of rows
 //                                     counts once, like the source HTML)
@@ -102,7 +103,7 @@ export function edit(app: App) {
           if (a.animationName.startsWith("km-")) continue;
           const fx = a.effect as KeyframeEffect;
           const t = fx.getTiming();
-          const el = fx.target as Element | null;
+          const el = fx.target as HTMLElement | null;
           anims.push({
             name: a.animationName,
             el: el?.getAttribute("data-anim") || null,
@@ -110,6 +111,24 @@ export function edit(app: App) {
             delay: t.delay,
             duration: t.duration,
             iterations: t.iterations,
+            dir: t.direction,
+            w: el?.offsetWidth,
+            h: el?.offsetHeight,
+            org: el && getComputedStyle(el).transformOrigin,
+            // Each keyframe resolved in the element (var(), calc(), %): a probe animation holds it.
+            kf:
+              el &&
+              !fx.pseudoElement &&
+              fx.getKeyframes().map((k) => {
+                const f: Keyframe = {};
+                if (k.transform) f.transform = k.transform;
+                if (k.opacity != null) f.opacity = k.opacity;
+                const p = el.animate([f, f], { duration: 1, fill: "both" });
+                const cs = getComputedStyle(el);
+                const o = { o: k.computedOffset, e: k.easing, tf: k.transform ? cs.transform : null, op: k.opacity != null ? +cs.opacity : null };
+                p.cancel();
+                return o;
+              }),
           });
         }
       }
