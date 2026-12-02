@@ -16,8 +16,8 @@
 //   {t:"override", name, props|null}  a paused script animation holding `props` on the named
 //                                     elements (a drag in the preview until its one compile);
 //                                     null drops it
-// The last seek is applied again whenever a layer recompiles (a draft) or the renderer sets a
-// root's data-state, so the picture stays where the editor put it.
+// The last seek is applied again whenever a layer recompiles (a draft), the renderer sets a
+// root's data-state or settles its animations, so the picture stays where the editor put it.
 import type { App } from "./app";
 
 type Msg = { t: string; [k: string]: unknown };
@@ -41,6 +41,7 @@ export function path(el: Element | null, root: Element): number[] | null {
 
 export function edit(app: App) {
   let last: Msg | null = null;
+  let again: MutationObserver | undefined;
   let playing = false;
   const over = new Map<string, Animation[]>();
   const roots = () => [...app.layers.values()].map((l) => l.root as HTMLElement).filter(Boolean);
@@ -48,13 +49,19 @@ export function edit(app: App) {
 
   const seek = (m: Msg) => {
     for (const r of roots()) {
-      if (r.dataset.state != m.state) r.dataset.state = m.state as string;
+      // Finished animations aren't listed any more (an in with fill backwards, a settled
+      // preview): flipping the state away and back starts them all again.
+      r.dataset.state = "";
+      r.getAnimations();
+      r.dataset.state = m.state as string;
       for (const a of css(r)) {
         a.pause();
         a.currentTime = +(m.ms as number) || 0;
         if (playing) a.play();
       }
     }
+    // Our own state flips aren't news.
+    again?.takeRecords();
   };
 
   const handlers: Record<string, (m: Msg, reply: (r: Msg) => void) => void> = {
@@ -144,12 +151,15 @@ export function edit(app: App) {
   // Layers come and recompile (drafts); the renderer sets data-state on its own schedule (after
   // fonts load, settling): every such change gets the last seek again.
   const seen = new WeakSet<ShadowRoot>();
-  const again = new MutationObserver(() => last && seek(last));
+  again = new MutationObserver(() => last && seek(last));
   const watch = () => {
     for (const l of app.layers.values())
       if (!seen.has(l.shadow)) {
         seen.add(l.shadow);
         again.observe(l.shadow, { childList: true, subtree: true, attributeFilter: ["data-state"] });
+        // The renderer settles a calm play-in with finish() (after fonts load), which fires
+        // animationend: the seek goes back on (unless the chunk itself is playing).
+        l.shadow.addEventListener("animationend", () => last && !playing && seek(last));
       }
   };
   new MutationObserver(() => (watch(), last && seek(last))).observe(document.body, { childList: true, subtree: true });

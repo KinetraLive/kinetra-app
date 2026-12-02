@@ -1008,6 +1008,25 @@ fn run(
                 .map(drop)
                 .map_err(text)?
         }
+        // The template editor's path for a timeline change: a draft on the test layer (it stays
+        // on air), compiled against `html` when given (`{motion, html?}`).
+        "motiondraft" => {
+            #[derive(serde::Deserialize)]
+            struct D {
+                motion: kinetra_lib::core::motion::MotionDoc,
+                #[serde(default)]
+                html: Option<String>,
+            }
+            let d: D = json("motiondraft", arg)?;
+            let draft = kinetra_lib::core::model::TemplateDraft {
+                motion: Some(d.motion),
+                html: d.html,
+                ..Default::default()
+            };
+            hub.update_layer(s, l, |layer| preview::apply_draft(layer, draft))
+                .map(drop)
+                .map_err(text)?
+        }
         // The hardening: what a save / import says about markup (empty = allowed).
         "checkmarkup" => {
             #[derive(serde::Deserialize)]

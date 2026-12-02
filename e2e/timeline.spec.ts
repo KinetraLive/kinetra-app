@@ -46,13 +46,12 @@ async function load(cmd: (l: string) => Promise<string>, extra: { css?: string; 
 
 /** A parent page embedding the screen with the edit chunk, like the template editor does. */
 async function embed(page: Page, base: string): Promise<Frame> {
-  await page.setContent(`<iframe id="f" style="width:1920px;height:1080px;border:0" src="${base}/screen/test?mute=1&edit=1"></iframe>`);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) =>
-        addEventListener("message", (e) => (e.data as { t?: string })?.t === "ready" && resolve()),
-      ),
+  // The listener is in the page before the iframe loads, so "ready" can't come first.
+  await page.setContent(
+    `<script>window.__ready = false; addEventListener("message", (e) => { if (e.data && e.data.t === "ready") window.__ready = true; });</script>` +
+      `<iframe id="f" style="width:1920px;height:1080px;border:0" src="${base}/screen/test?mute=1&edit=1"></iframe>`,
   );
+  await page.waitForFunction(() => (window as unknown as { __ready: boolean }).__ready);
   const f = page.frames().find((x) => x.url().includes("/screen/test"));
   if (!f) throw new Error("no screen frame");
   return f;
@@ -134,7 +133,7 @@ test("PANIC takes a layer with a timeline off at once; a new look on air shows s
   await page.waitForTimeout(1200);
   // A different look while on air: its in-animation doesn't replay (settled at once).
   const other = { schemaVersion: 1, elements: [{ name: "plate", phases: { in: { lanes: { opacity: [{ t: 0, v: 0, ease: "linear" }, { t: 2000, rest: true }] } } } }] };
-  await load(presetLive.cmd, { motion: other });
+  await presetLive.cmd(`motiondraft ${JSON.stringify({ motion: other })}`);
   await page.waitForTimeout(150);
   expect((await style(page.mainFrame(), ".plate", ["opacity"]))[0].opacity).toBe("1");
   await presetLive.cmd("panic");
@@ -193,7 +192,7 @@ for (const c of [
     const held = await plateLeft(f);
     // Release: the dock's keys (a key at the playhead with the dragged value) compile...
     const frames = sampleLeft(f, 20);
-    await load(presetLive.cmd, { motion: motion([{ t: 0, ...c.before }, { t: 500, ...c.at, ease: c.before.ease }, { t: 1000, rest: true }]) });
+    await presetLive.cmd(`motiondraft ${JSON.stringify({ motion: motion([{ t: 0, ...c.before }, { t: 500, ...c.at, ease: c.before.ease }, { t: 1000, rest: true }]) })}`);
     await page.waitForTimeout(80);
     // ...and the override goes once that draft is in.
     await send(page, presetLive.base, { t: "override", name: "plate", props: null });
@@ -241,12 +240,12 @@ test("going out keeps a hold loop running: no jump to rest", async ({ presetLive
   await page.waitForTimeout(1450); // mid-loop: the scale is well away from rest
   const sampling = page.evaluate(
     () =>
-      new Promise<number[]>((resolve) => {
-        const out: number[] = [];
-        const step = () => {
+      new Promise<[number, number][]>((resolve) => {
+        const out: [number, number][] = [];
+        const step = (now: number) => {
           for (const h of document.querySelectorAll("div")) {
             const el = h.shadowRoot?.querySelector(".plate");
-            if (el) out.push(Number(getComputedStyle(el).scale) || 1);
+            if (el) out.push([now, Number(getComputedStyle(el).scale) || 1]);
           }
           if (out.length >= 40) resolve(out);
           else requestAnimationFrame(step);
@@ -257,6 +256,8 @@ test("going out keeps a hold loop running: no jump to rest", async ({ presetLive
   await page.waitForTimeout(150);
   await presetLive.cmd("hide");
   const s = await sampling;
-  const jumps = s.slice(1).map((v, i) => Math.abs(v - s[i]));
-  expect(Math.max(...jumps)).toBeLessThan(0.02);
+  // The loop's steepest change is ~0.0006 per ms (0.2 over half of 1 s, ease in-out): anything
+  // faster between two frames, however far apart they were, is a jump.
+  const rates = s.slice(1).map(([t, v], i) => Math.abs(v - s[i][1]) / Math.max(1, t - s[i][0]));
+  expect(Math.max(...rates)).toBeLessThan(0.001);
 });
