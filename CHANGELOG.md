@@ -13,7 +13,7 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
-Kinetra tells you when an update is out: a small note in the corner offers Update now, or View changes to see what's new. It never appears while anything is on air, and once you close it, that version won't ask again. Turn it off in Preferences › About › Check for updates automatically.
+Kinetra tells you when an update is out: a small note in the corner offers Update now, or View changes to see what's new. It never appears while anything is on air, and once you close it, that version won't ask again. Turn it off in Preferences › About › Check for updates automatically. After you update from Kinetra, it shows what's new in the version you installed, once, until you dismiss it.
 
 ## Next stable release
 

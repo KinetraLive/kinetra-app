@@ -334,6 +334,15 @@ export interface UpdatePrefs {
   autoCheck: boolean;
   /** The version whose popup was closed: never shown again (a newer one is). */
   dismissed?: string;
+  /** An update installed from Kinetra, shown once in What's new on its first start. */
+  installed?: InstalledUpdate;
+}
+
+/** `UpdatePrefs.installed`, and the What's new dialog's contents (`whats-new`). */
+export interface InstalledUpdate {
+  version: string;
+  /** Plain text, one paragraph per line. */
+  notes: string;
 }
 
 /** `Prefs.remote`. */

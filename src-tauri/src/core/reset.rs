@@ -66,6 +66,7 @@ fn defaults_keeping_mode(state: &AppState) -> Prefs {
         ..Prefs::default()
     };
     p.updates.dismissed = now.updates.dismissed;
+    p.updates.installed = now.updates.installed;
     p
 }
 

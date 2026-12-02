@@ -2,7 +2,8 @@
 //! About) and automatically (`start_auto_check`: about a minute after start, then every 12 hours,
 //! while `prefs.updates.autoCheck` is on; release builds, or debug builds with
 //! `KINETRA_UPDATE_CHECK=1`). An update found automatically is offered to the main window's popup
-//! by `core::update_offer` (never while on air; a closed version never again). Never blocking the
+//! by `core::update_offer` (never while on air; a closed version never again); installing saves
+//! its notes for What's new on the new version's first start. Never blocking the
 //! UI. The feed follows the build channel; the public key is in tauri.conf.json
 //! (`plugins.updater.pubkey`).
 //!
@@ -20,7 +21,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::commands::app::build_info;
 use crate::core::events::names;
 use crate::core::live_hub::LiveHub;
-use crate::core::model::{BuildChannel, UpdateCheck, UpdatePhase, UpdateProgress};
+use crate::core::model::{BuildChannel, InstalledUpdate, UpdateCheck, UpdatePhase, UpdateProgress};
 use crate::core::state::AppState;
 use crate::error::{AppError, AppResult};
 
@@ -202,6 +203,19 @@ pub fn dismiss_update(state: State<'_, AppState>, version: String) {
     state.update_dismiss(&version);
 }
 
+/// What's new to show now: the notes of the update installed from Kinetra, on its first start,
+/// nothing on air (a window that mounts after `whats-new`).
+#[tauri::command]
+pub fn whats_new(state: State<'_, AppState>) -> Option<InstalledUpdate> {
+    state.whats_new_current()
+}
+
+/// What's new was dismissed: it doesn't show again until the next installed update.
+#[tauri::command]
+pub fn dismiss_whats_new(state: State<'_, AppState>) {
+    state.whats_new_dismiss();
+}
+
 /// Checks this build's channel feed.
 #[tauri::command]
 pub async fn check_for_update(
@@ -275,6 +289,8 @@ pub async fn install_update(
         UpdatePhase::Install,
     );
     tracing::info!("installing update {}", update.version);
+    // Its notes, for What's new on the new version's first start.
+    state.update_installing(&update.version, update.body.as_deref());
     // Windows: the installer starts and the process exits right after the updater's
     // on_before_exit hook (lib.rs flushes everything there). macOS: restart below.
     let installed = tauri::async_runtime::spawn_blocking(move || update.install(bytes))

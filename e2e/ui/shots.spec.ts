@@ -120,6 +120,27 @@ for (const theme of ["dark", "light"] as const) {
       await shot(page, `${theme}-1-dashboard-empty`);
     });
 
+    test("whats new", async ({ page, context, server }) => {
+      await routeOutput(context, server, new Set());
+      await open(page, "/dashboard", {
+        theme,
+        screens: [],
+        lanAccess: false,
+        selectedScreenId: null,
+        testOnAir: false,
+        whatsNew: {
+          version: "0.2.0",
+          notes:
+            "Animate your templates on a timeline: open Motion in the template editor and pick any part of the graphic in the preview.\n" +
+            "Kinetra tells you when a browser source runs on a browser too old for its graphics.\n" +
+            "Kinetra tells you when an update is out, and shows what's new once you've installed it.",
+        },
+      });
+      await expect(page.getByRole("dialog", { name: "What's new" })).toBeVisible();
+      await page.mouse.move(2, 2);
+      await shot(page, `${theme}-1-whats-new`);
+    });
+
     test("update popup", async ({ page, context, server }) => {
       await routeOutput(context, server, new Set());
       await open(page, "/dashboard", {

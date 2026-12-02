@@ -719,16 +719,34 @@ pub struct UpdatePrefs {
     /// `clamp_prefs` caps it at [`UPDATE_VERSION_MAX`] characters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<String>,
+    /// An update installed from Kinetra: its version and release notes, saved just before the
+    /// installer runs. That version's first start shows them once in the What's new dialog
+    /// (`core::update_offer`); Dismiss clears it, and so does starting any other version.
+    /// `clamp_prefs` caps it ([`UPDATE_VERSION_MAX`], [`UPDATE_NOTES_MAX`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed: Option<InstalledUpdate>,
 }
 
-/// `UpdatePrefs.dismissed` length cap (characters).
+/// `UpdatePrefs.installed`, and the What's new dialog's contents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledUpdate {
+    pub version: String,
+    /// Plain text, one paragraph per line (the feed's notes).
+    pub notes: String,
+}
+
+/// `UpdatePrefs.dismissed` / `InstalledUpdate.version` length cap (characters).
 pub const UPDATE_VERSION_MAX: usize = 64;
+/// `InstalledUpdate.notes` length cap (characters).
+pub const UPDATE_NOTES_MAX: usize = 20_000;
 
 impl Default for UpdatePrefs {
     fn default() -> Self {
         Self {
             auto_check: true,
             dismissed: None,
+            installed: None,
         }
     }
 }

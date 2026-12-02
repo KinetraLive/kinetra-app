@@ -91,6 +91,9 @@ pub mod names {
     pub const UPDATE_PROGRESS: &str = "update-progress";
     /// An update the automatic check found, offered once nothing is on air (`UpdateCheck`).
     pub const UPDATE_AVAILABLE: &str = "update-available";
+    /// The first start after an update installed from Kinetra: its notes, once nothing is on
+    /// air (`InstalledUpdate`).
+    pub const WHATS_NEW: &str = "whats-new";
     /// Payload: `DisplayInfo[]` when the connected displays changed (plugged, unplugged,
     /// rearranged, mode changed); never at rest.
     pub const DISPLAYS_CHANGED: &str = "displays-changed";

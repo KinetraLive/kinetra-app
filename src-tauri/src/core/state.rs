@@ -64,12 +64,12 @@ use crate::core::fsx;
 use crate::core::live::LiveState;
 use crate::core::live_hub::LiveHub;
 use crate::core::model::{
-    BackupInfo, BackupPrefs, BackupReason, ControlsDoc, MidiPrefs, OscSettings, PanelDoc, Prefs,
-    Project, ProjectFile, ProjectSettings, RecentProject, UiState, BACKUP_INTERVAL_RANGE,
-    BACKUP_RETENTION_RANGE, CLOUD_LIMIT_KBPS, COMMAND_ID_MAX, KEYBINDINGS_CAP, KEYS_PER_COMMAND,
-    MIDI_DEVICES_CAP, MIDI_NAME_MAX, OSC_ALLOW_CAP, OSC_HOST_MAX, PALETTE_RECENT_CAP,
-    PREVIEW_STREAMS, SCREEN_CROP_OVERLAYS, SCREEN_GRID_SIZE_RANGE, UPDATE_VERSION_MAX, ZOOM_RANGE,
-    ZOOM_STEP,
+    BackupInfo, BackupPrefs, BackupReason, ControlsDoc, InstalledUpdate, MidiPrefs, OscSettings,
+    PanelDoc, Prefs, Project, ProjectFile, ProjectSettings, RecentProject, UiState,
+    BACKUP_INTERVAL_RANGE, BACKUP_RETENTION_RANGE, CLOUD_LIMIT_KBPS, COMMAND_ID_MAX,
+    KEYBINDINGS_CAP, KEYS_PER_COMMAND, MIDI_DEVICES_CAP, MIDI_NAME_MAX, OSC_ALLOW_CAP,
+    OSC_HOST_MAX, PALETTE_RECENT_CAP, PREVIEW_STREAMS, SCREEN_CROP_OVERLAYS,
+    SCREEN_GRID_SIZE_RANGE, UPDATE_NOTES_MAX, UPDATE_VERSION_MAX, ZOOM_RANGE, ZOOM_STEP,
 };
 use crate::core::persist::{self, RecentsFile, Store};
 use crate::core::recipes;
@@ -346,6 +346,10 @@ pub fn clamp_prefs(mut p: Prefs) -> Prefs {
         .updates
         .dismissed
         .map(|v| v.chars().take(UPDATE_VERSION_MAX).collect());
+    p.updates.installed = p.updates.installed.map(|i| InstalledUpdate {
+        version: i.version.chars().take(UPDATE_VERSION_MAX).collect(),
+        notes: i.notes.chars().take(UPDATE_NOTES_MAX).collect(),
+    });
     p.outputs = crate::core::outputs::clamp_outputs(std::mem::take(&mut p.outputs));
     p.midi = clamp_midi_prefs(std::mem::take(&mut p.midi));
     p.keybindings = std::mem::take(&mut p.keybindings)
