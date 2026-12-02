@@ -325,7 +325,9 @@ pub fn apply(state: &AppState, file: &ImportFile, sections: &[SettingsSection]) 
     if project_open {
         state.create_snapshot(BackupReason::PreImport)?;
     }
-    if let Some(p) = prefs {
+    if let Some(mut p) = prefs {
+        // Saved views name this computer's monitors: never taken from another computer's file.
+        p.views = state.prefs().views;
         state.set_prefs(p);
     }
     if let Some(p) = project {

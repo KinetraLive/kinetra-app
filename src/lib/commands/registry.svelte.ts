@@ -282,6 +282,13 @@ export function setFollowUpOpener(open: ((id: string) => void) | null): void {
   followUpOpener = open;
 }
 
+/** Shows command `id`'s follow-up step in the palette (a menu click on such a command). */
+export function openFollowUp(id: string): boolean {
+  if (!followUpOpener) return false;
+  followUpOpener(id);
+  return true;
+}
+
 let paused = 0;
 /** No key runs a command until the returned resume is called (Keyboard shortcuts records a key). */
 export function pauseShortcuts(): () => void {

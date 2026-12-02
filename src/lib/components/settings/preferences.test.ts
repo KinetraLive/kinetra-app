@@ -202,8 +202,8 @@ const emit = (event: string, payload: unknown) => events.handlers.get(event)?.(p
 // ---- Registry and aliases -----------------------------------------------------------------------
 
 describe("sections", () => {
-  it("are General, Appearance, Outputs, Network & API, License, Shortcuts, Advanced, About, each a lazy body", () => {
-    expect(PREFERENCE_SECTIONS.map((s) => s.title)).toEqual(["General", "Appearance", "Outputs", "Network & API", "License", "Cloud backup", "Shortcuts", "Advanced", "About"]);
+  it("are General, Appearance, Outputs, Views, Network & API, License, Shortcuts, Advanced, About, each a lazy body", () => {
+    expect(PREFERENCE_SECTIONS.map((s) => s.title)).toEqual(["General", "Appearance", "Outputs", "Views", "Network & API", "License", "Cloud backup", "Shortcuts", "Advanced", "About"]);
     for (const s of PREFERENCE_SECTIONS) expect(typeof s.load).toBe("function");
   });
 
@@ -273,6 +273,7 @@ describe("Preferences window", () => {
       "General",
       "Appearance",
       "Outputs",
+      "Views",
       "Network & API",
       "License",
       "Cloud backup",

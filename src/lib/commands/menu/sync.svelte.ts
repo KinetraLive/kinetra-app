@@ -33,8 +33,8 @@ import { project, uiState } from "$lib/stores/project.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { isMac } from "$lib/platform";
 import { keysFor } from "../bindings.svelte";
-import { commands, currentContext, getCommand, isAllowed, registerCommands, registerProvider, type Command } from "../registry.svelte";
-import { appCommands, OUTPUT_PREFIX, outputsProvider, recentsProvider } from "./commands";
+import { commands, currentContext, getCommand, isAllowed, openFollowUp, registerCommands, registerProvider, type Command } from "../registry.svelte";
+import { appCommands, OUTPUT_PREFIX, outputsProvider, recentsProvider, viewsProvider } from "./commands";
 import { buildMenuSpec, type MenuInput } from "./spec";
 
 /**
@@ -80,10 +80,12 @@ export function menuInput(mac = isMac()): MenuInput {
   const ctx = currentContext();
   const list = commands();
   const recents = recentsProvider.items(ctx);
+  const views = viewsProvider.items(ctx);
   const cues = menuCues(ctx.route, list);
   const byId = new Map<string, Command>();
   for (const c of list) byId.set(c.id, c);
   for (const c of recents) byId.set(c.id, c);
+  for (const c of views) byId.set(c.id, c);
   for (const c of cues) if (!byId.has(c.id)) byId.set(c.id, c);
   const configs = prefs.value?.outputs ?? [];
   const outputs = outputsProvider.items(ctx).map((c) => {
@@ -99,6 +101,7 @@ export function menuInput(mac = isMac()): MenuInput {
     keys: (id) => keysFor(id, byId.get(id)?.defaultKeys),
     cues,
     recents,
+    views,
     outputs,
     uiMode: uiMode(),
     sidebarPinned: uiState.value?.sidebarPinned ?? false,
@@ -109,6 +112,7 @@ export function menuInput(mac = isMac()): MenuInput {
 export async function runMenuCommand(id: string): Promise<boolean> {
   const c = getCommand(id) ?? keptCommand(id);
   const ctx = currentContext();
+  if (c?.next && !c.run && isAllowed(c, ctx)) return openFollowUp(c.id);
   if (!c?.run || !isAllowed(c, ctx)) return false;
   try {
     await c.run(ctx);
@@ -143,6 +147,7 @@ export function startMenuSync(send: (spec: ReturnType<typeof buildMenuSpec>) => 
   const offCommands = registerCommands(appCommands());
   const offRecents = registerProvider(recentsProvider);
   const offOutputs = registerProvider(outputsProvider);
+  const offViews = registerProvider(viewsProvider);
   const offMenu = on("menu", ({ id }) => void runMenuCommand(id));
   const offClose = on("close-requested", () => void onCloseRequested());
   const offChecked = project.watchRecents();
@@ -193,6 +198,7 @@ export function startMenuSync(send: (spec: ReturnType<typeof buildMenuSpec>) => 
     offChecked();
     offRecents();
     offOutputs();
+    offViews();
     offCommands();
   };
 }

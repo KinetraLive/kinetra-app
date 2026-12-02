@@ -16,6 +16,10 @@
 //   view.simple / .advanced   Simple / Advanced mode
 //   view.zoomIn / .zoomOut / .actualSize   Ctrl+= / Ctrl+- / Ctrl+0 (WebView zoom, per machine)
 //   view.fullscreen     Full screen            F11 (in Control only while no layer or cue key uses it)
+//   view.save           Save view…             a name, then the desk (main window + pop-outs) is saved
+//   view.update         Update view…           pick a view; it takes the current desk
+//   view.manage         Manage views…          Preferences › Views
+//   view.open:<id>      Open view {name}       provider "app.views" (View › Views)
 //   show.take / .clear  Take / Clear the selected layer (Control: the one expanded layer row;
 //                       Studio mode: Take = "Take preview"); hidden, Control's provider lists the
 //                       explicit actions
@@ -38,6 +42,7 @@ import { CHECK_UPDATES } from "$lib/components/settings/sections";
 import { sectionRoot } from "$lib/components/shell/nav";
 import { t } from "$lib/i18n";
 import { setUiMode } from "$lib/stores/mode.svelte";
+import { VIEW_NAME_MAX } from "$lib/types";
 import { prefs } from "$lib/stores/prefs.svelte";
 import { project, uiState } from "$lib/stores/project.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
@@ -257,6 +262,33 @@ export function appCommands(): Command[] {
       disabled: () => (zoom() <= ZOOM_MIN ? t("Smallest size") : null),
       run: () => zoomTo(zoom() - ZOOM_STEP),
     },
+    {
+      id: "view.save",
+      title: "Save view…",
+      section: "settings",
+      keywords: ["layout", "workspace", "windows", "pop out"],
+      when: inProject,
+      next: {
+        kind: "text",
+        placeholder: "View name",
+        validate: (text) => (!text.trim() ? t("Name the view") : text.trim().length > VIEW_NAME_MAX ? t("Too long") : null),
+        run: (text) => saveDesk(text.trim()),
+      },
+    },
+    {
+      id: "view.update",
+      title: "Update view…",
+      section: "settings",
+      when: inProject,
+      disabled: () => ((prefs.value?.views?.list.length ?? 0) > 0 ? null : t("No saved views")),
+      next: {
+        kind: "pick",
+        placeholder: "Which view takes the current windows?",
+        options: () => (prefs.value?.views?.list ?? []).map((v) => ({ id: v.id, title: v.name })),
+        run: (id) => saveDesk("", id),
+      },
+    },
+    { id: "view.manage", title: "Manage views…", section: "settings", run: () => openPreferences("views") },
     { id: "view.actualSize", title: "Actual size", section: "settings", defaultKeys: ["Ctrl+0"], run: () => zoomTo(1) },
     {
       id: "view.fullscreen",
@@ -348,6 +380,37 @@ export const outputsProvider: CommandProvider = {
         keywords: [menuLabel(o)],
         noRecent: true,
         run: () => toggleOutput(o.id),
+      }),
+    );
+  },
+};
+
+// ---- Views ---------------------------------------------------------------------------------------
+
+export const VIEW_PREFIX = "view.open:";
+
+/** Saves the desk (this window's page, every pop-out) as a new view, or into view `id`. */
+async function saveDesk(name: string, id?: string): Promise<void> {
+  const { saveView } = await import("$lib/api/popouts");
+  prefs.set(await saveView(name, location.pathname, id));
+}
+
+/** View › Views (and the palette's "Open view {name}"): the saved views, in order. */
+export const viewsProvider: CommandProvider = {
+  id: "app.views",
+  items(): Command[] {
+    return (prefs.value?.views?.list ?? []).map(
+      (v): Command => ({
+        id: VIEW_PREFIX + v.id,
+        title: "Open view {name}",
+        params: () => ({ name: v.name }),
+        section: "goto",
+        keywords: ["view", "layout", "windows"],
+        when: (ctx) => ctx.project,
+        run: async () => {
+          const { openView } = await import("$lib/api/popouts");
+          await openView(v.id);
+        },
       }),
     );
   },

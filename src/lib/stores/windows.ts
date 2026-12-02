@@ -65,6 +65,8 @@ export function startWindow(): { stop: () => void; show: () => void } {
             void loadMenu();
             // Licensing: welcome screen, sign-in, notices (a lazy chunk on <body>).
             void loadLicense();
+            // Open at start: the marked view, once the first project is open (lazy).
+            void import("$lib/components/views/startup.svelte").then((m) => m.startViews());
           }
           const shownMs = performance.now();
           return w.show().then(() => reportStartup(shownMs));

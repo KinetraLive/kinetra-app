@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Pop out any page into its own window, or just part of Control for one screen: its Program monitor, its layers, its cues or its sources. Put them on another monitor, then save the whole desk as a view (View › Views › Save view…). One click on a view brings every window back to its place, and a view can open by itself when Kinetra starts.
+
 ## Next stable release
 
 Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.

@@ -8,13 +8,18 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, State, WebviewUrl,
+    WebviewWindow,
+};
 
 use crate::commands::app::{apply_zoom, show_if_never_shown, MAIN_WINDOW};
-use crate::core::events::names;
-use crate::core::model::{PopSpec, PopoutInfo};
+use crate::core::events::{names, with_origin};
+use crate::core::model::{
+    MainPlace, PopSpec, PopoutInfo, Prefs, SavedPopout, SavedView, WindowPlace,
+};
 use crate::core::state::AppState;
-use crate::core::views::{self, POPOUTS_MAX};
+use crate::core::views::{self, Rect, POPOUTS_MAX};
 use crate::error::{AppError, AppResult};
 
 pub const POP_PREFIX: &str = "pop-";
@@ -92,8 +97,19 @@ pub async fn open_popout(
     spec: PopSpec,
     title: String,
 ) -> AppResult<String> {
+    create(&app, &state, &popouts, spec, &title).map(|(label, _)| label)
+}
+
+/// Creates a pop-out window (hidden until its page has painted).
+fn create(
+    app: &AppHandle,
+    state: &AppState,
+    popouts: &Popouts,
+    spec: PopSpec,
+    title: &str,
+) -> AppResult<(String, WebviewWindow)> {
     views::check_spec(&spec).map_err(AppError::Invalid)?;
-    let title = views::clean_title(&title);
+    let title = views::clean_title(title);
     let label = format!("{POP_PREFIX}{}", nanoid::nanoid!(10));
     let info = PopoutInfo {
         label: label.clone(),
@@ -109,18 +125,20 @@ pub async fn open_popout(
     };
     let route = views::spec_route(&spec);
     let url = WebviewUrl::App(route.trim_start_matches('/').into());
-    let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, url)
+    let mut builder = tauri::WebviewWindowBuilder::new(app, &label, url)
         .title(format!("{title} · Kinetra"))
         .inner_size(POP_SIZE.0, POP_SIZE.1)
         .min_inner_size(POP_MIN_SIZE.0, POP_MIN_SIZE.1)
         .visible(false);
-    builder = match cascade(&app, n) {
+    builder = match cascade(app, n) {
         Some((x, y)) => builder.position(x, y),
         None => builder.center(),
     };
     if crate::core::devprofile::windows_offscreen() {
         let (x, y) = crate::core::devprofile::OFFSCREEN_AT;
-        builder = builder.position(f64::from(x), f64::from(y)).skip_taskbar(true);
+        builder = builder
+            .position(f64::from(x), f64::from(y))
+            .skip_taskbar(true);
     }
     let w = match builder.build() {
         Ok(w) => w,
@@ -131,9 +149,180 @@ pub async fn open_popout(
     };
     apply_zoom(&w, state.prefs().zoom);
     tracing::info!("pop-out {label}: {route}");
-    emit_changed(&app);
-    show_if_never_shown(app, label.clone());
-    Ok(label)
+    emit_changed(app);
+    show_if_never_shown(app.clone(), label.clone());
+    Ok((label, w))
+}
+
+// ---- Saved views ---------------------------------------------------------------------------------
+
+/// A window's outer rect and state, for a saved view.
+fn rect_of<R: Runtime>(w: &WebviewWindow<R>) -> Option<(Rect, bool, bool)> {
+    let pos = w.outer_position().ok()?;
+    let size = w.outer_size().ok()?;
+    let rect = Rect {
+        x: pos.x,
+        y: pos.y,
+        w: size.width,
+        h: size.height,
+    };
+    Some((
+        rect,
+        w.is_maximized().unwrap_or(false),
+        w.is_fullscreen().unwrap_or(false),
+    ))
+}
+
+/// Puts a window at a rect (physical px), then maximizes or goes full screen as saved. Off-screen
+/// probes (debug) stay where they are.
+fn put<R: Runtime>(w: &WebviewWindow<R>, r: Rect, maximized: bool, fullscreen: bool) {
+    if crate::core::devprofile::windows_offscreen() {
+        return;
+    }
+    if w.is_fullscreen().unwrap_or(false) {
+        let _ = w.set_fullscreen(false);
+    }
+    if w.is_maximized().unwrap_or(false) {
+        let _ = w.unmaximize();
+    }
+    let _ = w.set_position(PhysicalPosition::new(r.x, r.y));
+    let _ = w.set_size(PhysicalSize::new(r.w, r.h));
+    if maximized {
+        let _ = w.maximize();
+    }
+    if fullscreen {
+        let _ = w.set_fullscreen(true);
+    }
+}
+
+/// Saves the desk as a view: the main window (showing `main_route`) and every pop-out, each with
+/// its display and place. `id` updates that view (its name too when `name` isn't empty); else a
+/// new one. Returns the stored prefs.
+#[tauri::command]
+pub async fn save_view(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    popouts: State<'_, Popouts>,
+    name: String,
+    id: Option<String>,
+    main_route: String,
+) -> AppResult<Prefs> {
+    let ds = state.list_displays();
+    let main = app
+        .get_webview_window(MAIN_WINDOW)
+        .and_then(|w| rect_of(&w))
+        .ok_or_else(|| AppError::Internal("The main window is gone".into()))?;
+    let route = if views::valid_route(&main_route) {
+        main_route
+    } else {
+        "/dashboard".into()
+    };
+    let windows: Vec<SavedPopout> = popouts
+        .list()
+        .into_iter()
+        .filter_map(|p| {
+            let (r, max, full) = app.get_webview_window(&p.label).and_then(|w| rect_of(&w))?;
+            Some(SavedPopout {
+                spec: p.spec,
+                title: p.title,
+                place: views::place_of(r, &ds, max, full),
+            })
+        })
+        .collect();
+    let main = MainPlace {
+        route,
+        place: views::place_of(main.0, &ds, main.1, main.2),
+    };
+    let name = name.trim().to_string();
+    let mut prefs = state.prefs();
+    match id.and_then(|id| prefs.views.list.iter_mut().find(|v| v.id == id)) {
+        Some(v) => {
+            if !name.is_empty() {
+                v.name = name;
+            }
+            v.main = main;
+            v.windows = windows;
+        }
+        None => {
+            if name.is_empty() {
+                return Err(AppError::Invalid("Name the view.".into()));
+            }
+            if prefs.views.list.len() >= views::VIEWS_MAX {
+                return Err(AppError::Invalid(format!(
+                    "Up to {} views. Delete one first.",
+                    views::VIEWS_MAX
+                )));
+            }
+            prefs.views.list.push(SavedView {
+                id: nanoid::nanoid!(10),
+                name,
+                main,
+                windows,
+            });
+        }
+    }
+    Ok(with_origin(window.label(), || state.set_prefs(prefs)))
+}
+
+/// Opens a saved view: pop-outs it has stay (moved), the missing ones open, the rest close; the
+/// main window moves and goes to the saved page. A window whose display is gone goes onto the
+/// main window's display.
+#[tauri::command]
+pub async fn open_view(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    popouts: State<'_, Popouts>,
+    id: String,
+) -> AppResult<()> {
+    let view = state
+        .prefs()
+        .views
+        .list
+        .into_iter()
+        .find(|v| v.id == id)
+        .ok_or_else(|| AppError::Invalid("This view was deleted.".into()))?;
+    let ds = state.list_displays();
+    let home = ds.iter().find(|d| d.has_main_window);
+    let plan = views::plan_open(&popouts.list(), &view);
+    for label in &plan.close {
+        if let Some(w) = app.get_webview_window(label) {
+            w.destroy()?;
+        }
+    }
+    let mut lost = 0;
+    let mut place = |w: &WebviewWindow, p: &WindowPlace| {
+        let (r, fell_back) = views::resolve_place(p, &ds, home, lost);
+        if fell_back {
+            lost += 1;
+        }
+        put(w, r, p.maximized, p.fullscreen);
+    };
+    for (label, i) in &plan.keep {
+        if let Some(w) = app.get_webview_window(label) {
+            place(&w, &view.windows[*i].place);
+        }
+    }
+    for i in &plan.open {
+        let saved = &view.windows[*i];
+        let (_, w) = create(&app, &state, &popouts, saved.spec.clone(), &saved.title)?;
+        place(&w, &saved.place);
+    }
+    if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+        place(&main, &view.main.place);
+        app.emit_to(
+            MAIN_WINDOW,
+            names::NAVIGATE,
+            json!({ "route": view.main.route }),
+        )?;
+    }
+    tracing::info!(
+        "view opened: {} kept, {} opened, {} closed",
+        plan.keep.len(),
+        plan.open.len(),
+        plan.close.len()
+    );
+    Ok(())
 }
 
 /// The open pop-outs.

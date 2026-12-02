@@ -59,8 +59,11 @@ pub fn reset(state: &AppState, scope: ResetScope) -> AppResult<()> {
 
 /// Default prefs, keeping Simple / Advanced: a reset never hides or reveals features.
 fn defaults_keeping_mode(state: &AppState) -> Prefs {
+    let now = state.prefs();
     Prefs {
-        ui_mode: state.prefs().ui_mode,
+        ui_mode: now.ui_mode,
+        // Saved views are this computer's desk, not a preference.
+        views: now.views,
         ..Prefs::default()
     }
 }

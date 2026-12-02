@@ -33,6 +33,8 @@ export interface MenuInput {
   cues: readonly Command[];
   /** "Open recent" items (`app.openRecent:<path>`), newest first. */
   recents: readonly Command[];
+  /** View › Views: one item per saved view (`view.open:<id>`), in the operator's order. */
+  views: readonly Command[];
   /** Output: one checkable item per configured output (`output.toggle:<id>`), its menu text
    * ("Output 1 — DELL U2720Q") and whether it is on. */
   outputs: readonly { id: string; text: string; checked: boolean }[];
@@ -122,6 +124,13 @@ export function buildMenuSpec(input: MenuInput): MenuSpec {
     SEP,
     submenu("menu.view.panels", t("Panels"), [item(input, "shell.pin", { text: "Sidebar", checked: input.sidebarPinned })]),
     item(input, "view.popOut", { text: "Pop out this page" }),
+    submenu("menu.view.views", t("Views"), [
+      ...input.views.map((c) => item(input, c.id)),
+      SEP,
+      item(input, "view.save", { text: "Save view…" }),
+      item(input, "view.update", { text: "Update view…" }),
+      item(input, "view.manage", { text: "Manage views…" }),
+    ]),
     SEP,
     item(input, "view.zoomIn", { text: "Zoom in" }),
     item(input, "view.zoomOut", { text: "Zoom out" }),

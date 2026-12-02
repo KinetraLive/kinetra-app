@@ -339,6 +339,7 @@ pub fn clamp_prefs(mut p: Prefs) -> Prefs {
         .remote
         .preview_streams
         .clamp(*PREVIEW_STREAMS.start(), *PREVIEW_STREAMS.end());
+    p.views = crate::core::views::clamp_views(std::mem::take(&mut p.views));
     p.outputs = crate::core::outputs::clamp_outputs(std::mem::take(&mut p.outputs));
     p.midi = clamp_midi_prefs(std::mem::take(&mut p.midi));
     p.keybindings = std::mem::take(&mut p.keybindings)

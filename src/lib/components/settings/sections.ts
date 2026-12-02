@@ -23,6 +23,7 @@ export const PREFERENCE_SECTIONS: readonly PreferenceSection[] = [
   { id: "general", title: "General", load: () => import("./GeneralSection.svelte") },
   { id: "appearance", title: "Appearance", load: () => import("./panes/AppearancePane.svelte") },
   { id: "outputs", title: "Outputs", load: () => import("./panes/OutputsPane.svelte") },
+  { id: "views", title: "Views", load: () => import("./panes/ViewsPane.svelte") },
   { id: "network", title: "Network & API", load: () => import("./panes/NetworkPane.svelte") },
   { id: "license", title: "License", load: () => import("./panes/LicensePane.svelte") },
   // Only in builds with cloud backup (`$cloud`).

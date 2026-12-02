@@ -318,6 +318,8 @@ pub fn run() {
             popouts::list_popouts,
             popouts::close_popout,
             popouts::pop_in,
+            popouts::save_view,
+            popouts::open_view,
             commands::app::set_zoom,
             commands::app::toggle_fullscreen,
             commands::app::exit_app,

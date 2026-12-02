@@ -324,6 +324,8 @@ export interface Prefs {
   cloud?: CloudPrefs;
   /** Remote control on this machine. Absent = defaults. */
   remote?: RemotePrefs;
+  /** Saved views (main window + pop-outs with their places) on this machine. Absent = none. */
+  views?: ViewsPrefs;
 }
 
 /** `Prefs.remote`. */
@@ -937,6 +939,7 @@ export type PreferenceSectionId =
   | "general"
   | "appearance"
   | "outputs"
+  | "views"
   | "network"
   | "license"
   | "cloud"
@@ -965,6 +968,32 @@ export interface PopoutInfo {
 
 /** Most pop-out windows open at once (`core::views::POPOUTS_MAX`). */
 export const POPOUTS_MAX = 8;
+/** Most saved views and their name length (`core::views`). */
+export const VIEWS_MAX = 16;
+export const VIEW_NAME_MAX = 40;
+
+/** `Prefs.views`. */
+export interface ViewsPrefs {
+  list: SavedView[];
+  /** The view that opens when Kinetra starts (once the first project is open). */
+  startup?: string | null;
+}
+export interface SavedView {
+  id: string;
+  name: string;
+  main: { route: string; place: WindowPlace };
+  windows: { spec: PopSpec; title: string; place: WindowPlace }[];
+}
+/** A window's display and outer rect relative to it (physical px). */
+export interface WindowPlace {
+  display: { id: string; edidKey: string; w: number; h: number } | null;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  maximized: boolean;
+  fullscreen: boolean;
+}
 
 export interface UpdateCheck {
   /** A newer version exists on this build's channel. */
