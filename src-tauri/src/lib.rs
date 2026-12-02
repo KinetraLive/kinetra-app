@@ -264,6 +264,14 @@ pub fn run() {
             state.cloud_init();
             state.cloud_start();
             t.step("license");
+            // Measuring probes (debug): every window off-screen and out of the taskbar.
+            if core::devprofile::windows_offscreen() {
+                if let Some(main) = app.get_webview_window(commands::app::MAIN_WINDOW) {
+                    let (x, y) = core::devprofile::OFFSCREEN_AT;
+                    let _ = main.set_position(tauri::PhysicalPosition::new(x, y));
+                    let _ = main.set_skip_taskbar(true);
+                }
+            }
             if let Some(main) = app.get_webview_window(commands::app::MAIN_WINDOW) {
                 if state.prefs().zoom.is_some() {
                     commands::app::apply_zoom(&main, state.prefs().zoom);

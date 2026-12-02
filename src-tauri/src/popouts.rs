@@ -118,6 +118,10 @@ pub async fn open_popout(
         Some((x, y)) => builder.position(x, y),
         None => builder.center(),
     };
+    if crate::core::devprofile::windows_offscreen() {
+        let (x, y) = crate::core::devprofile::OFFSCREEN_AT;
+        builder = builder.position(f64::from(x), f64::from(y)).skip_taskbar(true);
+    }
     let w = match builder.build() {
         Ok(w) => w,
         Err(e) => {

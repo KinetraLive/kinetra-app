@@ -21,6 +21,29 @@ pub fn dev_profile() -> Option<&'static str> {
     .as_deref()
 }
 
+/// `KINETRA_OFFSCREEN=1`: the app's windows (main, pop-outs) open far off-screen and out of the
+/// taskbar, so a measuring probe never shows anything on the owner's monitors. Debug builds only
+/// (`examples/release_guard.rs`); everything else goes through [`windows_offscreen`].
+#[cfg(debug_assertions)]
+pub fn offscreen_windows() -> bool {
+    std::env::var("KINETRA_OFFSCREEN").is_ok_and(|v| v == "1")
+}
+
+/// Whether the app's windows go off-screen; always false in release builds.
+pub fn windows_offscreen() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        offscreen_windows()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
+/// Where off-screen windows go (physical px; Windows keeps windows there invisible).
+pub const OFFSCREEN_AT: (i32, i32) = (-32000, -32000);
+
 /// The active dev profile; always `None` in release builds.
 pub fn active() -> Option<&'static str> {
     #[cfg(debug_assertions)]
