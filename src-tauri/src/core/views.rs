@@ -44,11 +44,33 @@ pub fn valid_route(route: &str) -> bool {
     })
 }
 
+/// A Control panel's screen, and the panel's path segment.
+fn panel(spec: &PopSpec) -> Option<(&'static str, &str)> {
+    match spec {
+        PopSpec::Page { .. } => None,
+        PopSpec::Monitor { screen } => Some(("monitor", screen)),
+        PopSpec::Cues { screen } => Some(("cues", screen)),
+        PopSpec::Layers { screen } => Some(("layers", screen)),
+        PopSpec::Sources { screen } => Some(("sources", screen)),
+    }
+}
+
 /// Checks what a pop-out would show; the reason in words when it can't.
 pub fn check_spec(spec: &PopSpec) -> Result<(), String> {
-    match spec {
-        PopSpec::Page { route } if valid_route(route) => Ok(()),
-        PopSpec::Page { .. } => Err("This page can't be popped out.".into()),
+    match (spec, panel(spec)) {
+        (PopSpec::Page { route }, _) if valid_route(route) => Ok(()),
+        (PopSpec::Page { .. }, _) => Err("This page can't be popped out.".into()),
+        (_, Some((_, screen))) if valid_id(screen) => Ok(()),
+        _ => Err("This screen can't be popped out.".into()),
+    }
+}
+
+/// The app route a pop-out loads: the page, or `/pop/<panel>/<screen>` (checked first).
+pub fn spec_route(spec: &PopSpec) -> String {
+    match (spec, panel(spec)) {
+        (PopSpec::Page { route }, _) => route.clone(),
+        (_, Some((kind, screen))) => format!("/pop/{kind}/{screen}"),
+        _ => "/control".into(),
     }
 }
 
@@ -104,6 +126,38 @@ mod tests {
         })
         .is_ok());
         assert!(check_spec(&PopSpec::Page { route: "/x".into() }).is_err());
+    }
+
+    #[test]
+    fn panels_are_routes_under_pop_with_a_checked_screen() {
+        let m = PopSpec::Monitor {
+            screen: "s1".into(),
+        };
+        assert!(check_spec(&m).is_ok());
+        assert_eq!(spec_route(&m), "/pop/monitor/s1");
+        assert_eq!(
+            spec_route(&PopSpec::Layers {
+                screen: "a_b-C".into()
+            }),
+            "/pop/layers/a_b-C"
+        );
+        assert_eq!(
+            spec_route(&PopSpec::Cues { screen: "x".into() }),
+            "/pop/cues/x"
+        );
+        assert_eq!(
+            spec_route(&PopSpec::Sources { screen: "x".into() }),
+            "/pop/sources/x"
+        );
+        for bad in ["", "../x", "a/b", "a?b"] {
+            assert!(check_spec(&PopSpec::Sources { screen: bad.into() }).is_err());
+        }
+        assert_eq!(
+            spec_route(&PopSpec::Page {
+                route: "/flows".into()
+            }),
+            "/flows"
+        );
     }
 
     #[test]

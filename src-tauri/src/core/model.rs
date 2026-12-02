@@ -1802,6 +1802,14 @@ pub enum MenuPredefined {
 pub enum PopSpec {
     /// One of the app's pages (`core::views::valid_route`), without the sidebar.
     Page { route: String },
+    /// A screen's Program (Preview and Program in Studio mode), nothing else.
+    Monitor { screen: String },
+    /// The cue buttons for a screen (Control's cue strip).
+    Cues { screen: String },
+    /// A screen's layers with Take / Clear and their fields (Control's right panel).
+    Layers { screen: String },
+    /// The sources a screen's layers are bound to (Control's sources strip).
+    Sources { screen: String },
 }
 
 /// An open pop-out window (`list_popouts`, `popouts-changed`).

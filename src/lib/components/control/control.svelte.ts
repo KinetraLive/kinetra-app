@@ -135,9 +135,11 @@ export class ControlCtl {
     this.#local ? { ...(uiState.value?.control ?? DEFAULT_CONTROL), ...this.#local } : (uiState.value?.control ?? DEFAULT_CONTROL),
   );
 
-  /** `local`: keep the layout choices in this window (default: in a pop-out window). */
-  constructor(opts: { local?: boolean } = {}) {
-    if (opts.local ?? isPopout()) this.#local = {};
+  /** `local`: keep the layout choices in this window (default: in a pop-out window). `screen`:
+   *  pinned to that screen (a popped-out Control part), hidden or not. */
+  constructor(opts: { local?: boolean; screen?: string } = {}) {
+    if (opts.screen) this.#local = { selectedScreenId: opts.screen, hiddenScreenIds: [] };
+    else if (opts.local ?? isPopout()) this.#local = {};
   }
 
   /** This window's own layout choices (a pop-out's, for its saved view); null in main. */

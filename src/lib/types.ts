@@ -948,8 +948,11 @@ export type PreferenceSectionId =
 
 // ---- Pop-out windows (core/views.rs, src-tauri/src/popouts.rs) ----
 
-/** What a pop-out window shows. */
-export type PopSpec = { kind: "page"; route: string };
+/** A Control part that pops out on its own, for one screen. */
+export type PopPanel = "monitor" | "cues" | "layers" | "sources";
+
+/** What a pop-out window shows: a page, or a Control part for one screen. */
+export type PopSpec = { kind: "page"; route: string } | { kind: PopPanel; screen: string };
 
 /** An open pop-out window (`list_popouts`, `popouts-changed`). */
 export interface PopoutInfo {

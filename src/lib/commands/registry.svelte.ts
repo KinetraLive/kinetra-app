@@ -58,6 +58,9 @@ export function routeOf(pathname: string): RouteName {
     case "settings":
     case "dashboard":
       return a;
+    // A Control part in a pop-out window (/pop/<part>/<screen>): Control's commands and keys.
+    case "pop":
+      return "control";
     default:
       return "dashboard";
   }

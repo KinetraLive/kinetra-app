@@ -107,7 +107,7 @@ pub async fn open_popout(
             "Up to {POPOUTS_MAX} windows can be popped out. Close one first."
         )));
     };
-    let PopSpec::Page { route } = &spec;
+    let route = views::spec_route(&spec);
     let url = WebviewUrl::App(route.trim_start_matches('/').into());
     let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, url)
         .title(format!("{title} · Kinetra"))
