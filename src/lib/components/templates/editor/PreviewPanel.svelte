@@ -156,7 +156,7 @@
     position: absolute;
     inset: 0;
     border-radius: var(--r-panel);
-    box-shadow: inset 0 0 0 2px var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
     cursor: crosshair;
   }
   .panel {

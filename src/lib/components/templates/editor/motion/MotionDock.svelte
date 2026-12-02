@@ -9,6 +9,13 @@
   preset and one bar: drag it to move, drag an edge to stretch (keys keep their place). List
   elements get "each" (stagger). The ruler scrubs; the Out phase shows the 3 s cap.
 
+  Advanced adds keyframe lanes: expand an element (▸) into its lanes (Add lane…, remove), keys
+  as diamonds (◆ value, ◇ rest): click to select (Shift adds), drag to move (frame snap, Shift
+  free), drag on a lane's empty part to box-select; the Inspector edits the one selected key
+  (time, value, px | % converted with the element's box from the preview, easing, Rest). Keys
+  (dock focused): Space play, ← → a frame (Shift ten), Home / End, K add a key at the playhead
+  on the selected lane, Delete, F9 easy ease, Ctrl+C / Ctrl+V, Ctrl+Z / Ctrl+Shift+Z.
+
   The preview follows the playhead through the renderer's edit chunk (PreviewBridge): scrubbing
   and playing seek it every frame; closing the dock hands it back (release). Changes go to
   `onchange` at most 8 times a second while dragging, plus one on release.
@@ -30,12 +37,37 @@
   import Crosshair from "lucide-svelte/icons/crosshair";
   import Pause from "lucide-svelte/icons/pause";
   import Play from "lucide-svelte/icons/play";
+  import ChevronDown from "lucide-svelte/icons/chevron-down";
+  import ChevronRight from "lucide-svelte/icons/chevron-right";
   import RotateCcw from "lucide-svelte/icons/rotate-ccw";
+  import X from "lucide-svelte/icons/x";
   import Button from "$lib/components/Button.svelte";
   import IconButton from "$lib/components/IconButton.svelte";
   import NumberInput from "$lib/components/NumberInput.svelte";
   import Select from "$lib/components/Select.svelte";
-  import { MOTION_OUT_MAX_MS, type MotionDoc, type MotionPhase, type MotionUnit } from "$lib/types";
+  import { isAdvanced } from "$lib/stores/mode.svelte";
+  import { MOTION_OUT_MAX_MS, type MotionDoc, type MotionKey, type MotionLane, type MotionPhase, type MotionUnit } from "$lib/types";
+  import Inspector from "./Inspector.svelte";
+  import {
+    addKey,
+    addLane,
+    convertUnit,
+    copyKeys,
+    deleteKeys,
+    hasUnit,
+    History,
+    keysOf,
+    LANES,
+    laneLabel,
+    moveKeys,
+    parseRef,
+    pasteKeys,
+    refId,
+    removeLane,
+    setKey,
+    type Copied,
+    type KeyRef,
+  } from "./lanes";
   import { PreviewBridge, seekFor } from "./bridge";
   import { animElements, atPath, rootOf, setAnimName, suggestName } from "./html";
   import {
@@ -169,8 +201,16 @@
 
   // ---- Editing -------------------------------------------------------------------------------
   let lastSent = 0;
-  /** A change: drafts ≤ 8/s while dragging, always the final one. */
+  const history = new History();
+  /** The document a drag started from (its undo step). */
+  let dragBase: MotionDoc | null = null;
+  /** A change: drafts ≤ 8/s while dragging, always the final one (one undo step each). */
   function emit(next: MotionDoc, final: boolean) {
+    if (final) {
+      const before = dragBase ?? motion ?? emptyDoc();
+      if (before !== next) history.push(before);
+      dragBase = null;
+    } else if (!dragBase) dragBase = doc;
     working = final ? null : next;
     const now = performance.now();
     if (final || now - lastSent >= 125) {
@@ -193,7 +233,7 @@
     const track = (e.currentTarget as HTMLElement).closest(".track") as HTMLElement | null;
     if (!bar || !track) return;
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     drag = { name, mode, x0: e.clientX, width: track.getBoundingClientRect().width, bar, base: doc };
   }
   function move(e: PointerEvent) {
@@ -226,7 +266,7 @@
     stop();
     at(e.clientX);
     const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
+    el.setPointerCapture?.(e.pointerId);
     const mv = (ev: PointerEvent) => at(ev.clientX);
     const done = () => {
       el.removeEventListener("pointermove", mv);
@@ -254,6 +294,160 @@
       ms = 0;
     } else if (e.key === "End") {
       ms = playEnd;
+    } else if (advanced) {
+      keyCommand(e);
+    }
+  }
+
+  // ---- Lanes (Advanced) ------------------------------------------------------------------------
+  const advanced = $derived(isAdvanced());
+  let expanded = $state.raw<ReadonlySet<string>>(new Set());
+  let selected = $state.raw<ReadonlySet<string>>(new Set());
+  /** The lane K adds keys to (the last one clicked). */
+  let focusLane = $state<{ el: string; lane: MotionLane } | null>(null);
+  let clipboard: Copied[] = [];
+  const refs = $derived([...selected].map(parseRef));
+  const one = $derived.by(() => {
+    if (refs.length !== 1) return null;
+    const r = refs[0];
+    const keys = keysOf(doc, r.el, r.phase, r.lane);
+    return keys[r.i] ? { ref: r, key: keys[r.i], count: keys.length } : null;
+  });
+  // A selection from another phase (or keys that are gone) is dropped.
+  $effect(() => {
+    const keep = refs.filter((r) => r.phase === phase && keysOf(doc, r.el, r.phase, r.lane)[r.i]);
+    if (keep.length !== refs.length) selected = new Set(keep.map(refId));
+  });
+
+  const lanesOf = (name: string) => {
+    const el = doc.elements.find((e) => e.name === name);
+    const lanes = el?.phases[phase]?.lanes ?? {};
+    return LANES.filter((l) => lanes[l.id]?.length).map((l) => l.id);
+  };
+  function toggleRow(name: string) {
+    const n = new Set(expanded);
+    if (n.has(name)) n.delete(name);
+    else n.add(name);
+    expanded = n;
+  }
+  function unitOf(name: string): MotionUnit {
+    return rows.find((r) => r.name === name)?.unit ?? "px";
+  }
+
+  function keyDown(e: PointerEvent, r: KeyRef) {
+    e.stopPropagation();
+    focusLane = { el: r.el, lane: r.lane };
+    const id = refId(r);
+    if (e.shiftKey) {
+      const n = new Set(selected);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      selected = n;
+      return;
+    }
+    if (!selected.has(id)) selected = new Set([id]);
+    const track = (e.currentTarget as HTMLElement).closest(".track") as HTMLElement | null;
+    if (!track) return;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    keyDrag = { x0: e.clientX, width: track.getBoundingClientRect().width, base: doc, refs: [...selected].map(parseRef) };
+  }
+  let keyDrag: { x0: number; width: number; base: MotionDoc; refs: KeyRef[] } | null = null;
+  function keyMove(e: PointerEvent) {
+    if (!keyDrag) return;
+    let dt = ((e.clientX - keyDrag.x0) / Math.max(1, keyDrag.width)) * range;
+    if (!e.shiftKey) dt = snap(dt, fps);
+    emit(moveKeys(keyDrag.base, keyDrag.refs, dt), false);
+  }
+  function keyUp() {
+    if (!keyDrag) return;
+    keyDrag = null;
+    if (working) emit(working, true);
+  }
+
+  /** Box select on a lane's empty part (Shift adds). */
+  function laneDown(e: PointerEvent, el: string, lane: MotionLane) {
+    focusLane = { el, lane };
+    const box = e.currentTarget as HTMLElement;
+    const r = box.getBoundingClientRect();
+    const tAt = (x: number) => ((x - r.left) / Math.max(1, r.width)) * range;
+    const t0 = tAt(e.clientX);
+    const start = e.shiftKey ? new Set(selected) : new Set<string>();
+    box.setPointerCapture?.(e.pointerId);
+    const apply = (x: number) => {
+      const [a, b] = [Math.min(t0, tAt(x)), Math.max(t0, tAt(x))];
+      const n = new Set(start);
+      keysOf(doc, el, phase, lane).forEach((k, i) => {
+        if (k.t >= a && k.t <= b) n.add(refId({ el, phase, lane, i }));
+      });
+      selected = n;
+    };
+    apply(e.clientX);
+    const mv = (ev: PointerEvent) => apply(ev.clientX);
+    const done = () => {
+      box.removeEventListener("pointermove", mv);
+      box.removeEventListener("pointerup", done);
+    };
+    box.addEventListener("pointermove", mv);
+    box.addEventListener("pointerup", done);
+  }
+
+  function patchKey(r: KeyRef, patch: Partial<MotionKey>) {
+    emit(setKey(doc, r, patch), true);
+  }
+
+  /** px ⇄ % for every value key of the selected key's lane, against the element's box. */
+  async function changeUnit(r: KeyRef, to: MotionUnit) {
+    const rep = await bridge.report();
+    const box = rep?.els.find((x) => x.name === r.el);
+    const size = { w: box?.bw ?? 0, h: box?.bh ?? 0 };
+    let next = doc;
+    keysOf(doc, r.el, r.phase, r.lane).forEach((k, i) => {
+      if (k.rest || k.v === undefined) return;
+      next = setKey(next, { ...r, i }, { v: convertUnit(r.lane, k.v, to, size), u: to });
+    });
+    emit(next, true);
+  }
+
+  function keyCommand(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (k === "k" && !mod && focusLane && phase !== "hold") {
+      e.preventDefault();
+      const r = addKey(doc, focusLane.el, phase, focusLane.lane, ms);
+      if (r) {
+        emit(r.doc, true);
+        selected = new Set([refId(r.ref)]);
+      }
+    } else if (k === "k" && !mod && focusLane) {
+      e.preventDefault();
+      const r = addKey(doc, focusLane.el, phase, focusLane.lane, ms);
+      if (r) emit(r.doc, true);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && refs.length) {
+      e.preventDefault();
+      emit(deleteKeys(doc, refs), true);
+      selected = new Set();
+    } else if (e.key === "F9" && refs.length) {
+      e.preventDefault();
+      let next = doc;
+      for (const r of refs) next = setKey(next, r, { ease: "inOut" });
+      emit(next, true);
+    } else if (mod && k === "c" && refs.length) {
+      e.preventDefault();
+      clipboard = copyKeys(doc, refs);
+    } else if (mod && k === "v" && clipboard.length && (focusLane || refs[0])) {
+      e.preventDefault();
+      emit(pasteKeys(doc, focusLane?.el ?? refs[0].el, clipboard, ms), true);
+    } else if (mod && k === "z") {
+      e.preventDefault();
+      const d = e.shiftKey ? history.redo(doc) : history.undo(doc);
+      if (d) {
+        working = null;
+        onchange(d, true);
+      }
+    } else if (mod && k === "y") {
+      e.preventDefault();
+      const d = history.redo(doc);
+      if (d) onchange(d, true);
     }
   }
 
@@ -283,7 +477,10 @@
   const pct = (t: number) => `${(Math.min(range, Math.max(0, t)) / range) * 100}%`;
 </script>
 
-<svelte:window onpointermove={move} onpointerup={up} />
+<svelte:window
+  onpointermove={(e) => (move(e), keyMove(e))}
+  onpointerup={() => (up(), keyUp())}
+/>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="dock" aria-labelledby="{uid}-h" {onkeydown}>
@@ -329,6 +526,11 @@
       {@const p = phase === "hold" ? null : (phase as EditPhase)}
       {@const bar = p ? barOf(el, p) : null}
       <div class="head-cell row-head">
+        {#if advanced && el}
+          <button type="button" class="expand vf" aria-expanded={expanded.has(r.name)} aria-label="{expanded.has(r.name) ? 'Collapse' : 'Expand'} {r.name}" onclick={() => toggleRow(r.name)}>
+            {#if expanded.has(r.name)}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
+          </button>
+        {/if}
         <span class="name" title={r.name}>{r.name}</span>
         {#if r.orphan}
           <span class="orphan">Not in the HTML</span>
@@ -377,10 +579,61 @@
         {/if}
         <span class="playhead" style:left={pct(ms)}></span>
       </div>
+      {#if advanced && expanded.has(r.name)}
+        {#each lanesOf(r.name) as lane (lane)}
+          <div class="head-cell lane-head">
+            <span class="lane-name">{laneLabel(lane)}</span>
+            {#if hasUnit(lane)}<span class="muted small mono">{keysOf(doc, r.name, phase, lane).find((k) => k.u)?.u ?? "px"}</span>{/if}
+            <span class="grow"></span>
+            <IconButton label="Remove {laneLabel(lane)} from {r.name}" size="sm" onclick={() => emit(removeLane(doc, r.name, phase, lane), true)}><X size={12} /></IconButton>
+          </div>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="track lane" onpointerdown={(e) => laneDown(e, r.name, lane)}>
+            {#each keysOf(doc, r.name, phase, lane) as k, i (i)}
+              {@const id = refId({ el: r.name, phase, lane, i })}
+              <span
+                class="key"
+                class:rest={k.rest}
+                class:sel={selected.has(id)}
+                role="option"
+                tabindex="-1"
+                aria-selected={selected.has(id)}
+                aria-label="{laneLabel(lane)} key at {k.t} ms{k.rest ? ', rest' : ''}"
+                style:left={pct(k.t)}
+                onpointerdown={(e) => keyDown(e, { el: r.name, phase, lane, i })}
+              ></span>
+            {/each}
+            <span class="playhead" style:left={pct(ms)}></span>
+          </div>
+        {/each}
+        {@const missing = LANES.filter((l) => !lanesOf(r.name).includes(l.id))}
+        {#if missing.length}
+          <div class="head-cell lane-head">
+            <Select
+              size="sm"
+              aria-label="Add a lane to {r.name}"
+              value=""
+              options={[{ value: "", label: "Add lane…" }, ...missing.map((l) => ({ value: l.id, label: l.label }))]}
+              onchange={(l) => l && emit(addLane(doc, r.name, phase, l as MotionLane, phase === "hold" ? 0 : ms, unitOf(r.name)), true)}
+            />
+          </div>
+          <div class="track lane"></div>
+        {/if}
+      {/if}
     {:else}
       <p class="empty muted">Click Animate… and pick a part of the graphic to give it motion.</p>
     {/each}
   </div>
+  {#if advanced && one}
+    <Inspector
+      key={one.key}
+      ref={one.ref}
+      count={one.count}
+      {fps}
+      onpatch={(p) => patchKey(one.ref, p)}
+      onunit={(u) => void changeUnit(one.ref, u)}
+    />
+  {/if}
 </section>
 
 <style>
@@ -513,6 +766,47 @@
   }
   .edge.end {
     right: -3px;
+  }
+  .expand {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-left: -6px;
+    border-radius: var(--r-control);
+    color: var(--text-muted);
+  }
+  .lane-head {
+    padding-left: var(--s-6);
+    background: var(--surface-1);
+  }
+  .lane-name {
+    font-size: var(--fs-sm);
+  }
+  .track.lane {
+    background: var(--surface-1);
+    cursor: crosshair;
+  }
+  .key {
+    position: absolute;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    transform: rotate(45deg);
+    background: var(--text-muted);
+    cursor: grab;
+  }
+  .key.rest {
+    background: var(--surface-1);
+    box-shadow: inset 0 0 0 1px var(--text-muted);
+  }
+  .key.sel {
+    background: var(--accent);
+  }
+  .key.rest.sel {
+    background: var(--surface-1);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .empty {
     grid-column: 1 / -1;

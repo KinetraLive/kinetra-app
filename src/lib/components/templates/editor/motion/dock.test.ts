@@ -91,3 +91,50 @@ describe("MotionDock", () => {
     expect(onchange.mock.calls.at(-1)![0].elements[0].name).toBe("plate");
   });
 });
+
+describe("MotionDock lanes (Advanced)", () => {
+  const doc = (): MotionDoc => ({
+    schemaVersion: 1,
+    fps: 50,
+    elements: [{ name: "plate", phases: { in: { lanes: { x: [{ t: 0, v: -100, u: "px", ease: "out" }, { t: 400, rest: true }] } } } }],
+  });
+
+  async function advancedMount(motion: MotionDoc) {
+    const { prefs } = await import("$lib/stores/prefs.svelte");
+    prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode: "advanced" } as never);
+    const r = mount(motion);
+    await fireEvent.click(screen.getByRole("button", { name: "Expand plate" }));
+    return r;
+  }
+
+  it("expands into lanes with diamonds; selecting one shows the inspector, which edits it", async () => {
+    const { onchange } = await advancedMount(doc());
+    const keys = screen.getAllByRole("option", { name: /X key at/ });
+    expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual(["X key at 0 ms", "X key at 400 ms, rest"]);
+    await fireEvent.pointerDown(keys[0], { pointerId: 1 });
+    expect(screen.getByRole("group", { name: "Key" })).toBeTruthy();
+    const value = screen.getByRole("spinbutton", { name: "Value" }) as HTMLInputElement;
+    expect(value.value).toBe("-100");
+    await fireEvent.input(value, { target: { value: "-40" } });
+    await fireEvent.change(value, { target: { value: "-40" } });
+    const [next, final] = onchange.mock.calls.at(-1)!;
+    expect(final).toBe(true);
+    expect(next.elements[0].phases.in.lanes.x[0].v).toBe(-40);
+  });
+
+  it("adds a lane, deletes a selected key with Delete and undoes with Ctrl+Z", async () => {
+    const { onchange } = await advancedMount(doc());
+    await fireEvent.change(screen.getByRole("combobox", { name: "Add a lane to plate" }), { target: { value: "opacity" } });
+    const added = onchange.mock.calls.at(-1)![0] as MotionDoc;
+    expect(Object.keys(added.elements[0].phases.in!.lanes)).toEqual(["x", "opacity"]);
+    const dock = screen.getByRole("region", { name: "Motion" });
+    await fireEvent.pointerDown(screen.getAllByRole("option", { name: /X key at 0 ms/ })[0], { pointerId: 1 });
+    await fireEvent.keyDown(dock, { key: "Delete" });
+    // (The dock shows the editor's document, which this test doesn't feed back: the lane added
+    // above isn't in it, so deleting the X lane's only value key leaves nothing.)
+    const deleted = onchange.mock.calls.at(-1)![0] as MotionDoc;
+    expect(deleted.elements).toEqual([]);
+    await fireEvent.keyDown(dock, { key: "z", ctrlKey: true });
+    expect(onchange.mock.calls.at(-1)![0]).toEqual(doc());
+  });
+});
