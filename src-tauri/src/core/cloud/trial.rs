@@ -64,7 +64,7 @@ fn days_of(licenses: &[api::License], license_id: &str, ends_at: i64) -> Option<
     .ok()?
     .unix_timestamp();
     let days = ((ends_at - start) as f64 / 86_400.0).round();
-    (days >= 1.0 && days <= 366.0).then_some(days as u32)
+    (1.0..=366.0).contains(&days).then_some(days as u32)
 }
 
 /// The record after seeing `token`: a new one for a trial not recorded yet, the same one with a
