@@ -16,6 +16,8 @@
     frame?: HTMLIFrameElement | null        (bindable) the preview iframe (the Motion dock's bridge)
     picking?: boolean                       the Motion dock waits for a click on an element
     onpick?: (x: number, y: number) => void the click, in the screen's px
+    dragging?: boolean                      the Motion dock moves elements in the preview
+    ondrag?: (kind: "down" | "move" | "up", x: number, y: number) => void   in the screen's px
 -->
 <script lang="ts">
   import Play from "lucide-svelte/icons/play";
@@ -43,6 +45,8 @@
     frame = $bindable(null),
     picking = false,
     onpick,
+    dragging = false,
+    ondrag,
   }: {
     fields: readonly FieldDef[];
     previewValues: Record<string, string>;
@@ -56,7 +60,18 @@
     frame?: HTMLIFrameElement | null;
     picking?: boolean;
     onpick?: (x: number, y: number) => void;
+    dragging?: boolean;
+    ondrag?: (kind: "down" | "move" | "up", x: number, y: number) => void;
   } = $props();
+
+  /** A pointer event on the drag layer, in the preview screen's px. */
+  function dragAt(kind: "down" | "move" | "up", e: PointerEvent) {
+    const el = e.currentTarget as HTMLElement;
+    if (kind === "down") el.setPointerCapture?.(e.pointerId);
+    else if (!el.hasPointerCapture?.(e.pointerId) && kind === "move") return;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0) ondrag?.(kind, ((e.clientX - r.left) * 1920) / r.width, ((e.clientY - r.top) * 1920) / r.width);
+  }
 
   /** A click on the pick layer, in the preview screen's px (1920 wide). */
   function pickAt(e: MouseEvent) {
@@ -87,6 +102,15 @@
       {#snippet overlay()}
         {#if picking}
           <button type="button" class="pick" aria-label="Pick an element to animate" onclick={pickAt}></button>
+        {:else if dragging}
+          <div
+            class="pick drag"
+            role="application"
+            aria-label="Drag an element to move it at the playhead"
+            onpointerdown={(e) => dragAt("down", e)}
+            onpointermove={(e) => dragAt("move", e)}
+            onpointerup={(e) => dragAt("up", e)}
+          ></div>
         {/if}
       {/snippet}
       <span class:warn={status?.state === "error"}>
@@ -158,6 +182,10 @@
     border-radius: var(--r-panel);
     box-shadow: inset 0 0 0 1px var(--accent);
     cursor: crosshair;
+  }
+  .drag {
+    cursor: move;
+    touch-action: none;
   }
   .panel {
     display: flex;

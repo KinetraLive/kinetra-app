@@ -280,7 +280,12 @@
   const NO_MOTION: MotionDoc = { schemaVersion: 1, fps: 50, elements: [] };
   let motionOpen = $state(false);
   let MotionDock = $state<typeof import("./motion/MotionDock.svelte").default | null>(null);
-  let dock = $state<{ pickAt: (x: number, y: number) => Promise<void> } | null>(null);
+  let dock = $state<{
+    pickAt: (x: number, y: number) => Promise<void>;
+    dragAt: (kind: "down" | "move" | "up", x: number, y: number) => Promise<void>;
+  } | null>(null);
+  /** The dock moves elements in the preview (its Move mode). */
+  let moving = $state(false);
   let previewFrame = $state<HTMLIFrameElement | null>(null);
   let picking = $state(false);
   /** Bumped when the HTML changes while the dock is open (it re-reads names). */
@@ -291,16 +296,17 @@
   function toggleMotion() {
     motionOpen = !motionOpen;
     picking = false;
+    moving = false;
     if (motionOpen && !MotionDock)
       void import("./motion/MotionDock.svelte").then((m) => (MotionDock = m.default), fail);
   }
 
   /** A timeline change from the dock (it paces drags itself): the preview at once, saved. */
-  function setMotion(doc: MotionDoc, final: boolean) {
+  function setMotion(doc: MotionDoc, final: boolean): Promise<unknown> {
     updateVariant(active, { motion: doc });
-    // With the current HTML: a name the dock just added must be there when it compiles.
-    api.previewDraft({ motion: doc, html: readHtml() }).catch(fail);
     if (final) variantSave(active).touch();
+    // With the current HTML: a name the dock just added must be there when it compiles.
+    return api.previewDraft({ motion: doc, html: readHtml() }).catch(fail);
   }
 
   /** The dock named an element: the HTML with its data-anim. */
@@ -1177,6 +1183,8 @@
             bind:frame={previewFrame}
             {picking}
             onpick={(x, y) => void dock?.pickAt(x, y)}
+            dragging={moving}
+            ondrag={(k, x, y) => void dock?.dragAt(k, x, y)}
           />
         </aside>
       </div>
@@ -1190,6 +1198,7 @@
           frame={previewFrame}
           origin={outputOrigin}
           bind:picking
+          bind:moving
           onchange={setMotion}
           onhtml={setHtmlFromDock}
         />

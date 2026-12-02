@@ -313,3 +313,107 @@ export class History {
     return d ?? null;
   }
 }
+
+// ---- Values at a time (the drag in the preview starts from what the playhead shows) ------------
+
+type Bez = [number, number, number, number];
+const BEZ: Record<string, Bez> = {
+  linear: [0, 0, 1, 1],
+  ease: [0.25, 0.1, 0.25, 1],
+  in: [0.42, 0, 1, 1],
+  out: [0, 0, 0.58, 1],
+  inOut: [0.42, 0, 0.58, 1],
+  backOut: [0.34, 1.56, 0.64, 1],
+};
+
+function coord(a: number, b: number, u: number) {
+  const v = 1 - u;
+  return 3 * v * v * u * a + 3 * v * u * u * b + u * u * u;
+}
+
+/** Progress at time fraction `p` of a segment with `ease` (as core/motion.rs compiles it). */
+export function eased(ease: MotionEase | undefined, p: number): number {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  const e = ease ?? "out";
+  if (e === "hold") return 0;
+  if (e === "spring") {
+    const f = (x: number) => 1 - Math.exp(-6 * x) * Math.cos(3 * Math.PI * x);
+    return f(p) / f(1);
+  }
+  if (e === "bounce") {
+    const n = 7.5625;
+    const d = 2.75;
+    if (p < 1 / d) return n * p * p;
+    if (p < 2 / d) return n * (p - 1.5 / d) ** 2 + 0.75;
+    if (p < 2.5 / d) return n * (p - 2.25 / d) ** 2 + 0.9375;
+    return n * (p - 2.625 / d) ** 2 + 0.984375;
+  }
+  const [x1, y1, x2, y2] = BEZ[e];
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (coord(x1, x2, mid) < p) lo = mid;
+    else hi = mid;
+  }
+  return coord(y1, y2, (lo + hi) / 2);
+}
+
+/** A lane's value at `t` in its own unit (held before its first and after its last key;
+ *  `x` / `y` as one number in the unit of the keys around `t`). */
+export function valueAt(lane: MotionLane, keys: MotionKey[], t: number): number[] {
+  if (!keys.length) return nums(lane, { t: 0, rest: true });
+  if (t <= keys[0].t) return nums(lane, keys[0]);
+  for (let i = 1; i < keys.length; i++) {
+    const a = keys[i - 1];
+    const b = keys[i];
+    if (t < b.t) {
+      const p = eased(a.ease, (t - a.t) / (b.t - a.t));
+      const na = nums(lane, a);
+      const nb = nums(lane, b);
+      return na.map((x, j) => x + (nb[j] - x) * p);
+    }
+  }
+  return nums(lane, keys[keys.length - 1]);
+}
+
+/** Sets a lane's value at `t`: the key there (within half a frame), else a new key inside the
+ *  span, else a new lane holding it. `null` when `t` is a rest key the invariants keep (the
+ *  element rests there: its CSS decides, not the timeline). */
+export function writeAt(doc: MotionDoc, name: string, phase: MotionPhase, lane: MotionLane, t: number, v: number, unit: MotionUnit, fps: number): MotionDoc | null {
+  const keys = keysOf(doc, name, phase, lane);
+  const half = 500 / Math.max(1, fps);
+  const u = hasUnit(lane) ? { u: unit } : {};
+  const at = keys.findIndex((k) => Math.abs(k.t - t) <= half);
+  if (at >= 0) {
+    if (pinned(phase, at, keys.length).rest) return null;
+    return setKey(doc, { el: name, phase, lane, i: at }, { v, ...u, rest: false });
+  }
+  if (keys.length) {
+    const added = addKey(doc, name, phase, lane, t);
+    return added ? setKey(added.doc, added.ref, { v, ...u }) : null;
+  }
+  // No lane yet: from this value to rest (in), from rest to it (out).
+  if (phase === "hold") return null;
+  const t0 = Math.round(t);
+  const lanes: MotionKey[] =
+    phase === "in"
+      ? [{ t: t0, v, ...u, ease: "out" }, { t: t0 + 400, rest: true }]
+      : [{ t: Math.max(0, t0 - 300), rest: true, ease: "in" }, { t: t0, v, ...u }];
+  return withLane(doc, name, phase, lane, lanes);
+}
+
+/** Snaps `t` to the nearest candidate within `px` pixels (`msPerPx` at the current zoom). */
+export function snapTo(t: number, candidates: number[], msPerPx: number, px = 6): number {
+  let best = t;
+  let dist = px * msPerPx;
+  for (const c of candidates) {
+    const d = Math.abs(c - t);
+    if (d <= dist) {
+      dist = d;
+      best = c;
+    }
+  }
+  return best;
+}

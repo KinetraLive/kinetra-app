@@ -140,3 +140,64 @@ test("PANIC takes a layer with a timeline off at once; a new look on air shows s
   await presetLive.cmd("panic");
   await expect.poll(async () => (await style(page.mainFrame(), ".plate", ["opacity"])).length, { timeout: 500 }).toBe(0);
 });
+
+/** The left edge of `.plate` on every animation frame for `frames` frames, after `act`. */
+async function sampleLeft(f: Frame, frames: number): Promise<number[]> {
+  return f.evaluate(
+    (n) =>
+      new Promise<number[]>((resolve) => {
+        const plate = () => {
+          for (const h of document.querySelectorAll("div")) {
+            const el = h.shadowRoot?.querySelector(".plate");
+            if (el) return el;
+          }
+          return null;
+        };
+        const out: number[] = [];
+        const step = () => {
+          out.push(plate()?.getBoundingClientRect().left ?? NaN);
+          if (out.length >= n) resolve(out);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    frames,
+  );
+}
+
+const plateLeft = (f: Frame) =>
+  f.evaluate(() => {
+    for (const h of document.querySelectorAll("div")) {
+      const el = h.shadowRoot?.querySelector(".plate");
+      if (el) return el.getBoundingClientRect().left;
+    }
+    return NaN;
+  });
+
+// The plan's drag parity test: a drag in the editor's preview holds the element with an override;
+// on release the keys the dock writes (the value at the playhead) compile, and the picture is the
+// same before and after the hand-over, on every frame, for px and % lanes.
+for (const c of [
+  { unit: "px", before: { v: -100, u: "px", ease: "linear" }, at: { v: -20, u: "px" }, override: "-20px 0px" },
+  { unit: "%", before: { v: -30, u: "%", ease: "out" }, at: { v: -10, u: "%" }, override: "-40px 0px" }, // 10 % of 400 px
+] as const) {
+  test(`drag parity (${c.unit}): the override and the compiled key show the element in the same place`, async ({ presetLive, page }) => {
+    const motion = (x: unknown[]) => ({ schemaVersion: 1, elements: [{ name: "plate", phases: { in: { lanes: { x } } } }] });
+    await load(presetLive.cmd, { motion: motion([{ t: 0, ...c.before }, { t: 1000, rest: true }]) });
+    await presetLive.cmd("show");
+    const f = await embed(page, presetLive.base);
+    await send(page, presetLive.base, { t: "seek", state: "in", ms: 500 });
+    await page.waitForTimeout(100);
+    await send(page, presetLive.base, { t: "override", name: "plate", props: { translate: c.override } });
+    await page.waitForTimeout(100);
+    const held = await plateLeft(f);
+    // Release: the dock's keys (a key at the playhead with the dragged value) compile...
+    const frames = sampleLeft(f, 20);
+    await load(presetLive.cmd, { motion: motion([{ t: 0, ...c.before }, { t: 500, ...c.at, ease: c.before.ease }, { t: 1000, rest: true }]) });
+    await page.waitForTimeout(80);
+    // ...and the override goes once that draft is in.
+    await send(page, presetLive.base, { t: "override", name: "plate", props: null });
+    for (const x of await frames) expect(Math.abs(x - held), `frame at ${x}`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((await plateLeft(f)) - held)).toBeLessThanOrEqual(0.5);
+  });
+}

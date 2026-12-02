@@ -3,6 +3,7 @@
 // core does that from the document the editor sends.
 
 import {
+  MOTION_MARKERS_MAX,
   MOTION_OUT_MAX_MS,
   MOTION_SCHEMA,
   MOTION_STAGGER_MAX_MS,
@@ -11,6 +12,7 @@ import {
   type MotionKey,
   type MotionLane,
   type MotionLanes,
+  type MotionMarker,
   type MotionUnit,
 } from "$lib/types";
 
@@ -258,4 +260,32 @@ export function outEnd(doc: MotionDoc): number {
 /** When the in ends (the hold starts there). */
 export function inEnd(doc: MotionDoc): number {
   return Math.max(0, ...doc.elements.map((e) => barOf(e, "in")?.end ?? 0));
+}
+
+// ---- Markers -----------------------------------------------------------------------------------
+
+/** Adds a marker at `t` in `phase` ("Marker 1", "Marker 2", …); returns the doc and its id. */
+export function addMarker(doc: MotionDoc, phase: MotionMarker["phase"], t: number): { doc: MotionDoc; id: string } {
+  const list = doc.markers ?? [];
+  let n = 1;
+  while (list.some((m) => m.id === `m${n}`)) n++;
+  const id = `m${n}`;
+  const marker: MotionMarker = { id, name: `Marker ${n}`, phase, t: Math.max(0, Math.round(t)) };
+  return { doc: { ...doc, markers: [...list, marker].slice(0, MOTION_MARKERS_MAX) }, id };
+}
+
+export function moveMarker(doc: MotionDoc, id: string, t: number): MotionDoc {
+  return { ...doc, markers: (doc.markers ?? []).map((m) => (m.id === id ? { ...m, t: Math.max(0, Math.round(t)) } : m)) };
+}
+
+export function renameMarker(doc: MotionDoc, id: string, name: string): MotionDoc {
+  const n = name.trim().slice(0, 40);
+  if (!n) return doc;
+  return { ...doc, markers: (doc.markers ?? []).map((m) => (m.id === id ? { ...m, name: n } : m)) };
+}
+
+export function removeMarker(doc: MotionDoc, id: string): MotionDoc {
+  const markers = (doc.markers ?? []).filter((m) => m.id !== id);
+  const { markers: _, ...rest } = doc;
+  return markers.length ? { ...rest, markers } : rest;
 }

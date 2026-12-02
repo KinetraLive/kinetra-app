@@ -3,7 +3,11 @@ import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MotionDoc } from "$lib/types";
 
-const pick = vi.hoisted(() => ({ result: null as { path: number[] | null; name: string | null } | null }));
+const pick = vi.hoisted(() => ({
+  result: null as { path: number[] | null; name: string | null } | null,
+  report: null as unknown,
+  overrides: [] as [string, unknown][],
+}));
 vi.mock("./bridge", async (orig) => {
   const real = await orig<typeof import("./bridge")>();
   class PreviewBridge {
@@ -14,6 +18,12 @@ vi.mock("./bridge", async (orig) => {
     release() {}
     async pick() {
       return pick.result;
+    }
+    async report() {
+      return pick.report;
+    }
+    override(name: string, props: unknown) {
+      pick.overrides.push([name, props]);
     }
   }
   return { ...real, PreviewBridge };
@@ -136,5 +146,53 @@ describe("MotionDock lanes (Advanced)", () => {
     expect(deleted.elements).toEqual([]);
     await fireEvent.keyDown(dock, { key: "z", ctrlKey: true });
     expect(onchange.mock.calls.at(-1)![0]).toEqual(doc());
+  });
+});
+
+describe("MotionDock Move and markers (Advanced)", () => {
+  const doc = (): MotionDoc => ({
+    schemaVersion: 1,
+    fps: 50,
+    elements: [{ name: "plate", phases: { in: { lanes: { x: [{ t: 0, v: -100, u: "px", ease: "linear" }, { t: 400, rest: true }] } } } }],
+  });
+  type Dock = { dragAt: (k: "down" | "move" | "up", x: number, y: number) => Promise<void> };
+
+  async function advanced(motion: MotionDoc) {
+    const { prefs } = await import("$lib/stores/prefs.svelte");
+    prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode: "advanced" } as never);
+    return mount(motion);
+  }
+
+  it("a drag holds the element with an override, writes X at the playhead on release, then drops the override", async () => {
+    const { component, onchange } = await advanced(doc());
+    // The playhead opens at the end of the in phase (rest): move it to 200 ms first.
+    for (let i = 0; i < 10; i++) await fireEvent.keyDown(screen.getByRole("region", { name: "Motion" }), { key: "ArrowLeft" });
+    pick.result = { path: [0], name: "plate" };
+    pick.report = { els: [{ name: "plate", x: 0, y: 0, w: 200, h: 40, bw: 400, bh: 80 }], anims: [] };
+    pick.overrides.length = 0;
+    let resolveDraft = () => {};
+    onchange.mockImplementation(() => new Promise<void>((r) => (resolveDraft = r)));
+    const dock = component as unknown as Dock;
+    await dock.dragAt("down", 100, 100);
+    await dock.dragAt("move", 115, 100); // 15 screen px at half scale = 30 design px
+    // At 200 ms the linear lane is at -50 px.
+    expect(pick.overrides.at(-1)).toEqual(["plate", { translate: "-20px 0px" }]);
+    const up = dock.dragAt("up", 115, 100);
+    await tick();
+    const [next, final] = onchange.mock.calls.at(-1)!;
+    expect(final).toBe(true);
+    expect(next.elements[0].phases.in.lanes.x.map((k: { t: number; v?: number }) => [k.t, k.v])).toEqual([[0, -100], [200, -20], [400, undefined]]);
+    // The override stays until the draft is in.
+    expect(pick.overrides.at(-1)![1]).not.toBeNull();
+    resolveDraft();
+    await up;
+    expect(pick.overrides.at(-1)).toEqual(["plate", null]);
+  });
+
+  it("adds a marker at the playhead and removes it with Delete", async () => {
+    const { onchange } = await advanced(doc());
+    await fireEvent.click(screen.getByRole("button", { name: "Marker" }));
+    const added = onchange.mock.calls.at(-1)![0] as MotionDoc;
+    expect(added.markers).toEqual([{ id: "m1", name: "Marker 1", phase: "in", t: 400 }]);
   });
 });

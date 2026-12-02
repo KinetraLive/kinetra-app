@@ -15,6 +15,12 @@
   (time, value, px | % converted with the element's box from the preview, easing, Rest). Keys
   (dock focused): Space play, ← → a frame (Shift ten), Home / End, K add a key at the playhead
   on the selected lane, Delete, F9 easy ease, Ctrl+C / Ctrl+V, Ctrl+Z / Ctrl+Shift+Z.
+  Move (Advanced): drag an element in the preview to set its X / Y at the playhead. While dragging
+  the preview holds the element with an override (no compile); on release the keys are written,
+  ONE draft compiles, and the override goes once that draft is in, so the picture never jumps.
+  Markers: Marker adds one at the playhead; drag it on the ruler, double-click to rename, select
+  and Delete to remove. Keys, bars and markers snap to frames, then within 6 px to markers, the
+  playhead and other keys (Shift: no snapping).
 
   The preview follows the playhead through the renderer's edit chunk (PreviewBridge): scrubbing
   and playing seek it every frame; closing the dock hands it back (release). Changes go to
@@ -28,13 +34,18 @@
     frame: HTMLIFrameElement | null    the preview iframe
     origin: string | null              the output server's origin (null while stopped)
     picking: boolean                   (bindable) waiting for a click in the preview
-    onchange: (doc: MotionDoc, final: boolean) => void
+    moving: boolean                    (bindable) Move: drags in the preview set X / Y
+    onchange: (doc: MotionDoc, final: boolean) => void | Promise<unknown>   (resolves once the
+                                       preview has the draft)
     onhtml: (html: string) => void     the HTML with an element named
   Exported: pickAt(x, y)               a click in the preview (screen px) while picking
+            dragAt(kind, x, y)         the drag layer's pointer events while moving
 -->
 <script lang="ts">
   import { onMount } from "svelte";
   import Crosshair from "lucide-svelte/icons/crosshair";
+  import Flag from "lucide-svelte/icons/flag";
+  import Move from "lucide-svelte/icons/move";
   import Pause from "lucide-svelte/icons/pause";
   import Play from "lucide-svelte/icons/play";
   import ChevronDown from "lucide-svelte/icons/chevron-down";
@@ -65,14 +76,21 @@
     refId,
     removeLane,
     setKey,
+    snapTo,
+    valueAt,
+    writeAt,
     type Copied,
     type KeyRef,
   } from "./lanes";
   import { PreviewBridge, seekFor } from "./bridge";
   import { animElements, atPath, rootOf, setAnimName, suggestName } from "./html";
   import {
+    addMarker,
     applyPreset,
     barOf,
+    moveMarker,
+    removeMarker,
+    renameMarker,
     emptyDoc,
     inEnd,
     moveBar,
@@ -94,6 +112,7 @@
     frame,
     origin,
     picking = $bindable(false),
+    moving = $bindable(false),
     onchange,
     onhtml,
   }: {
@@ -104,7 +123,8 @@
     frame: HTMLIFrameElement | null;
     origin: string | null;
     picking?: boolean;
-    onchange: (doc: MotionDoc, final: boolean) => void;
+    moving?: boolean;
+    onchange: (doc: MotionDoc, final: boolean) => void | Promise<unknown>;
     onhtml: (html: string) => void;
   } = $props();
 
@@ -215,8 +235,23 @@
     const now = performance.now();
     if (final || now - lastSent >= 125) {
       lastSent = now;
-      onchange(next, final);
+      return onchange(next, final);
     }
+  }
+
+  /** Frame snap, then markers / the playhead / other times within 6 px (Shift: none). */
+  function snapT(t: number, e: { shiftKey: boolean }, width: number, others: number[] = []): number {
+    if (e.shiftKey) return t;
+    const marks = (doc.markers ?? []).filter((m) => m.phase === phase).map((m) => m.t);
+    return snapTo(snap(t, fps), [...marks, ms, ...others], range / Math.max(1, width));
+  }
+  /** Every key time of the phase (snap targets), except the ones moving. */
+  function keyTimes(skip: Set<string>): number[] {
+    const out: number[] = [];
+    for (const e of doc.elements)
+      for (const [lane, keys] of Object.entries(e.phases[phase]?.lanes ?? {}))
+        keys?.forEach((k, i) => skip.has(refId({ el: e.name, phase, lane: lane as MotionLane, i })) || out.push(k.t));
+    return out;
   }
 
   function preset(name: string, p: EditPhase, id: PresetId, unit: MotionUnit) {
@@ -239,9 +274,10 @@
   function move(e: PointerEvent) {
     if (!drag || phase === "hold") return;
     const p = phase;
-    let dt = ((e.clientX - drag.x0) / Math.max(1, drag.width)) * range;
-    if (!e.shiftKey) dt = snap(dt, fps);
     const { bar, base, name } = drag;
+    const raw = ((e.clientX - drag.x0) / Math.max(1, drag.width)) * range;
+    const edge = drag.mode === "end" ? bar.end : bar.start;
+    const dt = snapT(edge + raw, e, drag.width, keyTimes(new Set())) - edge;
     const next =
       drag.mode === "move"
         ? moveBar(base, name, p, bar.start + dt)
@@ -354,8 +390,11 @@
   let keyDrag: { x0: number; width: number; base: MotionDoc; refs: KeyRef[] } | null = null;
   function keyMove(e: PointerEvent) {
     if (!keyDrag) return;
-    let dt = ((e.clientX - keyDrag.x0) / Math.max(1, keyDrag.width)) * range;
-    if (!e.shiftKey) dt = snap(dt, fps);
+    const raw = ((e.clientX - keyDrag.x0) / Math.max(1, keyDrag.width)) * range;
+    // The first moving key snaps; the others keep their distance to it.
+    const first = keyDrag.refs[0];
+    const t0 = keysOf(keyDrag.base, first.el, first.phase, first.lane)[first.i]?.t ?? 0;
+    const dt = snapT(t0 + raw, e, keyDrag.width, keyTimes(new Set(keyDrag.refs.map(refId)))) - t0;
     emit(moveKeys(keyDrag.base, keyDrag.refs, dt), false);
   }
   function keyUp() {
@@ -422,6 +461,10 @@
       e.preventDefault();
       const r = addKey(doc, focusLane.el, phase, focusLane.lane, ms);
       if (r) emit(r.doc, true);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && markerSel) {
+      e.preventDefault();
+      emit(removeMarker(doc, markerSel), true);
+      markerSel = null;
     } else if ((e.key === "Delete" || e.key === "Backspace") && refs.length) {
       e.preventDefault();
       emit(deleteKeys(doc, refs), true);
@@ -473,6 +516,89 @@
     }
   }
 
+  // ---- Move in the preview ----------------------------------------------------------------------
+  type PreviewDrag = { name: string; x0: number; y0: number; px: [number, number]; at: [number, number]; scale: number; bw: number; bh: number; units: [MotionUnit, MotionUnit]; ready: boolean };
+  let pdrag: PreviewDrag | null = null;
+
+  const unitOfLane = (name: string, lane: MotionLane) =>
+    keysOf(doc, name, phase, lane).find((k) => k.u)?.u ?? unitOf(name);
+  const toPx = (v: number, u: MotionUnit, len: number) => (u === "%" ? (v * len) / 100 : v);
+  const fromPx = (px: number, u: MotionUnit, len: number) => (u === "%" ? (len > 0 ? (px * 100) / len : 0) : px);
+
+  export async function dragAt(kind: "down" | "move" | "up", x: number, y: number) {
+    if (kind === "down") {
+      pdrag = null;
+      if (phase === "hold") return;
+      stop();
+      const p = await bridge.pick(x, y);
+      if (!p?.name) return;
+      const rep = await bridge.report();
+      const box = rep?.els.find((b) => b.name === p.name);
+      if (!box) return;
+      const units: [MotionUnit, MotionUnit] = [unitOfLane(p.name, "x"), unitOfLane(p.name, "y")];
+      const vx = valueAt("x", keysOf(doc, p.name, phase, "x"), ms)[0];
+      const vy = valueAt("y", keysOf(doc, p.name, phase, "y"), ms)[0];
+      const px: [number, number] = [round(toPx(vx, units[0], box.bw)), round(toPx(vy, units[1], box.bh))];
+      pdrag = { name: p.name, x0: x, y0: y, px, at: px, scale: box.bw > 0 ? box.w / box.bw : 1, bw: box.bw, bh: box.bh, units, ready: true };
+      return;
+    }
+    const d = pdrag;
+    if (!d?.ready) return;
+    if (kind === "move") {
+      d.at = [round(d.px[0] + (x - d.x0) / d.scale), round(d.px[1] + (y - d.y0) / d.scale)];
+      bridge.override(d.name, { translate: `${d.at[0]}px ${d.at[1]}px` });
+      return;
+    }
+    pdrag = null;
+    const moved = d.at[0] !== d.px[0] || d.at[1] !== d.px[1];
+    let next: MotionDoc | null = doc;
+    if (moved) {
+      if (d.at[0] !== d.px[0]) next = next && writeAt(next, d.name, phase, "x", ms, round(fromPx(d.at[0], d.units[0], d.bw)), d.units[0], fps);
+      if (d.at[1] !== d.px[1]) next = next && writeAt(next, d.name, phase, "y", ms, round(fromPx(d.at[1], d.units[1], d.bh)), d.units[1], fps);
+    }
+    if (!moved || !next) {
+      bridge.override(d.name, null);
+      return;
+    }
+    // One draft; the override goes once the preview has it (and has re-seeked).
+    await emit(next, true);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    bridge.override(d.name, null);
+  }
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+
+  // ---- Markers ----------------------------------------------------------------------------------
+  let markerSel = $state<string | null>(null);
+  let renaming = $state<string | null>(null);
+  const markers = $derived((doc.markers ?? []).filter((m) => m.phase === phase));
+  function newMarker() {
+    const r = addMarker(doc, phase, ms);
+    emit(r.doc, true);
+    markerSel = r.id;
+  }
+  function markerDown(e: PointerEvent, id: string, t0: number) {
+    e.stopPropagation();
+    markerSel = id;
+    const ruler = (e.currentTarget as HTMLElement).closest(".ruler") as HTMLElement | null;
+    if (!ruler) return;
+    const w = ruler.getBoundingClientRect().width;
+    const x0 = e.clientX;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    const el = e.currentTarget as HTMLElement;
+    const base = doc;
+    const mv = (ev: PointerEvent) => {
+      const t = Math.max(0, Math.min(range, t0 + ((ev.clientX - x0) / Math.max(1, w)) * range));
+      emit(moveMarker(base, id, ev.shiftKey ? t : snap(t, fps)), false);
+    };
+    const done = () => {
+      el.removeEventListener("pointermove", mv);
+      el.removeEventListener("pointerup", done);
+      if (working) emit(working, true);
+    };
+    el.addEventListener("pointermove", mv);
+    el.addEventListener("pointerup", done);
+  }
+
   const presetOptions = PRESETS.map((p) => ({ value: p.id, label: p.label }));
   const pct = (t: number) => `${(Math.min(range, Math.max(0, t)) / range) * 100}%`;
 </script>
@@ -504,7 +630,17 @@
       onchange={(v) => (speed = v)}
     />
     <span class="grow"></span>
-    <Button size="sm" variant={picking ? "primary" : "ghost"} disabled={!origin} onclick={() => (picking = !picking)}>
+    {#if advanced}
+      <Button size="sm" variant="ghost" onclick={newMarker}>
+        {#snippet icon()}<Flag size={14} />{/snippet}
+        Marker
+      </Button>
+      <Button size="sm" variant={moving ? "primary" : "ghost"} aria-pressed={moving} disabled={!origin || phase === "hold"} onclick={() => ((moving = !moving), (picking = false))}>
+        {#snippet icon()}<Move size={14} />{/snippet}
+        Move
+      </Button>
+    {/if}
+    <Button size="sm" variant={picking ? "primary" : "ghost"} disabled={!origin} onclick={() => ((picking = !picking), (moving = false))}>
       {#snippet icon()}<Crosshair size={14} />{/snippet}
       {picking ? "Click an element in the preview" : "Animate…"}
     </Button>
@@ -518,6 +654,37 @@
         <span class="tick mono" style:left={pct(t)}>{t / 1000} s</span>
       {/each}
       {#if phase === "out"}<span class="cap" title="Out animations end within 3 s">3 s cap</span>{/if}
+      {#each markers as m (m.id)}
+        {#if renaming === m.id}
+          <input
+            class="marker-name"
+            style:left={pct(m.t)}
+            aria-label="Marker name"
+            value={m.name}
+            maxlength="40"
+            onpointerdown={(e) => e.stopPropagation()}
+            onkeydown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+              if (e.key === "Escape") renaming = null;
+            }}
+            onblur={(e) => {
+              if (renaming === m.id) emit(renameMarker(doc, m.id, e.currentTarget.value), true);
+              renaming = null;
+            }}
+          />
+        {:else}
+          <button
+            type="button"
+            class="marker vf"
+            class:sel={markerSel === m.id}
+            style:left={pct(m.t)}
+            title="{m.name} · {m.t} ms"
+            onpointerdown={(e) => markerDown(e, m.id, m.t)}
+            ondblclick={() => (renaming = m.id)}
+          >{m.name}</button>
+        {/if}
+      {/each}
       <span class="playhead" style:left={pct(ms)}></span>
     </div>
 
@@ -712,7 +879,7 @@
     touch-action: none;
   }
   .ruler {
-    min-height: 24px;
+    min-height: 40px;
     cursor: ew-resize;
   }
   .tick {
@@ -729,6 +896,28 @@
     top: 4px;
     right: 4px;
     color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+  .marker {
+    position: absolute;
+    bottom: 0;
+    max-width: 8rem;
+    padding: 0 4px;
+    overflow: hidden;
+    border-left: 2px solid var(--warning);
+    color: var(--text);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: ew-resize;
+  }
+  .marker.sel {
+    background: var(--surface-2);
+  }
+  .marker-name {
+    position: absolute;
+    bottom: 0;
+    width: 8rem;
     font-size: var(--fs-xs);
   }
   .playhead {
