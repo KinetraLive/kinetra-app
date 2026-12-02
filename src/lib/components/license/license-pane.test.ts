@@ -136,6 +136,23 @@ describe("Preferences › License", () => {
     expect(api.signOut).toHaveBeenCalled();
   });
 
+  it("the trial: its days left and Upgrade to Pro; a second computer says where the trial is", async () => {
+    api.cloudLinks.mockResolvedValueOnce({ account: "a", pricing: "p", download: "d", billing: "https://account.kinetra.live/billing" } as never);
+    const trialLic = lic({
+      id: "t1", plan: "trial", plan_name: "Kinetra Trial", seats: 1, seats_used: 1, entitlements: ["core.app", "pro.ai"],
+      activations: [{ id: "own", machine_name: "EDIT-PC", slot: "main", created_at: null, last_refreshed_at: null, this_machine: true }],
+    });
+    await mount(view({ plan: "trial", planName: "Kinetra Trial", trial: { endsAt: NOW + 4.2 * 86400, days: 7, active: true, show: null }, licenses: [trialLic] }));
+    expect(screen.getByText("· 5 days left")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    await vi.waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://account.kinetra.live/billing"));
+    cleanup();
+    const elsewhere = { ...trialLic, activations: [{ ...trialLic.activations[0], id: "a9", machine_name: "STUDIO-PC", this_machine: false }] };
+    const free = lic({ id: "f1", plan: "free", seats: 5, seats_used: 1, activations: [{ ...trialLic.activations[0], id: "own2" }] });
+    await mount(view({ plan: "free", planName: "Free", features: { ai: false, polls: false, control: false, cloud: false }, licenses: [elsewhere, free] }));
+    expect(screen.getByText("Kinetra Trial covers 1 computer and is in use on STUDIO-PC. This computer uses Free.")).toBeTruthy();
+  });
+
   it("Free: Upgrade to Pro, and AI shown locked with what Pro unlocks", async () => {
     await mount(view({ plan: "free", features: { ai: false, polls: false, control: false, cloud: false }, entitlements: ["core.app"], endsAt: null, licenses: [lic({ plan: "free", activations: [] })] }));
     await fireEvent.click(screen.getAllByRole("button", { name: "Upgrade to Pro" })[0]);

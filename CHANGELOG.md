@@ -13,7 +13,7 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
-New accounts start with a Pro trial, and Kinetra tells you when it begins, shortly before it ends, and when it has ended, with a way to upgrade. These messages never appear while anything is on air.
+New accounts start with a Pro trial, and Kinetra tells you when it begins, shortly before it ends, and when it has ended, with a way to upgrade. These messages never appear while anything is on air. Preferences › License shows how many days of the trial are left, and a second computer on the same account says where the trial is in use. AI templates count what is left of the trial, and cloud backup says when the trial's one project or its newest-backup-only history is the limit.
 
 ## Next stable release
 
