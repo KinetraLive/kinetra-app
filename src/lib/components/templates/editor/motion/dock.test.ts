@@ -239,6 +239,26 @@ describe("MotionDock hold, locked rows and Detach", () => {
     pick.report = null;
   });
 
+  it("with only hand-written animations, opens at their end and Play runs through them", async () => {
+    vi.useFakeTimers();
+    pick.report = { els: [], anims: [{ name: "slide", el: null, path: [2], delay: 100, duration: 500, iterations: 1 }] };
+    mount(null);
+    await vi.advanceTimersByTimeAsync(500);
+    await tick();
+    // Rests where the hand-written in-animation ends (100 + 500 ms).
+    expect(screen.getByText("0.60 s · f30")).toBeTruthy();
+    // Play from the end starts over and keeps playing (it used to stop at once: no keys = 0 ms).
+    await fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(800);
+    await tick();
+    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+    expect(screen.getByText("0.60 s · f30")).toBeTruthy();
+    vi.useRealTimers();
+    pick.report = null;
+  });
+
   it("Detach asks once, then adds the element's CSS and drops it from the timeline", async () => {
     const { prefs } = await import("$lib/stores/prefs.svelte");
     prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode: "advanced" } as never);

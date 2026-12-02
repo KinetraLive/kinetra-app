@@ -177,11 +177,17 @@
 
   // ---- Time ----------------------------------------------------------------------------------
   const holdLen = $derived(Math.max(0, ...doc.elements.map((e) => e.phases.hold?.length ?? 0)));
+  /** Hand-written animations the preview plays in this phase (locked rows; from its report). */
+  let hand = $state.raw<HandAnim[]>([]);
+  /** Where the template's own (hand-written) animations of this phase end. */
+  const handEnd = $derived(Math.max(0, ...hand.map((a) => a.delay + a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1))));
+  /** The in phase ends at its last key or the hand-written in-animation, whichever is later. */
+  const inStop = $derived(Math.max(inEnd(doc), phase === "in" ? handEnd : 0));
   const range = $derived(
-    phase === "out" ? MOTION_OUT_MAX_MS : phase === "hold" ? Math.max(holdLen, 1000) : Math.max(1000, Math.ceil((inEnd(doc) + 200) / 500) * 500),
+    phase === "out" ? MOTION_OUT_MAX_MS : phase === "hold" ? Math.max(holdLen, 1000) : Math.max(1000, Math.ceil((inStop + 200) / 500) * 500),
   );
-  /** Where playing stops: the phase's last key (a hold loops). */
-  const playEnd = $derived(phase === "out" ? outEnd(doc) : phase === "in" ? inEnd(doc) : holdLen);
+  /** Where playing stops: the phase's last key or hand-written animation (a hold loops). */
+  const playEnd = $derived(phase === "out" ? Math.max(outEnd(doc), handEnd) : phase === "in" ? inStop : holdLen);
   const ticks = $derived.by(() => {
     const step = range > 4000 ? 1000 : 500;
     return Array.from({ length: Math.floor(range / step) + 1 }, (_, i) => i * step);
@@ -622,8 +628,9 @@
   }
 
   // ---- Hand-written animations (locked rows) -----------------------------------------------------
-  let hand = $state.raw<HandAnim[]>([]);
   let handTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Until the first report: the dock still rests on the in phase's end it opened at. */
+  let firstReport = true;
   $effect(() => {
     void htmlRev;
     void phase;
@@ -632,7 +639,11 @@
     // After the preview has the look (and the dock's seek): what it plays besides the timeline.
     handTimer = setTimeout(async () => {
       const r = await bridge.report();
-      hand = r ? r.anims.filter((a) => Number.isFinite(a.duration)) : [];
+      const atRest = firstReport && phase === "in" && !playing && ms === inEnd(doc);
+      firstReport = false;
+      hand = r ? r.anims.filter((a) => Number.isFinite(a.duration) && Number.isFinite(a.delay)) : [];
+      // Opening shows the graphic as it rests on air, also when only hand-written CSS animates it.
+      if (atRest) ms = inStop;
     }, 400);
     return () => clearTimeout(handTimer);
   });
