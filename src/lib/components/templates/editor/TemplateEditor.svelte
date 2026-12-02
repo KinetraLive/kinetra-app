@@ -309,6 +309,18 @@
     return api.previewDraft({ motion: doc, html: readHtml() }).catch(fail);
   }
 
+  /** Detach to CSS: the element's rules added at the end of the look's CSS (one undoable edit). */
+  function addCssFromDock(css: string) {
+    const next = `${readCss().replace(/\s*$/, "")}\n\n${css}`;
+    if (cssView) {
+      cssView.replaceAll(next); // fires onCssChange
+    } else {
+      updateVariant(active, { css: next });
+      drafts.queue("css", readCss);
+      variantSave(active).touch();
+    }
+  }
+
   /** The dock named an element: the HTML with its data-anim. */
   function setHtmlFromDock(html: string) {
     if (htmlView) {
@@ -1201,6 +1213,7 @@
           bind:moving
           onchange={setMotion}
           onhtml={setHtmlFromDock}
+          oncss={addCssFromDock}
         />
       {/if}
     {/if}

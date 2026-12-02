@@ -21,6 +21,10 @@
   Markers: Marker adds one at the playhead; drag it on the ruler, double-click to rename, select
   and Delete to remove. Keys, bars and markers snap to frames, then within 6 px to markers, the
   playhead and other keys (Shift: no snapping).
+  Hold: a loop per element (Breathe, Float, Pulse, Sway; lanes in Advanced) and its length.
+  Hand-written animations the preview plays show as locked rows; Take over names the element and
+  gives it a timeline phase with the same timing. Advanced: CSS shows the generated CSS
+  (read-only); Detach moves an element's rules into template.css as plain CSS (asks once).
 
   The preview follows the playhead through the renderer's edit chunk (PreviewBridge): scrubbing
   and playing seek it every frame; closing the dock hands it back (release). Changes go to
@@ -38,13 +42,21 @@
     onchange: (doc: MotionDoc, final: boolean) => void | Promise<unknown>   (resolves once the
                                        preview has the draft)
     onhtml: (html: string) => void     the HTML with an element named
+    oncss: (css: string) => void       CSS to add to template.css (Detach)
   Exported: pickAt(x, y)               a click in the preview (screen px) while picking
             dragAt(kind, x, y)         the drag layer's pointer events while moving
 -->
+<script lang="ts" module>
+  /** Detach asks once per app session. */
+  let detachAsked = false;
+</script>
+
 <script lang="ts">
   import { onMount } from "svelte";
   import Crosshair from "lucide-svelte/icons/crosshair";
+  import Code from "lucide-svelte/icons/code";
   import Flag from "lucide-svelte/icons/flag";
+  import Lock from "lucide-svelte/icons/lock";
   import Move from "lucide-svelte/icons/move";
   import Pause from "lucide-svelte/icons/pause";
   import Play from "lucide-svelte/icons/play";
@@ -56,6 +68,8 @@
   import IconButton from "$lib/components/IconButton.svelte";
   import NumberInput from "$lib/components/NumberInput.svelte";
   import Select from "$lib/components/Select.svelte";
+  import { compileMotion, detachMotion } from "$lib/api/templates";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { isAdvanced } from "$lib/stores/mode.svelte";
   import { MOTION_OUT_MAX_MS, type MotionDoc, type MotionKey, type MotionLane, type MotionPhase, type MotionUnit } from "$lib/types";
   import Inspector from "./Inspector.svelte";
@@ -82,11 +96,17 @@
     type Copied,
     type KeyRef,
   } from "./lanes";
-  import { PreviewBridge, seekFor } from "./bridge";
+  import { PreviewBridge, seekFor, type HandAnim } from "./bridge";
   import { animElements, atPath, rootOf, setAnimName, suggestName } from "./html";
   import {
     addMarker,
+    applyLoop,
     applyPreset,
+    LOOPS,
+    loopOf,
+    setHoldLength,
+    takeOver,
+    type LoopId,
     barOf,
     moveMarker,
     removeMarker,
@@ -115,6 +135,7 @@
     moving = $bindable(false),
     onchange,
     onhtml,
+    oncss,
   }: {
     motion: MotionDoc | null;
     readHtml: () => string;
@@ -126,6 +147,7 @@
     moving?: boolean;
     onchange: (doc: MotionDoc, final: boolean) => void | Promise<unknown>;
     onhtml: (html: string) => void;
+    oncss: (css: string) => void;
   } = $props();
 
   const uid = $props.id();
@@ -599,6 +621,70 @@
     el.addEventListener("pointerup", done);
   }
 
+  // ---- Hand-written animations (locked rows) -----------------------------------------------------
+  let hand = $state.raw<HandAnim[]>([]);
+  let handTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void htmlRev;
+    void phase;
+    void origin;
+    clearTimeout(handTimer);
+    // After the preview has the look (and the dock's seek): what it plays besides the timeline.
+    handTimer = setTimeout(async () => {
+      const r = await bridge.report();
+      hand = r ? r.anims.filter((a) => Number.isFinite(a.duration)) : [];
+    }, 400);
+    return () => clearTimeout(handTimer);
+  });
+
+  function takeOverHand(a: HandAnim) {
+    if (phase === "hold") return;
+    let name = a.el;
+    if (!name) {
+      const source = readHtml();
+      const el = a.path ? atPath(rootOf(source), a.path) : null;
+      if (!el) return;
+      name = suggestName(el, new Set(rows.map((r) => r.name)));
+      onhtml(setAnimName(source, el, name));
+    }
+    const total = a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1);
+    emit(takeOver(doc, name, phase, a.delay, total, unitOf(name)), true);
+  }
+
+  // ---- Generated CSS and Detach (Advanced) -------------------------------------------------------
+  let cssOpen = $state(false);
+  let cssText = $state("");
+  $effect(() => {
+    if (!cssOpen) return;
+    const d = doc;
+    const h = html;
+    const timer = setTimeout(() => {
+      compileMotion(d, h).then(
+        (c) => (cssText = c.css || "/* Nothing animates yet. */"),
+        (e) => (cssText = `/* ${String((e as { message?: string })?.message ?? e)} */`),
+      );
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  let detaching = $state<string | null>(null);
+  async function detach(name: string) {
+    detaching = null;
+    detachAsked = true;
+    try {
+      const r = await detachMotion(doc, readHtml(), name);
+      if (r.css) oncss(r.css);
+      emit(r.motion, true);
+    } catch {
+      // The timeline is unchanged; the save status shows real problems.
+    }
+  }
+  function askDetach(name: string) {
+    if (detachAsked) void detach(name);
+    else detaching = name;
+  }
+
+  const loopOptions = LOOPS.map((l) => ({ value: l.id, label: l.label }));
   const presetOptions = PRESETS.map((p) => ({ value: p.id, label: p.label }));
   const pct = (t: number) => `${(Math.min(range, Math.max(0, t)) / range) * 100}%`;
 </script>
@@ -634,6 +720,10 @@
       <Button size="sm" variant="ghost" onclick={newMarker}>
         {#snippet icon()}<Flag size={14} />{/snippet}
         Marker
+      </Button>
+      <Button size="sm" variant={cssOpen ? "primary" : "ghost"} aria-pressed={cssOpen} onclick={() => (cssOpen = !cssOpen)}>
+        {#snippet icon()}<Code size={14} />{/snippet}
+        CSS
       </Button>
       <Button size="sm" variant={moving ? "primary" : "ghost"} aria-pressed={moving} disabled={!origin || phase === "hold"} onclick={() => ((moving = !moving), (picking = false))}>
         {#snippet icon()}<Move size={14} />{/snippet}
@@ -722,7 +812,28 @@
             />
           {/if}
         {:else}
-          <span class="muted small">{el?.phases.hold ? "Loops" : "No loop"}</span>
+          <Select
+            size="sm"
+            aria-label="Loop of {r.name}"
+            value={loopOf(el, r.unit) ?? "custom"}
+            options={loopOf(el, r.unit) ? loopOptions : [{ value: "custom", label: "Custom" }, ...loopOptions]}
+            onchange={(v) => v !== "custom" && emit(applyLoop(doc, r.name, v as LoopId, r.unit), true)}
+          />
+          {#if el?.phases.hold}
+            <NumberInput
+              aria-label="Loop length of {r.name}"
+              value={el.phases.hold.length / 1000}
+              min={0.1}
+              max={60}
+              step={0.1}
+              digits={4}
+              suffix="s"
+              onchange={(s) => emit(setHoldLength(doc, r.name, s * 1000), true)}
+            />
+          {/if}
+        {/if}
+        {#if advanced && el && !r.orphan}
+          <Button size="sm" variant="ghost" onclick={() => askDetach(r.name)}>Detach</Button>
         {/if}
       </div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -790,7 +901,22 @@
     {:else}
       <p class="empty muted">Click Animate… and pick a part of the graphic to give it motion.</p>
     {/each}
+    {#each hand as a, i (i)}
+      <div class="head-cell row-head locked">
+        <Lock size={12} aria-hidden="true" />
+        <span class="name" title="{a.el ?? 'element'} · {a.name}">{a.el ?? "element"} · <span class="mono">{a.name}</span></span>
+        {#if phase !== "hold"}
+          <Button size="sm" variant="ghost" onclick={() => takeOverHand(a)}>Take over</Button>
+        {/if}
+      </div>
+      <div class="track">
+        <div class="span locked-span" style:left={pct(a.delay)} style:width={pct(a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1))} title="Written in the template's CSS"></div>
+      </div>
+    {/each}
   </div>
+  {#if advanced && cssOpen}
+    <pre class="css mono" aria-label="Generated CSS">{cssText}</pre>
+  {/if}
   {#if advanced && one}
     <Inspector
       key={one.key}
@@ -802,6 +928,16 @@
     />
   {/if}
 </section>
+
+{#if detaching}
+  <ConfirmDialog
+    title="Detach to CSS?"
+    message="“{detaching}” leaves the timeline: its animation is added to the template's CSS, where you edit it by hand. Undo with Ctrl+Z in the timeline and the CSS editor."
+    confirmLabel="Detach"
+    onconfirm={() => detaching && detach(detaching)}
+    oncancel={() => (detaching = null)}
+  />
+{/if}
 
 <style>
   .dock {
@@ -996,6 +1132,23 @@
   .key.rest.sel {
     background: var(--surface-1);
     box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .locked {
+    color: var(--text-muted);
+  }
+  .locked-span {
+    cursor: default;
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .css {
+    max-height: 12rem;
+    margin: 0;
+    padding: var(--s-2) var(--s-3);
+    overflow: auto;
+    border-top: 1px solid var(--line);
+    font-size: var(--fs-xs);
+    white-space: pre;
   }
   .empty {
     grid-column: 1 / -1;

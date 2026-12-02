@@ -5,7 +5,7 @@ fn doc(v: serde_json::Value) -> MotionDoc {
     serde_json::from_value(v).unwrap()
 }
 
-const HTML: &str = r#"<div class="root" data-anim="root"><div class="plate" data-anim="plate"><span data-anim='name'>{{name}}</span></div><ul data-each="rows"><li data-anim=row>{{.t}}</li></ul></div>"#;
+const HTML: &str = r#"<div class="root" data-anim="root"><div class="plate" data-anim="plate"><span data-anim='name'>{{name}}</span></div><ul><li data-each="rows" data-anim=row>{{.t}}</li></ul></div>"#;
 
 /// The plan's example: a slide + fade in, a breathing hold, a fade out.
 fn plate() -> serde_json::Value {
@@ -484,4 +484,61 @@ fn a_document_round_trips_through_json() {
     assert!(MotionDoc::default().is_empty());
     assert!(one(json!([{"name": "plate"}])).is_empty());
     assert!(!d.is_empty());
+}
+
+#[test]
+fn a_list_row_removed_on_air_plays_the_out_phase_without_its_stagger() {
+    let row_out = json!({
+        "name": "row",
+        "stagger": {"each": 120},
+        "phases": {
+            "in": {"lanes": {"opacity": [{"t": 0, "v": 0}, {"t": 300, "rest": true}]}},
+            "out": {"lanes": {"opacity": [{"t": 0, "rest": true}, {"t": 200, "v": 0}]}}
+        }
+    });
+    let c = compile(&one(json!([row_out])), HTML).unwrap().css;
+    let rule = "[data-state=\"in\"] [data-anim=\"row\"][data-row=\"out\"] {";
+    assert!(c.contains(rule), "{c}");
+    let body = &c[c.find(rule).unwrap()..];
+    let body = &body[..body.find('}').unwrap()];
+    assert!(
+        body.contains("animation-name: km-row-out-opacity;"),
+        "{body}"
+    );
+    assert!(
+        body.contains("animation-delay: calc(0ms * var(--speed, 1));"),
+        "{body}"
+    );
+    assert!(body.contains("animation-fill-mode: forwards;"), "{body}");
+    // Elements that aren't list rows get no such rule.
+    assert!(!compile(&one(json!([plate()])), HTML)
+        .unwrap()
+        .css
+        .contains("data-row"));
+    assert_eq!(row_names(HTML).into_iter().collect::<Vec<_>>(), ["row"]);
+}
+
+#[test]
+fn detach_hands_one_elements_rules_to_plain_css_and_keeps_the_rest() {
+    let d = one(json!([plate(), row()]));
+    let (css, rest) = detach(&d, HTML, Some("plate")).unwrap();
+    assert!(
+        css.starts_with("/* Detached from the timeline */\n@keyframes plate-in-translate {"),
+        "{css}"
+    );
+    assert!(!css.contains("km-") && !css.contains("row"), "{css}");
+    // The hold keeps the whole timeline's start (row ends its in at 300, plate at 320).
+    assert!(css.contains("calc(320ms * var(--speed, 1))"), "{css}");
+    assert!(crate::core::template_safety::check_css(&css).is_empty());
+    assert_eq!(
+        rest.elements
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["row"]
+    );
+    // Everything at once.
+    let (all, none) = detach(&d, HTML, None).unwrap();
+    assert!(all.contains("plate-in-translate") && all.contains("row-in-opacity"));
+    assert!(none.elements.is_empty());
 }

@@ -201,3 +201,62 @@ for (const c of [
     expect(Math.abs((await plateLeft(f)) - held)).toBeLessThanOrEqual(0.5);
   });
 }
+
+// Hold loops: keys are percentages of the loop, so iteration 3 is in step with iteration 1, and
+// the out rule keeps the loop running: going out never snaps it to rest.
+const BREATHE = {
+  schemaVersion: 1,
+  elements: [
+    {
+      name: "plate",
+      phases: {
+        in: { lanes: { opacity: [{ t: 0, v: 0, ease: "linear" }, { t: 200, rest: true }] } },
+        hold: { length: 1000, lanes: { scale: [{ t: 0, rest: true, ease: "inOut" }, { t: 500, v: 1.2, ease: "inOut" }, { t: 1000, rest: true }] } },
+        out: { lanes: { opacity: [{ t: 0, rest: true, ease: "linear" }, { t: 600, v: 0 }] } },
+      },
+    },
+  ],
+};
+
+test("a hold loop stays in step on later iterations", async ({ presetLive, page }) => {
+  await load(presetLive.cmd, { motion: BREATHE });
+  await presetLive.cmd("show");
+  const f = await embed(page, presetLive.base);
+  const scaleAt = async (ms: number) => {
+    await send(page, presetLive.base, { t: "seek", state: "in", ms });
+    await page.waitForTimeout(80);
+    return Number((await style(f, ".plate", ["scale"]))[0].scale || 1);
+  };
+  // 200 ms in + 250 ms into iteration 1, and the same point of iteration 3.
+  const first = await scaleAt(450);
+  const third = await scaleAt(2450);
+  expect(first).toBeGreaterThan(1.05);
+  expect(Math.abs(third - first)).toBeLessThan(0.001);
+});
+
+test("going out keeps a hold loop running: no jump to rest", async ({ presetLive, page }) => {
+  await load(presetLive.cmd, { motion: BREATHE });
+  await page.goto(`${presetLive.base}/screen/test`);
+  await presetLive.cmd("show");
+  await page.waitForTimeout(1450); // mid-loop: the scale is well away from rest
+  const sampling = page.evaluate(
+    () =>
+      new Promise<number[]>((resolve) => {
+        const out: number[] = [];
+        const step = () => {
+          for (const h of document.querySelectorAll("div")) {
+            const el = h.shadowRoot?.querySelector(".plate");
+            if (el) out.push(Number(getComputedStyle(el).scale) || 1);
+          }
+          if (out.length >= 40) resolve(out);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+  await page.waitForTimeout(150);
+  await presetLive.cmd("hide");
+  const s = await sampling;
+  const jumps = s.slice(1).map((v, i) => Math.abs(v - s[i]));
+  expect(Math.max(...jumps)).toBeLessThan(0.02);
+});

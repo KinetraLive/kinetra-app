@@ -289,3 +289,82 @@ export function removeMarker(doc: MotionDoc, id: string): MotionDoc {
   const { markers: _, ...rest } = doc;
   return markers.length ? { ...rest, markers } : rest;
 }
+
+// ---- Hold loops --------------------------------------------------------------------------------
+
+export type LoopId = "none" | "breathe" | "float" | "pulse" | "sway";
+export const LOOPS: { id: LoopId; label: string }[] = [
+  { id: "none", label: "No loop" },
+  { id: "breathe", label: "Breathe" },
+  { id: "float", label: "Float" },
+  { id: "pulse", label: "Pulse" },
+  { id: "sway", label: "Sway" },
+];
+export const HOLD_MS = 4000;
+
+/** A loop's lanes over `length` ms: rest, the peak at half, rest (seamless iterations). */
+export function loopLanes(id: LoopId, length: number, unit: MotionUnit): MotionLanes {
+  const half = Math.round(length / 2);
+  const k = (v: number, u?: MotionUnit): MotionKey[] => [
+    { t: 0, rest: true, ease: "inOut" },
+    { t: half, v, ...(u ? { u } : {}), ease: "inOut" },
+    { t: length, rest: true },
+  ];
+  switch (id) {
+    case "none":
+      return {};
+    case "breathe":
+      return { scale: k(1.03) };
+    case "float":
+      return { y: k(unit === "%" ? -4 : -6, unit) };
+    case "pulse":
+      return { opacity: k(0.75) };
+    case "sway":
+      return { rotate: k(2) };
+  }
+}
+
+/** The loop a hold still is (its keys exactly the loop's), else null. */
+export function loopOf(el: MotionElement | undefined, unit: MotionUnit): LoopId | null {
+  const h = el?.phases.hold;
+  if (!h || !Object.keys(h.lanes).length) return "none";
+  return LOOPS.find((l) => l.id !== "none" && sameLanes(h.lanes, loopLanes(l.id, h.length, unit)))?.id ?? null;
+}
+
+export function applyLoop(doc: MotionDoc, name: string, id: LoopId, unit: MotionUnit): MotionDoc {
+  const el = doc.elements.find((e) => e.name === name) ?? { name, phases: {} };
+  const length = el.phases.hold?.length ?? HOLD_MS;
+  const lanes = loopLanes(id, length, unit);
+  const phases = { ...el.phases };
+  if (Object.keys(lanes).length) phases.hold = { length, lanes };
+  else delete phases.hold;
+  return putElement(doc, { ...el, phases });
+}
+
+/** A new loop length: every hold key keeps its place in the loop. */
+export function setHoldLength(doc: MotionDoc, name: string, length: number): MotionDoc {
+  const el = doc.elements.find((e) => e.name === name);
+  const h = el?.phases.hold;
+  if (!el || !h) return doc;
+  const len = Math.round(Math.min(Math.max(length, 100), 60_000));
+  const lanes = mapTimes(h.lanes, (t) => (t * len) / h.length);
+  // The ends stay exactly at 0 and the length.
+  for (const keys of Object.values(lanes)) if (keys?.length) keys[keys.length - 1].t = len;
+  return putElement(doc, { ...el, phases: { ...el.phases, hold: { length: len, lanes } } });
+}
+
+/** Take over a hand-written animation: the element gets a timeline phase with the same timing,
+ *  starting as a fade (the layer order then makes the timeline win). */
+export function takeOver(doc: MotionDoc, name: string, phase: EditPhase, delay: number, duration: number, unit: MotionUnit): MotionDoc {
+  const start = Math.max(0, Math.round(delay));
+  const len = Math.max(1, Math.round(duration));
+  const capped = phase === "out" ? Math.min(len, MOTION_OUT_MAX_MS - Math.min(start, MOTION_OUT_MAX_MS - 1)) : len;
+  const el = doc.elements.find((e) => e.name === name) ?? { name, phases: {} };
+  const lanes = presetLanes("fade", phase, unit, phase === "out" ? Math.min(start, MOTION_OUT_MAX_MS - capped) : start, capped);
+  const next: MotionElement = { ...el, phases: { ...el.phases, [phase]: { lanes } } };
+  const origin = { ...el.origin };
+  delete origin[phase];
+  if (Object.keys(origin).length) next.origin = origin;
+  else delete next.origin;
+  return putElement(doc, next);
+}

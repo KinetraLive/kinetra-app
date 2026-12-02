@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MotionDoc } from "$lib/types";
@@ -29,6 +29,12 @@ vi.mock("./bridge", async (orig) => {
   return { ...real, PreviewBridge };
 });
 
+const apiMock = vi.hoisted(() => ({
+  compileMotion: vi.fn(async () => ({ css: "@keyframes km-x {}", orphans: [] })),
+  detachMotion: vi.fn(),
+}));
+vi.mock("$lib/api/templates", () => apiMock);
+
 import MotionDock from "./MotionDock.svelte";
 
 const HTML = `<div class="root"><div class="plate" data-anim="plate">{{name}}</div><ul><li data-each="rows" data-anim="row">{{.t}}</li></ul><i class="logo"></i></div>`;
@@ -36,6 +42,7 @@ const HTML = `<div class="root"><div class="plate" data-anim="plate">{{name}}</d
 function mount(motion: MotionDoc | null, html = HTML) {
   const onchange = vi.fn();
   const onhtml = vi.fn();
+  const oncss = vi.fn();
   const r = render(MotionDock, {
     motion,
     readHtml: () => html,
@@ -45,8 +52,9 @@ function mount(motion: MotionDoc | null, html = HTML) {
     origin: "http://127.0.0.1:7770",
     onchange,
     onhtml,
+    oncss,
   });
-  return { ...r, onchange, onhtml };
+  return { ...r, onchange, onhtml, oncss };
 }
 
 afterEach(cleanup);
@@ -194,5 +202,54 @@ describe("MotionDock Move and markers (Advanced)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Marker" }));
     const added = onchange.mock.calls.at(-1)![0] as MotionDoc;
     expect(added.markers).toEqual([{ id: "m1", name: "Marker 1", phase: "in", t: 400 }]);
+  });
+});
+
+describe("MotionDock hold, locked rows and Detach", () => {
+  const doc = (): MotionDoc => ({
+    schemaVersion: 1,
+    fps: 50,
+    elements: [{ name: "plate", phases: { in: { lanes: { opacity: [{ t: 0, v: 0 }, { t: 300, rest: true }] } } } }],
+  });
+
+  it("gives an element a loop and changes its length", async () => {
+    const { onchange } = mount(doc());
+    await fireEvent.click(screen.getByRole("tab", { name: "Hold" }));
+    await fireEvent.change(screen.getByRole("combobox", { name: "Loop of plate" }), { target: { value: "breathe" } });
+    const next = onchange.mock.calls.at(-1)![0] as MotionDoc;
+    expect(next.elements[0].phases.hold).toEqual({
+      length: 4000,
+      lanes: { scale: [{ t: 0, rest: true, ease: "inOut" }, { t: 2000, v: 1.03, ease: "inOut" }, { t: 4000, rest: true }] },
+    });
+  });
+
+  it("shows hand-written animations as locked rows; Take over names the element and times its phase like it", async () => {
+    vi.useFakeTimers();
+    pick.report = { els: [], anims: [{ name: "slide", el: null, path: [2], delay: 100, duration: 500, iterations: 1 }] };
+    const { onhtml, onchange } = mount(null);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.useRealTimers();
+    await tick();
+    expect(screen.getByTitle("element · slide")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    expect(onhtml.mock.calls.at(-1)![0]).toContain('<i class="logo" data-anim="logo">');
+    const next = onchange.mock.calls.at(-1)![0] as MotionDoc;
+    expect(next.elements[0].name).toBe("logo");
+    expect(next.elements[0].phases.in!.lanes.opacity!.map((k) => k.t)).toEqual([100, 600]);
+    pick.report = null;
+  });
+
+  it("Detach asks once, then adds the element's CSS and drops it from the timeline", async () => {
+    const { prefs } = await import("$lib/stores/prefs.svelte");
+    prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode: "advanced" } as never);
+    const css = "/* Detached from the timeline */";
+    apiMock.detachMotion.mockResolvedValue({ css, motion: { schemaVersion: 1, fps: 50, elements: [] } });
+    const { oncss, onchange } = mount(doc());
+    await fireEvent.click(screen.getByRole("button", { name: "Detach" }));
+    // The confirm dialog's own Detach button.
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Detach" }));
+    await vi.waitFor(() => expect(oncss).toHaveBeenCalledWith(css));
+    expect((onchange.mock.calls.at(-1)![0] as MotionDoc).elements).toEqual([]);
   });
 });

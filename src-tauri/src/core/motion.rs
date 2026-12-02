@@ -573,6 +573,26 @@ pub fn orphans(doc: &MotionDoc, html: &str) -> Vec<String> {
         .collect()
 }
 
+/// Names on list rows: `data-anim` elements that also carry `data-each`.
+pub fn row_names(html: &str) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut from = 0;
+    while let Some(i) = html[from..].find('<') {
+        let start = from + i;
+        let Some(len) = html[start..].find('>') else {
+            break;
+        };
+        let tag = &html[start..start + len + 1];
+        from = start + len + 1;
+        if tag.to_ascii_lowercase().contains("data-each") {
+            if let Some(n) = anim_names(tag).into_iter().next() {
+                out.insert(n);
+            }
+        }
+    }
+    out
+}
+
 // ---- Compiling -------------------------------------------------------------------------------
 
 /// A compiled timeline.
@@ -586,6 +606,44 @@ pub struct Compiled {
 
 /// Validates `doc` and compiles it against the look's HTML (see the module docs).
 pub fn compile(doc: &MotionDoc, html: &str) -> Result<Compiled, MotionError> {
+    compile_only(doc, html, None)
+}
+
+/// Detach to CSS: `element`'s compiled rules (every element's when `None`) as plain CSS for
+/// `template.css` (`km-` names made plain, so they never collide with the timeline's), and the
+/// timeline without them. Timings are the whole timeline's (a hold still starts where it did).
+pub fn detach(
+    doc: &MotionDoc,
+    html: &str,
+    element: Option<&str>,
+) -> Result<(String, MotionDoc), MotionError> {
+    let c = compile_only(doc, html, element)?;
+    let css = c
+        .css
+        .lines()
+        .filter(|l| !l.starts_with("/* Generated"))
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+        .replace("km-", "");
+    let css = if css.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "/* Detached from the timeline */
+{css}
+"
+        )
+    };
+    let mut rest = doc.clone();
+    rest.elements
+        .retain(|e| element.is_some_and(|n| e.name != n));
+    Ok((css, rest))
+}
+
+fn compile_only(doc: &MotionDoc, html: &str, only: Option<&str>) -> Result<Compiled, MotionError> {
     validate(doc)?;
     let orphans = orphans(doc, html);
     let mut elements: Vec<&MotionElement> = doc
@@ -602,9 +660,13 @@ pub fn compile(doc: &MotionDoc, html: &str) -> Result<Compiled, MotionError> {
         .filter_map(|k| k.last().map(|k| k.t))
         .max()
         .unwrap_or(0);
+    let rows = row_names(html);
     let mut keyframes = String::new();
     let mut rules = String::new();
-    for e in elements {
+    for e in elements
+        .into_iter()
+        .filter(|e| only.is_none_or(|n| e.name == n))
+    {
         let mut enter = Vec::new();
         let mut hold = Vec::new();
         let mut exit = Vec::new();
@@ -628,11 +690,34 @@ pub fn compile(doc: &MotionDoc, html: &str) -> Result<Compiled, MotionError> {
         }
         let in_list: Vec<&Entry> = enter.iter().chain(hold.iter()).collect();
         let out_list: Vec<&Entry> = hold.iter().chain(exit.iter()).collect();
+        let sel = |state: &str| {
+            format!(
+                "[data-state=\"{state}\"] [data-anim=\"{n}\"], [data-state=\"{state}\"][data-anim=\"{n}\"]",
+                n = e.name
+            )
+        };
         if !in_list.is_empty() {
-            write_rule(&mut rules, &e.name, "in", &in_list);
+            write_rule(&mut rules, &sel("in"), &in_list);
         }
         if !out_list.is_empty() {
-            write_rule(&mut rules, &e.name, "out", &out_list);
+            write_rule(&mut rules, &sel("out"), &out_list);
+        }
+        // A list row removed on air (`data-row="out"`, the root still in) plays the out phase
+        // from now: no stagger delay. The renderer detaches it when that ends.
+        if !exit.is_empty() && rows.contains(&e.name) {
+            let leaving: Vec<Entry> = exit
+                .iter()
+                .map(|x| Entry {
+                    delay: ms_calc(x.start, None),
+                    ..x.clone()
+                })
+                .collect();
+            let list: Vec<&Entry> = hold.iter().chain(leaving.iter()).collect();
+            let s = format!(
+                "[data-state=\"in\"] [data-anim=\"{}\"][data-row=\"out\"]",
+                e.name
+            );
+            write_rule(&mut rules, &s, &list);
         }
     }
     let css = if rules.is_empty() {
@@ -1156,7 +1241,10 @@ fn declaration(prop: Prop, vals: &[(Lane, Vec<f64>, bool)]) -> String {
 }
 
 /// One animation in an element's list.
+#[derive(Clone)]
 struct Entry {
+    /// The first key's time (ms, before stagger).
+    start: u32,
     name: String,
     duration: String,
     delay: String,
@@ -1204,6 +1292,7 @@ fn entry(
     let ease = r.stops.first().map_or(LINEAR, |s| s.ease).css();
     match phase {
         Phase::In => Entry {
+            start: r.start,
             name,
             duration: ms_calc(r.span, None),
             delay: ms_calc(r.start, e.stagger),
@@ -1212,6 +1301,7 @@ fn entry(
             count: "1",
         },
         Phase::Hold => Entry {
+            start: 0,
             name,
             duration: ms_calc(r.span, None),
             delay: ms_calc(l_in, e.stagger),
@@ -1220,6 +1310,7 @@ fn entry(
             count: "infinite",
         },
         Phase::Out => Entry {
+            start: r.start,
             name,
             duration: ms_calc(r.span, None),
             delay: ms_calc(r.start, e.stagger),
@@ -1230,13 +1321,10 @@ fn entry(
     }
 }
 
-fn write_rule(out: &mut String, el: &str, state: &str, list: &[&Entry]) {
+fn write_rule(out: &mut String, selector: &str, list: &[&Entry]) {
     let join =
         |f: &dyn Fn(&Entry) -> String| list.iter().map(|e| f(e)).collect::<Vec<_>>().join(", ");
-    let _ = writeln!(
-        out,
-        "[data-state=\"{state}\"] [data-anim=\"{el}\"], [data-state=\"{state}\"][data-anim=\"{el}\"] {{"
-    );
+    let _ = writeln!(out, "{selector} {{");
     let _ = writeln!(out, "  animation-name: {};", join(&|e| e.name.clone()));
     let _ = writeln!(
         out,

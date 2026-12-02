@@ -494,6 +494,8 @@ pub fn run() {
             commands::templates::duplicate_template,
             commands::templates::delete_template,
             commands::templates::save_template_variant,
+            commands::templates::compile_motion,
+            commands::templates::detach_motion,
             commands::templates::create_template_variant,
             commands::templates::rename_template_variant,
             commands::templates::delete_template_variant,
