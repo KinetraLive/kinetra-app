@@ -121,6 +121,7 @@ export function buildMenuSpec(input: MenuInput): MenuSpec {
     item(input, "view.advanced", { text: "Advanced mode", checked: input.uiMode === "advanced" }),
     SEP,
     submenu("menu.view.panels", t("Panels"), [item(input, "shell.pin", { text: "Sidebar", checked: input.sidebarPinned })]),
+    item(input, "view.popOut", { text: "Pop out this page" }),
     SEP,
     item(input, "view.zoomIn", { text: "Zoom in" }),
     item(input, "view.zoomOut", { text: "Zoom out" }),

@@ -148,6 +148,7 @@ describe("buildMenuSpec", () => {
           "view.advanced",
           "---",
           { "menu.view.panels": ["shell.pin"] },
+          "view.popOut",
           "---",
           "view.zoomIn",
           "view.zoomOut",

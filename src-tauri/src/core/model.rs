@@ -1796,6 +1796,25 @@ pub enum MenuPredefined {
 
 // ---- Updates ---------------------------------------------------------------------------------
 
+/// What a pop-out window shows (`core::views`, `src-tauri/src/popouts.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PopSpec {
+    /// One of the app's pages (`core::views::valid_route`), without the sidebar.
+    Page { route: String },
+}
+
+/// An open pop-out window (`list_popouts`, `popouts-changed`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PopoutInfo {
+    /// The window's label (`pop-…`).
+    pub label: String,
+    pub spec: PopSpec,
+    /// The page's name (the window's title before " · Kinetra").
+    pub title: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheck {

@@ -946,6 +946,23 @@ export type PreferenceSectionId =
 
 // ---- Updates (tauri-plugin-updater; check is manual) ----
 
+// ---- Pop-out windows (core/views.rs, src-tauri/src/popouts.rs) ----
+
+/** What a pop-out window shows. */
+export type PopSpec = { kind: "page"; route: string };
+
+/** An open pop-out window (`list_popouts`, `popouts-changed`). */
+export interface PopoutInfo {
+  /** The window's label (`pop-…`). */
+  label: string;
+  spec: PopSpec;
+  /** The page's name (the window title before " · Kinetra"). */
+  title: string;
+}
+
+/** Most pop-out windows open at once (`core::views::POPOUTS_MAX`). */
+export const POPOUTS_MAX = 8;
+
 export interface UpdateCheck {
   /** A newer version exists on this build's channel. */
   available: boolean;

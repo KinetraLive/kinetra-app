@@ -113,10 +113,11 @@ fn centered_on_main<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
 
 /// Shows window `label` if its page hasn't after [`SHOW_FALLBACK`] (a crash before mount), so
 /// it is never invisible.
-pub fn show_if_never_shown<R: Runtime>(app: AppHandle<R>, label: &'static str) {
+pub fn show_if_never_shown<R: Runtime>(app: AppHandle<R>, label: impl Into<String>) {
+    let label: String = label.into();
     std::thread::spawn(move || {
         std::thread::sleep(SHOW_FALLBACK);
-        if let Some(w) = app.get_webview_window(label) {
+        if let Some(w) = app.get_webview_window(&label) {
             if !w.is_visible().unwrap_or(true) {
                 tracing::warn!("{label}: the page never showed its window; showing it");
                 let _ = w.show();
@@ -132,10 +133,10 @@ pub fn apply_zoom<R: Runtime>(w: &WebviewWindow<R>, zoom: Option<f64>) {
     }
 }
 
-/// Applies `prefs.zoom` to every app window (main, Preferences).
+/// Applies `prefs.zoom` to every app window (main, Preferences, pop-outs).
 pub fn apply_zoom_all<R: Runtime>(app: &AppHandle<R>, zoom: Option<f64>) {
-    for label in [MAIN_WINDOW, PREFS_WINDOW] {
-        if let Some(w) = app.get_webview_window(label) {
+    for (label, w) in app.webview_windows() {
+        if label == MAIN_WINDOW || label == PREFS_WINDOW || crate::popouts::is_pop_label(&label) {
             apply_zoom(&w, zoom);
         }
     }

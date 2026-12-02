@@ -64,5 +64,6 @@ pub mod template_safety;
 pub mod template_update;
 pub mod templates;
 pub mod vars;
+pub mod views;
 pub mod watch;
 pub mod web_images;
