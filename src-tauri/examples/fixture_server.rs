@@ -976,6 +976,38 @@ fn run(
             .map(drop)
             .map_err(text)?
         }
+        // A look with a timeline into the test layer: compiled by the Rust compiler, as a save
+        // does (`{html, css?, motion, fields?}`).
+        "motiontemplate" => {
+            #[derive(serde::Deserialize)]
+            struct M {
+                html: String,
+                #[serde(default)]
+                css: String,
+                motion: kinetra_lib::core::motion::MotionDoc,
+                #[serde(default)]
+                fields: Vec<FieldDef>,
+            }
+            let r: M = json("motiontemplate", arg)?;
+            let compiled = kinetra_lib::core::motion::compile(&r.motion, &r.html).map_err(text)?;
+            let mut meta = presets::load("lower-third").map_err(text)?.meta;
+            meta.fields = r.fields;
+            meta.variables = Vec::new();
+            meta.design = None;
+            meta.auto_out_ms = None;
+            let look = kinetra_lib::core::model::VariantDoc {
+                id: "default".into(),
+                name: "Default".into(),
+                html: r.html,
+                css: r.css,
+                motion: Some(r.motion),
+                motion_css: compiled.css,
+                ..Default::default()
+            };
+            hub.update_layer(s, l, |layer| preview::load_template(layer, &meta, &look))
+                .map(drop)
+                .map_err(text)?
+        }
         // The hardening: what a save / import says about markup (empty = allowed).
         "checkmarkup" => {
             #[derive(serde::Deserialize)]
