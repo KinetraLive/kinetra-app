@@ -618,3 +618,44 @@ fn undo_needs_a_backup_holding_the_template() {
         Err(TemplateError::NotInBackup)
     ));
 }
+
+#[test]
+fn a_preset_update_keeps_a_looks_timeline_and_recompiles_it() {
+    use crate::core::motion::MotionDoc;
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    let t = made_from(p, "lt", "Strap");
+    let fade: MotionDoc = serde_json::from_value(json!({
+        "schemaVersion": 1,
+        "elements": [{"name": "plate", "phases": {"in": {"lanes": {
+            "opacity": [{"t": 0, "v": 0}, {"t": 300, "rest": true}]
+        }}}}]
+    }))
+    .unwrap();
+    let classic = look(&t, "classic").clone();
+    let html = format!("<div data-anim=\"plate\">{}</div>", classic.html);
+    let saved = templates::save_look(
+        p,
+        &t.id,
+        "classic",
+        &html,
+        &classic.css,
+        Fields::new(),
+        Some(&fade),
+    )
+    .unwrap();
+    assert!(!look(&saved, "classic").motion_css.is_empty());
+
+    let _g = testing::install(v2());
+    let doc = update(p, &t.id).unwrap();
+    let after = look(&doc, "classic");
+    // The new look replaced the HTML; the timeline stays, recompiled against it: its element
+    // is gone from the new HTML, so it is an orphan and nothing is generated.
+    assert!(after.html.contains("lt2-classic"));
+    assert_eq!(after.motion.as_ref(), Some(&fade));
+    assert_eq!(after.motion_css, "");
+    assert_eq!(
+        templates::orphans_of(&doc),
+        [("classic".to_string(), "plate".to_string())]
+    );
+}

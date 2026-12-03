@@ -61,6 +61,9 @@ pub struct FieldDef {
 pub struct TemplateDef {
     pub html: String,
     pub css: String,
+    /// The look's compiled timeline (`motion.css`, `core::motion`); empty without one. The wire
+    /// CSS joins the two ([`TemplateDef::wire_css`]).
+    pub motion_css: String,
     pub fields: Vec<FieldDef>,
     /// The template's design size (`template.json` `design`), for `fit` sizing. Not part of the
     /// look: a change is a same-rev `layer` message.
@@ -114,6 +117,7 @@ pub fn media_template() -> Arc<TemplateDef> {
             css: String::new(),
             fields: Vec::new(),
             design: None,
+            motion_css: String::new(),
         })
     })
     .clone()
@@ -417,6 +421,7 @@ fn same_look(a: &LayerLive, b: &LayerLive) -> bool {
         && (Arc::ptr_eq(&a.template, &b.template)
             || (a.template.html == b.template.html
                 && a.template.css == b.template.css
+                && a.template.motion_css == b.template.motion_css
                 && field_types(&a.template.fields) == field_types(&b.template.fields)))
 }
 
@@ -595,10 +600,16 @@ fn test_template() -> TemplateDef {
             },
         ],
         design: None,
+        motion_css: String::new(),
     }
 }
 
 impl TemplateDef {
+    /// The CSS renderers get: `css` as is without motion, else both files in layers.
+    pub fn wire_css(&self) -> String {
+        crate::core::motion::join_css(&self.css, &self.motion_css)
+    }
+
     /// Every field at its default value (as renderers get it: canonical lists and timers, a
     /// clock's format).
     pub fn default_fields(&self) -> Fields {
@@ -759,6 +770,7 @@ impl LiveState {
                     css: String::new(),
                     fields: Vec::new(),
                     design: None,
+                    motion_css: String::new(),
                 },
             )],
             preview: ScreenPreview::default(),
@@ -1663,6 +1675,7 @@ pub fn apply_content(
         || (!Arc::ptr_eq(old, &c.template)
             && (old.html != c.template.html
                 || old.css != c.template.css
+                || old.motion_css != c.template.motion_css
                 || field_types(&old.fields) != field_types(&c.template.fields)));
     let mut vars_diff: Fields = c
         .vars
@@ -1933,7 +1946,7 @@ impl LayerLive {
             z: self.z,
             template_rev: self.template_rev,
             html: self.template.html.clone(),
-            css: self.template.css.clone(),
+            css: self.template.wire_css(),
             fields: self.fields.clone(),
             field_types: self
                 .template

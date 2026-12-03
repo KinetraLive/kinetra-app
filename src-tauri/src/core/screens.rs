@@ -844,6 +844,7 @@ impl LoadedTemplate {
                     css: v.css.clone(),
                     fields: doc.meta.fields.clone(),
                     design: doc.meta.design.map(|d| DesignSize { w: d.w, h: d.h }),
+                    motion_css: v.motion_css.clone(),
                 }),
             })
             .collect();

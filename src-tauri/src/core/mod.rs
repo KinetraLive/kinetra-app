@@ -31,6 +31,7 @@ pub mod media_probe;
 pub mod media_support;
 pub mod midi;
 pub mod model;
+pub mod motion;
 pub mod osc;
 pub mod outputs;
 pub mod panel;
