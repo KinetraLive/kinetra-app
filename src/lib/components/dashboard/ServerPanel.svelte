@@ -12,6 +12,8 @@
   import IconButton from "$lib/components/IconButton.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
   import { preferencesLink } from "$lib/components/settings/open";
+  import { outdatedOf } from "$lib/components/server/outdated";
+  import { live } from "$lib/stores/live.svelte";
   import { project } from "$lib/stores/project.svelte";
   import { copyUrl, hostPort } from "$lib/stores/server.svelte";
   import type { ServerStatus } from "$lib/types";
@@ -27,7 +29,19 @@
   const url = $derived(status?.state === "running" ? status.url : null);
   const lanUrl = $derived(status?.state === "running" ? status.lanUrl : null);
 
-  const state = $derived.by(() => {
+  // Browser sources on an outdated browser: the notice's chunk, only once one connects.
+  const outdated = $derived(outdatedOf(status));
+  let Outdated = $state<typeof import("$lib/components/server/OutdatedBrowsers.svelte").default | null>(null);
+  $effect(() => {
+    if (!outdated.length || Outdated) return;
+    void import("$lib/components/server/OutdatedBrowsers.svelte").then(
+      (m) => (Outdated = m.default),
+      () => {},
+    );
+  });
+  const screenName = (id: string) => live.screens.get(id)?.screen.name ?? null;
+
+  const st = $derived.by(() => {
     switch (status?.state) {
       case "running":
         return { dot: "preview", text: "Running" } as const;
@@ -51,7 +65,7 @@
       <dt>Status</dt>
       <dd>
         <span class="status" class:warn={status?.state === "error"} role="status">
-          <TallyDot state={state.dot} />{state.text}
+          <TallyDot state={st.dot} />{st.text}
         </span>
       </dd>
     </div>
@@ -86,6 +100,7 @@
       <dd><span class="mono value">{port}</span></dd>
     </div>
   </dl>
+  {#if outdated.length && Outdated}<Outdated list={outdated} nameOf={screenName} />{/if}
   <a class="more vf" href="/settings#server" onclick={preferencesLink("server")}>
     Server preferences <ArrowRight size={14} aria-hidden="true" />
   </a>

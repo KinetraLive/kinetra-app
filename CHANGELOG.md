@@ -13,6 +13,10 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Kinetra's app icon now shows the same mark as its logo.
+
+Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
+
 Animate your templates on a timeline: open Motion in the template editor and pick any part of the graphic in the preview to give it an entrance and an exit. Choose from Fade, Slide, Rise, Pop, Wipe and Spin, drag the bars to time them, stagger list rows, and add a gentle loop while the graphic is on air. Scrub and play it right in the preview. In Advanced mode, open each part into keyframe lanes for position, scale, rotation, opacity and clip: drag keyframes, set exact values in px or %, pick easing per keyframe (including spring and bounce), add markers, and drag the graphic in the preview to set its position at the playhead. Each look keeps its own timeline, and it plays the same in OBS, vMix and Kinetra's outputs.
 
 ## Next stable release

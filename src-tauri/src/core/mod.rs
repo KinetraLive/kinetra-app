@@ -6,6 +6,7 @@ pub mod api_poll;
 pub mod assets;
 pub mod automation;
 pub mod backup;
+pub mod browsers;
 pub mod cloud;
 pub mod control_actions;
 pub mod control_api;

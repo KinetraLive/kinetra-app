@@ -343,6 +343,11 @@ except `data-each` and `data-limit` as described.
 **Allowed:** any CSS the output's Chromium-based browser source supports: layout, `color-mix()`,
 container units and queries, `@keyframes`, transitions, `:has()`, custom properties.
 
+**Browser floor: Chromium 105.** That is OBS 31 or newer (Chromium 127) and vMix's newest
+browser engine (V115 in vMix 29); OBS 30 and older and vMix's V103 engine are Chromium 103, which
+lacks container queries, so the built-in looks show wrong there. Kinetra notices a browser source
+below the floor when it connects and says so in Control and on the dashboard.
+
 **Forbidden** (not supported; built-in presets are tested against each):
 
 | Don't | Why |
