@@ -285,6 +285,10 @@ const SYNC_ALLOWED: &[&str] = &[
     "exit_app",
     "set_app_menu",
     "set_zoom",
+    // pop-out windows: a list in memory, or window calls
+    "close_popout",
+    "list_popouts",
+    "pop_in",
     "toggle_fullscreen",
     // cancels and flags
     "ai_cancel",

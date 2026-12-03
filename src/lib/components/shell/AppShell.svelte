@@ -20,6 +20,10 @@
   (SWITCH_STILL_MS) <html data-switching> turns off every CSS transition and animation in the app
   (owner's decision 2026-11-14; previews are iframes and keep theirs). The page goes
   through SimpleGate (Simple mode shows a hint instead of /flows).
+  In a pop-out window (`$lib/window-kind`: a page in its own window) there is no sidebar and no
+  top bar: PopHeader (a lazy chunk: the page's name and Pop in) takes the top bar's place, and when
+  the project changes a page of the old project's item goes to its section. The main window
+  follows a pop-out's Pop in (`navigate`).
 
   Props:
     children?: Snippet   the routed page
@@ -49,8 +53,14 @@
   import { remote } from "$lib/components/remote/state.svelte";
   import { setRemote } from "$remote";
   import { history as cloudHistory } from "$cloud";
+  import { isPopout } from "$lib/window-kind";
+  import { sectionRoot } from "./nav";
 
   let { children }: { children?: Snippet } = $props();
+
+  /** A pop-out window: the page alone (no sidebar, no top bar). */
+  const pop = isPopout();
+  const popHeader = pop ? import("./PopHeader.svelte") : null;
 
   let content: HTMLElement | undefined = $state();
   let pageEl: HTMLElement | undefined = $state();
@@ -150,6 +160,20 @@
     ),
   );
 
+  // Main: a pop-out's Pop in brings its page here.
+  onMount(() => (pop ? undefined : on("navigate", ({ route }) => void goto(route))));
+  // A pop-out: another project's item page goes to its section (as switching does in main).
+  let shownPath: string | null | undefined;
+  $effect(() => {
+    const path = project.current?.path ?? null;
+    if (!pop) return;
+    if (shownPath !== undefined && path && path !== shownPath) {
+      const root = sectionRoot(page.url.pathname);
+      if (root !== page.url.pathname) void goto(root);
+    }
+    if (path) shownPath = path;
+  });
+
   // Page switches don't animate: from the click until the new page has settled, every CSS
   // transition and animation in the app is off (app.css `[data-switching]`).
   let still: ReturnType<typeof setTimeout> | undefined;
@@ -174,12 +198,16 @@
   });
 </script>
 
-<div class="shell" data-sidebar={pinned ? "pinned" : "rail"}>
+<div class="shell" class:pop data-sidebar={pinned ? "pinned" : "rail"}>
   <div class="top">
-    <TopBar />
+    {#if popHeader}
+      {#await popHeader then { default: PopHeader }}<PopHeader pathname={page.url.pathname} />{/await}
+    {:else}
+      <TopBar />
+    {/if}
     {#if automationOff}<a class="auto-off vf" href="/control">Automation off</a>{/if}
   </div>
-  <Sidebar />
+  {#if !pop}<Sidebar />{/if}
   <main class="content" bind:this={content}>
     <!-- .page clips vertically; only .page-inner moves, so the entry slide never changes the
          scrollable height (a moving min-height:100% box briefly overflowed by --page-shift, a
@@ -207,6 +235,9 @@
   /* Pinning changes the column instantly (no width animation); hover expansion never does. */
   .shell[data-sidebar="pinned"] {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+  .shell.pop {
+    grid-template-columns: minmax(0, 1fr);
   }
   .top {
     display: grid;

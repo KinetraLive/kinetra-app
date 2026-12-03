@@ -7,6 +7,7 @@ mod menu;
 pub mod ndi;
 mod outputs;
 mod perf;
+mod popouts;
 mod power;
 #[cfg(windows)]
 pub mod preview;
@@ -128,6 +129,7 @@ pub fn run() {
         .manage(menu::MenuState::default())
         .manage(updates::PendingUpdate::default())
         .manage(close::CloseGuard::default())
+        .manage(popouts::Popouts::default())
         .on_menu_event(menu::on_menu_event)
         .on_window_event(|window, event| match event {
             // Output and Identify windows close only when Kinetra closes them (Alt+F4 does
@@ -143,6 +145,9 @@ pub fn run() {
                 api.prevent_close();
             }
             // Output windows would keep the app running without its main window.
+            WindowEvent::Destroyed if popouts::is_pop_label(window.label()) => {
+                popouts::on_destroyed(window.app_handle(), window.label());
+            }
             WindowEvent::Destroyed
                 if window.label() == commands::app::MAIN_WINDOW
                     && !MAIN_GONE.swap(true, std::sync::atomic::Ordering::SeqCst) =>
@@ -259,6 +264,14 @@ pub fn run() {
             state.cloud_init();
             state.cloud_start();
             t.step("license");
+            // Measuring probes (debug): every window off-screen and out of the taskbar.
+            if core::devprofile::windows_offscreen() {
+                if let Some(main) = app.get_webview_window(commands::app::MAIN_WINDOW) {
+                    let (x, y) = core::devprofile::OFFSCREEN_AT;
+                    let _ = main.set_position(tauri::PhysicalPosition::new(x, y));
+                    let _ = main.set_skip_taskbar(true);
+                }
+            }
             if let Some(main) = app.get_webview_window(commands::app::MAIN_WINDOW) {
                 if state.prefs().zoom.is_some() {
                     commands::app::apply_zoom(&main, state.prefs().zoom);
@@ -306,6 +319,12 @@ pub fn run() {
             commands::ai::ai_cancel,
             commands::ai::ai_jobs,
             commands::app::open_preferences,
+            popouts::open_popout,
+            popouts::list_popouts,
+            popouts::close_popout,
+            popouts::pop_in,
+            popouts::save_view,
+            popouts::open_view,
             commands::app::set_zoom,
             commands::app::toggle_fullscreen,
             commands::app::exit_app,

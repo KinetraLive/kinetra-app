@@ -22,7 +22,7 @@
     onautosettings: (id: string, auto: AutoAdvance) => void
 -->
 <script lang="ts" module>
-  import type { Component } from "svelte";
+  import type { Component, Snippet } from "svelte";
   import type { AutoAdvance, PollConn, SourceSummary } from "$lib/types";
 
   /** Milliseconds until `nextAt` (server epoch ms), never negative. */
@@ -105,7 +105,10 @@
     onauto,
     onautosettings,
     onapi,
+    actions,
   }: {
+    /** Header buttons (the panel's Pop out). */
+    actions?: Snippet;
     sources: readonly SourceSummary[];
     onstep: (id: string, delta: number) => void;
     autoOf: (s: SourceSummary) => AutoAdvance;
@@ -161,7 +164,10 @@
 </script>
 
 <section class="strip" aria-labelledby="{uid}-title">
-  <h2 class="section-label head" id="{uid}-title">Sources</h2>
+  <div class="head">
+    <h2 class="section-label" id="{uid}-title">Sources</h2>
+    {@render actions?.()}
+  </div>
   <ul class="list">
     {#each sources as s (s.id)}
       {@const row = rowPreview(s)}
@@ -301,9 +307,13 @@
     flex-direction: column;
     border-top: 1px solid var(--line);
   }
+  .head h2 {
+    margin: 0;
+  }
   .head {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     min-height: calc(var(--row-h) + var(--s-2));
     margin: 0;
     padding: var(--s-1) var(--s-3);

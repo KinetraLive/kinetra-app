@@ -89,6 +89,10 @@ pub mod names {
     pub const PREFS_SECTION: &str = "prefs-section";
     /// Payload: `UpdateProgress` while installing an update (≤ 10 per second).
     pub const UPDATE_PROGRESS: &str = "update-progress";
+    /// Payload: `PopoutInfo[]` when a pop-out window opened or closed.
+    pub const POPOUTS_CHANGED: &str = "popouts-changed";
+    /// To the main window: go to `{route}` (a pop-out’s Pop in).
+    pub const NAVIGATE: &str = "navigate";
     /// An update the automatic check found, offered once nothing is on air (`UpdateCheck`).
     pub const UPDATE_AVAILABLE: &str = "update-available";
     /// The first start after an update installed from Kinetra: its notes, once nothing is on

@@ -19,6 +19,7 @@
   import { onAirCount, type ControlCtl } from "./control.svelte";
   import LayerRow, { lazy } from "./LayerRow.svelte";
   import { loadSourcesStrip, type SourcesStripProps } from "./strips";
+  import PopOutButton from "./PopOutButton.svelte";
 
   let { ctl, view }: { ctl: ControlCtl; view: LiveScreenView } = $props();
 
@@ -72,6 +73,7 @@
       {#snippet icon()}<PencilRuler size={14} />{/snippet}
       Layout
     </Button>
+    <PopOutButton panel="layers" screen={id} name={view.screen.name} />
   </header>
 
   {#if rows.length === 0}
@@ -102,7 +104,9 @@
       onauto={ctl.setAutoOn}
       onautosettings={ctl.setAutoSettings}
       onapi={ctl.putSource}
-    />
+    >
+      {#snippet actions()}<PopOutButton panel="sources" screen={id} name={view.screen.name} />{/snippet}
+    </SourcesStrip>
   {/if}
 </section>
 

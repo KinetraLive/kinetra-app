@@ -324,6 +324,8 @@ export interface Prefs {
   cloud?: CloudPrefs;
   /** Remote control on this machine. Absent = defaults. */
   remote?: RemotePrefs;
+  /** Saved views (main window + pop-outs with their places) on this machine. Absent = none. */
+  views?: ViewsPrefs;
   /** Automatic update checks and the update popup on this machine. Absent = defaults. */
   updates?: UpdatePrefs;
 }
@@ -956,6 +958,7 @@ export type PreferenceSectionId =
   | "general"
   | "appearance"
   | "outputs"
+  | "views"
   | "network"
   | "license"
   | "cloud"
@@ -964,6 +967,52 @@ export type PreferenceSectionId =
   | "about";
 
 // ---- Updates (tauri-plugin-updater; check is manual) ----
+
+// ---- Pop-out windows (core/views.rs, src-tauri/src/popouts.rs) ----
+
+/** A Control part that pops out on its own, for one screen. */
+export type PopPanel = "monitor" | "cues" | "layers" | "sources";
+
+/** What a pop-out window shows: a page, or a Control part for one screen. */
+export type PopSpec = { kind: "page"; route: string } | { kind: PopPanel; screen: string };
+
+/** An open pop-out window (`list_popouts`, `popouts-changed`). */
+export interface PopoutInfo {
+  /** The window's label (`pop-…`). */
+  label: string;
+  spec: PopSpec;
+  /** The page's name (the window title before " · Kinetra"). */
+  title: string;
+}
+
+/** Most pop-out windows open at once (`core::views::POPOUTS_MAX`). */
+export const POPOUTS_MAX = 8;
+/** Most saved views and their name length (`core::views`). */
+export const VIEWS_MAX = 16;
+export const VIEW_NAME_MAX = 40;
+
+/** `Prefs.views`. */
+export interface ViewsPrefs {
+  list: SavedView[];
+  /** The view that opens when Kinetra starts (once the first project is open). */
+  startup?: string | null;
+}
+export interface SavedView {
+  id: string;
+  name: string;
+  main: { route: string; place: WindowPlace };
+  windows: { spec: PopSpec; title: string; place: WindowPlace }[];
+}
+/** A window's display and outer rect relative to it (physical px). */
+export interface WindowPlace {
+  display: { id: string; edidKey: string; w: number; h: number } | null;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  maximized: boolean;
+  fullscreen: boolean;
+}
 
 export interface UpdateCheck {
   /** A newer version exists on this build's channel. */

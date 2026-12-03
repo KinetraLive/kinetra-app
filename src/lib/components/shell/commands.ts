@@ -8,6 +8,7 @@ import type { Command } from "$lib/commands/registry.svelte";
 import { applyStyleCommand } from "$lib/components/styles/command.svelte";
 import { theme } from "$lib/stores/theme.svelte";
 import { navCommands, toggleSidebarPin } from "./nav";
+import { canPopOut, popOutPage } from "./popout";
 
 export interface ShellActions {
   openPalette: () => void;
@@ -35,6 +36,14 @@ export function shellCommands(a: ShellActions): Command[] {
       run: a.openPalette,
     },
     ...navCommands(a.go),
+    {
+      id: "view.popOut",
+      title: "Pop out this page",
+      section: "goto",
+      keywords: ["window", "pop out", "detach", "second screen"],
+      when: (ctx) => ctx.project && canPopOut(location.pathname),
+      run: () => void popOutPage(location.pathname),
+    },
     { id: "shell.theme", title: "Toggle light / dark theme", section: "settings", scope: "setting", run: () => theme.toggle() },
     {
       id: "shell.pin",

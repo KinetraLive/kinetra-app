@@ -58,6 +58,9 @@ export function routeOf(pathname: string): RouteName {
     case "settings":
     case "dashboard":
       return a;
+    // A Control part in a pop-out window (/pop/<part>/<screen>): Control's commands and keys.
+    case "pop":
+      return "control";
     default:
       return "dashboard";
   }
@@ -277,6 +280,13 @@ let followUpOpener: ((id: string) => void) | null = null;
 /** The shell's way to show a command's follow-up step when its key is pressed (the palette). */
 export function setFollowUpOpener(open: ((id: string) => void) | null): void {
   followUpOpener = open;
+}
+
+/** Shows command `id`'s follow-up step in the palette (a menu click on such a command). */
+export function openFollowUp(id: string): boolean {
+  if (!followUpOpener) return false;
+  followUpOpener(id);
+  return true;
 }
 
 let paused = 0;

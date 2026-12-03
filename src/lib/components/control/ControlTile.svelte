@@ -22,6 +22,7 @@
 -->
 <script lang="ts">
   import { revealOnLoad } from "$lib/components/live/reveal";
+  import PopOutButton from "./PopOutButton.svelte";
   import type { Attachment } from "svelte/attachments";
   import Button from "$lib/components/Button.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
@@ -90,6 +91,7 @@
       <Button size="sm" variant="ghost" disabled={count === 0} onclick={onclear} aria-label="Clear {info.name}">
         Clear
       </Button>
+      <PopOutButton panel="monitor" screen={info.id} name={info.name} />
     </span>
   </div>
 </article>

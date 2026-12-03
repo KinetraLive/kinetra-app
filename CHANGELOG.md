@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Pop out any page into its own window, or just part of Control for one screen: its Program monitor, its layers, its cues or its sources. Put them on another monitor, then save the whole desk as a view (View › Views › Save view…). One click on a view brings every window back to its place, and a view can open by itself when Kinetra starts.
+
 Kinetra's app icon now shows the same mark as its logo.
 
 Animate your templates on a timeline: open Motion in the template editor and pick any part of the graphic in the preview to give it an entrance and an exit. Choose from Fade, Slide, Rise, Pop, Wipe and Spin, drag the bars to time them, stagger list rows, and add a gentle loop while the graphic is on air. Scrub and play it right in the preview. In Advanced mode, open each part into keyframe lanes for position, scale, rotation, opacity and clip: drag keyframes, set exact values in px or %, pick easing per keyframe (including spring and bounce), add markers, and drag the graphic in the preview to set its position at the playhead. Each look keeps its own timeline, and it plays the same in OBS, vMix and Kinetra's outputs.

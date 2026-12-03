@@ -3,7 +3,8 @@
   switcher · flexible space · cloud backup's chip (only in builds with cloud backup and while the
   open project backs up or restores: a lazy chunk that also hosts the version history; `$cloud`) ·
   remote control's chip (only in builds with remote control and while
-  it is on: a lazy chunk with its panel; `$remote`) · output server status · theme toggle. Watches remote control (`remote`: the view and
+  it is on: a lazy chunk with its panel; `$remote`) · output server status · Pop out (this page
+  in its own window, ./popout.ts) · theme toggle. Watches remote control (`remote`: the view and
   the cue list's position, which Control's cue strip reads) on every app page.
 
   Server status is a tally dot + text, never the program (on-air) colour:
@@ -16,6 +17,8 @@
 -->
 <script lang="ts">
   import Copy from "lucide-svelte/icons/copy";
+  import SquareArrowOutUpRight from "lucide-svelte/icons/square-arrow-out-up-right";
+  import { page } from "$app/state";
   import IconButton from "$lib/components/IconButton.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
@@ -24,6 +27,7 @@
   import { preferencesLink } from "$lib/components/settings/open";
   import Logo from "./Logo.svelte";
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
+  import { canPopOut, popOutPage } from "./popout";
   import { remote } from "$lib/components/remote/state.svelte";
   import { loadChip } from "$remote";
   import { loadTopBar } from "$cloud";
@@ -80,6 +84,11 @@
         </Tooltip>
       {/if}
     </div>
+    {#if canPopOut(page.url.pathname)}
+      <IconButton label="Pop out this page" onclick={() => void popOutPage(page.url.pathname)}>
+        <SquareArrowOutUpRight size={16} />
+      </IconButton>
+    {/if}
     <ThemeToggle />
   </div>
 </header>

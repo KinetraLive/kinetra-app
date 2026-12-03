@@ -1,7 +1,7 @@
 // Lazy chunks of Control's side panel, each loaded on first use and cached (a failed load is
 // retried next time): the Automation strip and the sources strip.
 
-import type { Component } from "svelte";
+import type { Component, Snippet } from "svelte";
 import type { AutoAdvance, SourceSummary } from "$lib/types";
 import type { ControlCtl } from "./control.svelte";
 import type MenuComponent from "./Menu.svelte";
@@ -23,6 +23,8 @@ export type SourcesStripProps = {
   onautosettings: (id: string, auto: AutoAdvance) => void;
   /** An API source's Retry / Pause reply. */
   onapi?: (s: SourceSummary) => void;
+  /** Header buttons (the panel's Pop out). */
+  actions?: Snippet;
 };
 
 function cached<P extends Record<string, unknown>>(load: () => Promise<{ default: unknown }>) {

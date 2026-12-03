@@ -63,6 +63,8 @@ fn defaults_keeping_mode(state: &AppState) -> Prefs {
     let now = state.prefs();
     let mut p = Prefs {
         ui_mode: now.ui_mode,
+        // Saved views are this computer's desk, not a preference.
+        views: now.views,
         ..Prefs::default()
     };
     p.updates.dismissed = now.updates.dismissed;

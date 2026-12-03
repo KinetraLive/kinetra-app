@@ -31,6 +31,7 @@
   import { flowHotkey, flowHotkeyKey } from "./hotkeys";
   import { remote } from "$lib/components/remote/state.svelte";
   import { lazy } from "./LayerRow.svelte";
+  import PopOutButton from "./PopOutButton.svelte";
 
   let { ctl }: { ctl: ControlCtl } = $props();
 
@@ -49,6 +50,7 @@
         <Button size="sm" variant="ghost" onclick={newCue}>New cue</Button>
       </span>
     {/if}
+    {#if ctl.selected}<PopOutButton panel="cues" screen={ctl.selected.screen.id} name={ctl.selected.screen.name} />{/if}
   </header>
   {#if ctl.flows.loaded && ctl.flows.cues.length === 0}
     <div class="empty">

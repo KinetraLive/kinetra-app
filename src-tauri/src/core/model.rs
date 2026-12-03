@@ -704,9 +704,82 @@ pub struct Prefs {
     /// Remote control on this machine. Omitted while default.
     #[serde(skip_serializing_if = "RemotePrefs::is_default")]
     pub remote: RemotePrefs,
+    /// Saved views (the main window and pop-outs with their places; `core::views`), per
+    /// computer. Omitted while empty.
+    #[serde(skip_serializing_if = "ViewsPrefs::is_empty")]
+    pub views: ViewsPrefs,
     /// Automatic update checks on this machine. Omitted while default.
     #[serde(skip_serializing_if = "UpdatePrefs::is_default")]
     pub updates: UpdatePrefs,
+}
+
+/// `Prefs.views`: saved desk layouts (`core::views`, `src-tauri/src/popouts.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ViewsPrefs {
+    /// ≤ `VIEWS_MAX`, in the operator's order.
+    pub list: Vec<SavedView>,
+    /// The view that opens when Kinetra starts (once the first project is open).
+    pub startup: Option<String>,
+}
+
+impl ViewsPrefs {
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty() && self.startup.is_none()
+    }
+}
+
+/// One saved view: the main window's page and place, and the pop-outs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedView {
+    pub id: String,
+    /// 1–40 characters.
+    pub name: String,
+    pub main: MainPlace,
+    /// ≤ `POPOUTS_MAX`.
+    #[serde(default)]
+    pub windows: Vec<SavedPopout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MainPlace {
+    /// One of the app's pages (`core::views::valid_route`).
+    pub route: String,
+    pub place: WindowPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPopout {
+    pub spec: PopSpec,
+    pub title: String,
+    pub place: WindowPlace,
+}
+
+/// Where a window was: its display and its outer rect relative to that display (physical px).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowPlace {
+    pub display: Option<DisplayRef>,
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub maximized: bool,
+    pub fullscreen: bool,
+}
+
+/// A display as a saved view names it (matched like display outputs: the id, then the EDID key
+/// and the same size).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DisplayRef {
+    pub id: String,
+    pub edid_key: String,
+    pub w: u32,
+    pub h: u32,
 }
 
 /// `Prefs.updates`: automatic update checks (`src-tauri/src/updates.rs`) and the update popup.
@@ -1846,6 +1919,33 @@ pub enum MenuPredefined {
 }
 
 // ---- Updates ---------------------------------------------------------------------------------
+
+/// What a pop-out window shows (`core::views`, `src-tauri/src/popouts.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PopSpec {
+    /// One of the app's pages (`core::views::valid_route`), without the sidebar.
+    Page { route: String },
+    /// A screen's Program (Preview and Program in Studio mode), nothing else.
+    Monitor { screen: String },
+    /// The cue buttons for a screen (Control's cue strip).
+    Cues { screen: String },
+    /// A screen's layers with Take / Clear and their fields (Control's right panel).
+    Layers { screen: String },
+    /// The sources a screen's layers are bound to (Control's sources strip).
+    Sources { screen: String },
+}
+
+/// An open pop-out window (`list_popouts`, `popouts-changed`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PopoutInfo {
+    /// The window's label (`pop-…`).
+    pub label: String,
+    pub spec: PopSpec,
+    /// The page's name (the window's title before " · Kinetra").
+    pub title: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

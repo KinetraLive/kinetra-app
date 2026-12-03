@@ -20,6 +20,12 @@
 // linear flow editor is a lazy chunk opened through `flowEditor`. Automation off is
 // `ui.automationOff`, written through uiState (the backend reacts to the saved value).
 //
+// In a pop-out window (`$lib/window-kind`) the layout choices of WINDOW_LAYOUT_KEYS (selected
+// screen, view, columns, hidden screens, panel width) stay in this window: never written to
+// ui-state.json, so a popped-out Control can show another screen than the main one. A choice not
+// made here yet follows the project's. Everything else (live edit, Automation off, hotkeys,
+// Studio mode) is shared by every window.
+//
 // Studio mode (Preview / Program): `studio` (./studio/studio.svelte.ts). While it is on, Ctrl+Enter
 // takes the selected screen's Preview (Ctrl+Shift+Enter as a cut; registry commands, never while
 // typing) and a layer's F-key cues it in or out of Preview instead of taking it.
@@ -64,6 +70,11 @@ import { LayerEdits } from "./edits";
 import { StudioCtl } from "./studio/studio.svelte";
 import { commandOfProjectKey, setKeys } from "$lib/commands/bindings.svelte";
 import { captureAction, hotkeyKey, splitHotkeyKey, toggleDecision } from "./hotkeys";
+import { isPopout } from "$lib/window-kind";
+
+/** Control's layout choices a pop-out window keeps to itself. */
+export const WINDOW_LAYOUT_KEYS = ["view", "gridColumns", "selectedScreenId", "hiddenScreenIds", "panelWidth"] as const;
+export type WindowLayout = Partial<Pick<ControlViewState, (typeof WINDOW_LAYOUT_KEYS)[number]>>;
 
 /** What "Auto" turns on with when a source has no settings yet. */
 export const DEFAULT_AUTO: AutoAdvance = { everyMs: 5000, loop: true, transition: "update" };
@@ -116,8 +127,25 @@ export function onAirCount(view: LiveScreenView): number {
 
 
 export class ControlCtl {
-  /** The saved Control layout (defaults until the project's ui-state loaded). */
-  ui = $derived<ControlViewState>(uiState.value?.control ?? DEFAULT_CONTROL);
+  /** A pop-out window's own layout choices (null in the main window: they are the project's). */
+  #local = $state.raw<WindowLayout | null>(null);
+  /** The Control layout: the project's (defaults until its ui-state loaded), with this window's
+   *  own choices on top in a pop-out. */
+  ui = $derived<ControlViewState>(
+    this.#local ? { ...(uiState.value?.control ?? DEFAULT_CONTROL), ...this.#local } : (uiState.value?.control ?? DEFAULT_CONTROL),
+  );
+
+  /** `local`: keep the layout choices in this window (default: in a pop-out window). `screen`:
+   *  pinned to that screen (a popped-out Control part), hidden or not. */
+  constructor(opts: { local?: boolean; screen?: string } = {}) {
+    if (opts.screen) this.#local = { selectedScreenId: opts.screen, hiddenScreenIds: [] };
+    else if (opts.local ?? isPopout()) this.#local = {};
+  }
+
+  /** This window's own layout choices (a pop-out's, for its saved view); null in main. */
+  get windowLayout(): WindowLayout | null {
+    return this.#local;
+  }
 
   /** The user's screens in the backend's order. */
   screens = $derived(live.list.filter((v) => isUserScreen(v.screen.id)));
@@ -245,6 +273,15 @@ export class ControlCtl {
   // ---- Layout (uiState) --------------------------------------------------------------------------
 
   async #setControl(patch: Partial<ControlViewState>, what: string): Promise<void> {
+    if (this.#local) {
+      const mine: Record<string, unknown> = {};
+      const shared: Record<string, unknown> = {};
+      for (const [k, val] of Object.entries(patch))
+        ((WINDOW_LAYOUT_KEYS as readonly string[]).includes(k) ? mine : shared)[k] = val;
+      if (Object.keys(mine).length) this.#local = { ...this.#local, ...mine };
+      if (!Object.keys(shared).length) return;
+      patch = shared as Partial<ControlViewState>;
+    }
     const v = uiState.value;
     if (!v) return;
     try {

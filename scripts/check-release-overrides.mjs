@@ -17,6 +17,7 @@ export const OVERRIDES = [
   "set_test_license",
   "load_unchecked_for_tests",
   "dev_profile",
+  "offscreen_windows",
   "extra_trusted_keys",
   "corrupt_downloads",
   "update_test_feed",

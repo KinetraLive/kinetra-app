@@ -134,6 +134,8 @@ export interface EventPayloads {
   "prefs-section": { section: string };
   /** Installing an update. */
   "update-progress": import("../types").UpdateProgress;
+  "popouts-changed": import("../types").PopoutInfo[];
+  navigate: { route: string };
   /** An update the automatic check found, offered once nothing is on air (main window popup). */
   "update-available": import("../types").UpdateCheck;
   "whats-new": import("../types").InstalledUpdate;

@@ -342,6 +342,7 @@ pub fn clamp_prefs(mut p: Prefs) -> Prefs {
         .remote
         .preview_streams
         .clamp(*PREVIEW_STREAMS.start(), *PREVIEW_STREAMS.end());
+    p.views = crate::core::views::clamp_views(std::mem::take(&mut p.views));
     p.updates.dismissed = p
         .updates
         .dismissed
