@@ -304,6 +304,8 @@ const SYNC_ALLOWED: &[&str] = &[
     "current_project",
     "dismiss_update",
     "update_offer",
+    "whats_new",
+    "dismiss_whats_new",
     "get_controls",
     "get_panel",
     "get_prefs",
