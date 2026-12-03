@@ -280,6 +280,7 @@ fn template_video_hub(video: &str) -> LiveHub {
             },
         ],
         design: None,
+        motion_css: String::new(),
     });
     l.content.fields = [("clip".into(), video.into()), ("title".into(), "A".into())].into();
     let hub = LiveHub::default();

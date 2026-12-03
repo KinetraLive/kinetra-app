@@ -193,6 +193,8 @@ pub fn update(project: &Path, id: &str) -> TemplateResult<TemplateDoc> {
 
     for (variant, html, css) in &looks {
         templates::write_look(&dir, variant, html, css)?;
+        // The look's timeline stays and follows the new HTML.
+        templates::recompile_motion(&dir, variant, html, css)?;
     }
     templates::save_file(&dir, &mut file)?;
     templates::doc_of(id, &dir, file)
@@ -215,6 +217,7 @@ pub fn restore(project: &Path, id: &str, snapshot: &Path) -> TemplateResult<Temp
     templates::validate_variants(&file.meta, &mut list)?;
     for v in &old.variants {
         templates::write_look(&dir, &v.id, &v.html, &v.css)?;
+        templates::put_motion(&dir, &v.id, v.motion.as_ref(), &v.html, &v.css)?;
     }
     let vdir = dir.join(VARIANTS_DIR);
     if let Ok(entries) = fs::read_dir(&vdir) {

@@ -1,5 +1,6 @@
 // Browser-source entry: /screen/<id> → WebSocket /ws?screen=<id>;
 // /screen/<id>/preview → /ws?screen=<id>&bus=preview (layers shown settled).
+// `?edit=1` (the template editor's preview) loads the `edit` chunk: scrub, pick, report.
 // `?output=<id>` (a Kinetra display output window) loads the `output` chunk: fit, background,
 // key and dual (fill + key) from one connection. `?mute=1` (the app's own previews) is forwarded
 // to the WebSocket: such a connection never counts toward media readiness. `?cap=1` (an NDI
@@ -41,6 +42,8 @@ function start() {
   else {
     const app = new App(new Stage(document.body), unknown, q.get("mute") == "1");
     go((m) => app.handle(m));
+    // The template editor's preview: scrub, pick, report (its own chunk).
+    if (q.get("edit") == "1") import("./edit").then((e) => e.edit(app), console.warn);
   }
 }
 

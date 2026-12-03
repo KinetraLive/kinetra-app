@@ -193,3 +193,40 @@ fn a_tweak_sends_samples_as_defaults() {
         ])
     );
 }
+
+#[test]
+fn a_tweak_sends_no_timelines_and_gives_them_back_to_the_looks_still_there() {
+    let mut package = json!({
+        "manifest": {"name": "Strap"},
+        "files": {
+            "classic": {"html": "<div></div>", "css": "", "motion": {"schemaVersion": 1, "elements": []}, "motionCss": "x"},
+            "frame": {"html": "<div></div>", "css": "", "motion": {"schemaVersion": 1, "fps": 25, "elements": []}},
+            "plain": {"html": "<div></div>", "css": ""}
+        }
+    });
+    let motions = take_motion(&mut package);
+    assert_eq!(motions.keys().collect::<Vec<_>>(), ["classic", "frame"]);
+    for f in package["files"].as_object().unwrap().values() {
+        assert!(
+            f.get("motion").is_none() && f.get("motionCss").is_none(),
+            "{f}"
+        );
+    }
+    // The result dropped `frame`, added `bold`, and passed `classic` through with its own.
+    let mut result = json!({
+        "manifest": {"name": "Strap"},
+        "files": {
+            "classic": {"html": "<b></b>", "css": "", "motion": {"schemaVersion": 1, "fps": 30, "elements": []}},
+            "plain": {"html": "<b></b>", "css": ""},
+            "bold": {"html": "<b></b>", "css": ""}
+        }
+    });
+    restore_motion(&mut result, &motions);
+    assert_eq!(
+        result["files"]["classic"]["motion"]["fps"], 30,
+        "a timeline the server sent wins"
+    );
+    assert!(result["files"]["plain"].get("motion").is_none());
+    assert!(result["files"]["bold"].get("motion").is_none());
+    assert!(result["files"].get("frame").is_none());
+}

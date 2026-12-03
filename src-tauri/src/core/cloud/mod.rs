@@ -9,3 +9,4 @@ pub mod machine;
 pub mod projects;
 pub mod service;
 pub mod trial;
+pub mod trial_mark;

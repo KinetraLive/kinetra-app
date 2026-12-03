@@ -2030,7 +2030,7 @@ pub struct TemplateMeta {
     /// `None` = none (omitted from the file).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<TemplateDesign>,
-    /// Made with AI during the Pro trial (`core::trial_mark`): without Pro AI the template can't be
+    /// Made with AI during the Pro trial (`core::cloud::trial_mark`): without Pro AI the template can't be
     /// edited and shows a trial mark on air. Set only by the AI import; saves keep the value on
     /// disk. Omitted when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2072,8 +2072,9 @@ pub struct TemplateVariant {
     pub vars: crate::core::protocol::Fields,
 }
 
-/// A variant with its look (`variants/<id>/template.html` + `template.css`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A variant with its look (`variants/<id>/template.html` + `template.css`, optionally the
+/// timeline `motion.json` and its compiled `motion.css`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VariantDoc {
     pub id: String,
@@ -2082,6 +2083,20 @@ pub struct VariantDoc {
     pub vars: crate::core::protocol::Fields,
     pub html: String,
     pub css: String,
+    /// The look's timeline. On a save, absent keeps the one on disk; a timeline without
+    /// animated elements removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<crate::core::motion::MotionDoc>,
+    /// The compiled timeline as on disk (read only: saves recompile from `motion`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub motion_css: String,
+}
+
+impl VariantDoc {
+    /// The CSS renderers get (`core::motion::join_css`).
+    pub fn wire_css(&self) -> String {
+        crate::core::motion::join_css(&self.css, &self.motion_css)
+    }
 }
 
 /// How an on-air layer changes variant (live edit `immediate`, automation).
@@ -2223,6 +2238,8 @@ pub struct TemplateDraft {
     /// `null` as "absent", so the editor couldn't switch auto-out off.
     #[serde(deserialize_with = "present")]
     pub auto_out_ms: Option<Option<u32>>,
+    /// The edited look's timeline draft (compiled against the draft's HTML, else the layer's).
+    pub motion: Option<crate::core::motion::MotionDoc>,
 }
 
 // ---- Screens (screens/<id>.json) ------------------------------------------------------------

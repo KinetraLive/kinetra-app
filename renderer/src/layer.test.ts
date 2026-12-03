@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Layer, compile, outDuration, parseTimes, safeAttr, styleVal, useWebImages, viaKinetra } from "./layer";
+import { Layer, afterAnim, compile, outDuration, parseTimes, safeAttr, styleVal, useWebImages, viaKinetra } from "./layer";
 import type { FieldType, Fields, WireLayer } from "./protocol";
 
 function render(html: string, fields: Fields, types: Record<string, FieldType> = {}) {
@@ -322,5 +322,34 @@ describe("Layer", () => {
     expect(l.root).toBeNull();
     l.setState("out");
     expect(stage.contains(l.host)).toBe(false);
+  });
+});
+
+describe("afterAnim with endless animations", () => {
+  it("waits only for the finite ones: a hold loop never keeps a layer", async () => {
+    const el = document.createElement("div");
+    let finish = () => {};
+    const finished = new Promise<void>((r) => (finish = r));
+    (el as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [
+      { finished, effect: { getComputedTiming: () => ({ iterations: 1 }) } },
+      { finished: new Promise(() => {}), effect: { getComputedTiming: () => ({ iterations: Infinity }) } },
+    ];
+    const done = vi.fn();
+    afterAnim(el, done);
+    expect(done).not.toHaveBeenCalled();
+    finish();
+    await finished;
+    await Promise.resolve();
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("only endless animations running: done at once", () => {
+    const el = document.createElement("div");
+    (el as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [
+      { finished: new Promise(() => {}), effect: { getComputedTiming: () => ({ iterations: Infinity }) } },
+    ];
+    const done = vi.fn();
+    afterAnim(el, done);
+    expect(done).toHaveBeenCalledOnce();
   });
 });

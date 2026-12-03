@@ -169,6 +169,9 @@ pub fn check_css(css: &str) -> Vec<String> {
         ("expression(", "CSS expressions"),
         ("-moz-binding", "CSS bindings"),
         ("behavior:", "CSS behaviors"),
+        // Invalid inside the `@layer` block a look with motion is wrapped in (`core::motion`).
+        ("@charset", "@charset"),
+        ("@namespace", "@namespace"),
     ] {
         if compact.contains(needle) {
             out.push(what.to_string());
@@ -226,5 +229,17 @@ mod tests {
         assert!(!check_css("@font-face{font-family:x}").is_empty());
         assert!(!check_css("@IMPORT 'x';").is_empty());
         assert!(!check_css(".a{width:expression(alert(1))}").is_empty());
+        // Invalid inside the layer a look with motion is wrapped in.
+        assert_eq!(check_css("@charset \"utf-8\"; .a{}"), ["@charset"]);
+        assert_eq!(
+            check_css("@NAMESPACE svg url(x);"),
+            ["url() (images come through image fields)", "@namespace"]
+        );
+        assert_eq!(
+            check_css("@namespace svg \"http://www.w3.org/2000/svg\";"),
+            ["@namespace"]
+        );
+        // Other at-rules nest in a layer and stay allowed.
+        assert!(check_css("@layer a{.x{}} @media (min-width:1px){.y{}} @supports (x:y){} @container (width>1px){}").is_empty());
     }
 }

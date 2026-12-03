@@ -44,6 +44,7 @@ use crate::core::model::{
     DESIGN_SIZE_RANGE, TEMPLATE_CSS_MAX, TEMPLATE_FIELDS_MAX, TEMPLATE_HTML_MAX,
     TEMPLATE_VARIABLES_MAX, TEMPLATE_VARIANTS_MAX, VARIANT_NAME_MAX,
 };
+use crate::core::motion::{self, MotionDoc};
 use crate::core::persist::{self, PersistError, Store};
 use crate::core::presets;
 use crate::core::protocol::{FieldType, Fields};
@@ -152,6 +153,9 @@ pub enum TemplateError {
     Io { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Live(#[from] LiveError),
+    /// A look's timeline (`core::motion`).
+    #[error("Motion: {0}")]
+    Motion(#[from] crate::core::motion::MotionError),
 }
 
 impl From<TemplateError> for AppError {
@@ -687,6 +691,8 @@ fn single_variant(meta: &mut TemplateMeta, html: String, css: String) -> Vec<Var
         vars: Fields::new(),
         html,
         css,
+        motion: None,
+        motion_css: String::new(),
     }]
 }
 
@@ -789,18 +795,149 @@ fn read_look(dir: &Path, variant: &str) -> TemplateResult<(String, String)> {
     ))
 }
 
+/// A look's timeline as on disk: `motion.json` (`None` when missing, unreadable or from a newer
+/// Kinetra; a newer one is never overwritten, see [`sync_motion`]) and the compiled `motion.css`
+/// (what goes on air; never compiled here).
+fn read_motion(dir: &Path, variant: &str) -> TemplateResult<(Option<MotionDoc>, String)> {
+    let from = look_dir(dir, variant);
+    let path = from.join(motion::MOTION_FILE);
+    let doc = match fs::read(&path) {
+        Ok(bytes) => match serde_json::from_slice::<MotionDoc>(&bytes) {
+            Ok(d) if d.schema_version <= motion::MOTION_SCHEMA => Some(d),
+            Ok(_) => None,
+            Err(e) => {
+                tracing::warn!("{}: unreadable timeline ({e})", fsx::display_path(&path));
+                None
+            }
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(io_err(&path)(e)),
+    };
+    Ok((doc, read_text(&from.join(motion::MOTION_CSS_FILE))?))
+}
+
+/// A look's HTML, CSS and timeline.
+fn read_variant(dir: &Path, v: TemplateVariant) -> TemplateResult<VariantDoc> {
+    let (html, css) = read_look(dir, &v.id)?;
+    let (motion, motion_css) = read_motion(dir, &v.id)?;
+    Ok(VariantDoc {
+        id: v.id,
+        name: v.name,
+        vars: v.vars,
+        html,
+        css,
+        motion,
+        motion_css,
+    })
+}
+
+/// Brings a look's motion files in line with `doc` compiled against `html`: an empty timeline
+/// removes them; otherwise `motion.json` and `motion.css` are written when they differ. Refuses
+/// to overwrite a `motion.json` from a newer Kinetra. The joined CSS must fit the CSS limit.
+/// Returns the compiled CSS and the orphans (names the HTML lacks).
+pub(crate) fn sync_motion(
+    vdir: &Path,
+    doc: &MotionDoc,
+    html: &str,
+    css: &str,
+) -> TemplateResult<motion::Compiled> {
+    let json_path = vdir.join(motion::MOTION_FILE);
+    let css_path = vdir.join(motion::MOTION_CSS_FILE);
+    if let Ok(bytes) = fs::read(&json_path) {
+        let newer = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("schemaVersion").and_then(serde_json::Value::as_u64))
+            .is_some_and(|n| n > u64::from(motion::MOTION_SCHEMA));
+        if newer {
+            return Err(motion::MotionError::NewerVersion.into());
+        }
+    }
+    if doc.is_empty() {
+        for p in [&json_path, &css_path] {
+            if p.exists() {
+                fsx::remove_file_own(p).map_err(io_err(p))?;
+            }
+        }
+        return Ok(motion::Compiled {
+            css: String::new(),
+            orphans: motion::orphans(doc, html),
+        });
+    }
+    let compiled = motion::compile(doc, html)?;
+    validate_css(&motion::join_css(css, &compiled.css))?;
+    let mut json = serde_json::to_string_pretty(doc)
+        .map_err(|e| TemplateError::Unsafe(format!("an unreadable timeline ({e})")))?;
+    json.push('\n');
+    if json.len() > motion::MOTION_JSON_MAX {
+        return Err(TemplateError::TooLarge {
+            what: "Timeline",
+            size: json.len(),
+            max: motion::MOTION_JSON_MAX,
+        });
+    }
+    fs::create_dir_all(vdir).map_err(io_err(vdir))?;
+    for (path, text) in [
+        (&json_path, json.as_str()),
+        (&css_path, compiled.css.as_str()),
+    ] {
+        if fs::read_to_string(path).ok().as_deref() != Some(text) {
+            fsx::write_bytes_atomic(path, text.as_bytes()).map_err(io_err(path))?;
+        }
+    }
+    Ok(compiled)
+}
+
+/// Recompiles a look's timeline on disk against its (new) HTML: preset updates replace the HTML
+/// and CSS and keep the timeline (names that vanished become orphans).
+pub(crate) fn recompile_motion(
+    dir: &Path,
+    variant: &str,
+    html: &str,
+    css: &str,
+) -> TemplateResult<()> {
+    if let (Some(m), _) = read_motion(dir, variant)? {
+        sync_motion(&variant_dir(dir, variant), &m, html, css)?;
+    }
+    Ok(())
+}
+
+/// Puts a look's timeline as `motion` (`None` removes the motion files): restoring a backup.
+pub(crate) fn put_motion(
+    dir: &Path,
+    variant: &str,
+    motion: Option<&MotionDoc>,
+    html: &str,
+    css: &str,
+) -> TemplateResult<()> {
+    let empty = MotionDoc::default();
+    sync_motion(
+        &variant_dir(dir, variant),
+        motion.unwrap_or(&empty),
+        html,
+        css,
+    )?;
+    Ok(())
+}
+
+/// `(look, element)` for every timeline element whose name the look's HTML lacks.
+pub fn orphans_of(doc: &TemplateDoc) -> Vec<(String, String)> {
+    doc.variants
+        .iter()
+        .flat_map(|v| {
+            v.motion
+                .iter()
+                .flat_map(|m| motion::orphans(m, &v.html))
+                .map(|e| (v.id.clone(), e))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 pub(crate) fn doc_of(id: &str, dir: &Path, mut file: TemplateFile) -> TemplateResult<TemplateDoc> {
     normalize_file_fonts(&mut file);
     let mut variants = Vec::with_capacity(file.variants.len());
     for v in file.variants {
-        let (html, css) = read_look(dir, &v.id)?;
-        variants.push(VariantDoc {
-            id: v.id,
-            name: v.name,
-            vars: v.vars,
-            html,
-            css,
-        });
+        variants.push(read_variant(dir, v)?);
     }
     Ok(TemplateDoc {
         id: id.to_string(),
@@ -850,6 +987,9 @@ pub fn look(project: &Path, id: &str) -> TemplateResult<TemplateLook> {
         .ok_or(TemplateError::LastVariant)?
         .clone();
     let (html, css) = read_look(&dir, &v.id)?;
+    // The card plays the look as on air: with its timeline.
+    let (_, motion_css) = read_motion(&dir, &v.id)?;
+    let css = motion::join_css(&css, &motion_css);
     Ok(TemplateLook {
         id: id.to_string(),
         updated_at: file.meta.updated_at,
@@ -936,7 +1076,7 @@ pub(crate) fn write_look(dir: &Path, variant: &str, html: &str, css: &str) -> Te
 fn write_new(
     project: &Path,
     mut meta: TemplateMeta,
-    variants: Vec<VariantDoc>,
+    mut variants: Vec<VariantDoc>,
 ) -> TemplateResult<TemplateDoc> {
     let mut list: Vec<TemplateVariant> = variants.iter().map(variant_entry).collect();
     validate_variants(&meta, &mut list)?;
@@ -951,8 +1091,14 @@ fn write_new(
     };
     let result = (|| {
         fs::create_dir_all(&tmp).map_err(io_err(&tmp))?;
-        for v in &variants {
-            write_look_files(&variant_dir(&tmp, &v.id), &v.html, &v.css)?;
+        for v in &mut variants {
+            let vdir = variant_dir(&tmp, &v.id);
+            write_look_files(&vdir, &v.html, &v.css)?;
+            // A timeline is recompiled for the new folder (never copied as CSS).
+            v.motion_css = match &v.motion {
+                Some(m) => sync_motion(&vdir, m, &v.html, &v.css)?.css,
+                None => String::new(),
+            };
         }
         persist::save(&tmp, &file)?;
         let dest = root.join(&id);
@@ -968,7 +1114,6 @@ fn write_new(
         .iter()
         .map(|v| (v.id.clone(), v.name.clone()))
         .collect();
-    let mut variants = variants;
     for v in &mut variants {
         if let Some((_, n)) = names.iter().find(|(i, _)| *i == v.id) {
             v.name = n.clone();
@@ -1035,10 +1180,16 @@ pub fn to_package(project: &Path, id: &str) -> TemplateResult<serde_json::Value>
         .variants
         .iter()
         .map(|v| {
-            (
-                v.id.clone(),
-                serde_json::json!({ "html": v.html, "css": v.css }),
-            )
+            let mut f = serde_json::json!({ "html": v.html, "css": v.css });
+            // A timeline travels as its source (`motion`) and, for tools that read packages,
+            // the compiled CSS (`motionCss`; never trusted on import).
+            if let (Some(m), serde_json::Value::Object(o)) = (&v.motion, &mut f) {
+                if !m.is_empty() {
+                    o.insert("motion".into(), serde_json::to_value(m).unwrap_or_default());
+                    o.insert("motionCss".into(), v.motion_css.clone().into());
+                }
+            }
+            (v.id.clone(), f)
         })
         .collect();
     Ok(serde_json::json!({ "manifest": manifest, "files": files }))
@@ -1093,12 +1244,25 @@ pub fn import_package(
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
         validate_content(&meta, html, css)?;
+        // The timeline is validated and recompiled (`write_new`); `motionCss` is ignored.
+        let motion = match f.get("motion") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(m) => Some(
+                serde_json::from_value::<MotionDoc>(m.clone())
+                    .map_err(|_| bad("an unreadable timeline"))?,
+            ),
+        };
+        if let Some(m) = &motion {
+            motion::validate(m)?;
+        }
         variants.push(VariantDoc {
             id: v.id.clone(),
             name: v.name.clone(),
             vars: v.vars.clone(),
             html: html.to_string(),
             css: css.to_string(),
+            motion,
+            motion_css: String::new(),
         });
     }
     if variants.is_empty() {
@@ -1215,6 +1379,9 @@ pub fn save(project: &Path, doc: TemplateDoc) -> TemplateResult<TemplateDoc> {
     for v in &doc.variants {
         validate_html(&v.html)?;
         validate_css(&v.css)?;
+        if let Some(m) = &v.motion {
+            check_motion(m, &v.html, &v.css)?;
+        }
     }
     let (dir, old) = load_for_write(project, &doc.id)?;
     let TemplateDoc {
@@ -1237,8 +1404,16 @@ pub fn save(project: &Path, doc: TemplateDoc) -> TemplateResult<TemplateDoc> {
         if let Some(new) = incoming.iter().find(|n| n.id == v.id) {
             v.vars = new.vars.clone();
             let (html, css) = read_look(&dir, &v.id)?;
-            if html != new.html || css != new.css || look_dir(&dir, &v.id) == dir {
-                looks.push((v.id.clone(), new.html.clone(), new.css.clone()));
+            let (disk_motion, _) = read_motion(&dir, &v.id)?;
+            // No timeline in the document keeps the one on disk.
+            let motion_changed = new.motion.is_some() && new.motion != disk_motion;
+            if html != new.html || css != new.css || motion_changed || look_dir(&dir, &v.id) == dir
+            {
+                let motion = new.motion.clone().or(disk_motion);
+                if let Some(m) = &motion {
+                    check_motion(m, &new.html, &new.css)?;
+                }
+                looks.push((v.id.clone(), new.html.clone(), new.css.clone(), motion));
             }
         }
         prune_variant_vars(&file.meta.variables, &mut v.vars);
@@ -1248,15 +1423,23 @@ pub fn save(project: &Path, doc: TemplateDoc) -> TemplateResult<TemplateDoc> {
     if looks.is_empty() && file == old {
         return doc_of(&id, &dir, file);
     }
-    for (variant, html, css) in &looks {
+    for (variant, html, css, motion) in &looks {
         write_look(&dir, variant, html, css)?;
+        if let Some(m) = motion {
+            sync_motion(&variant_dir(&dir, variant), m, html, css)?;
+        }
     }
     save_file(&dir, &mut file)?;
     doc_of(&id, &dir, file)
 }
 
-/// Saves one variant's look and variable defaults (validated strictly: unknown variables or
-/// invalid values are `invalid`). Writes only what changed; nothing when nothing did.
+/// A timeline compiles against the look's HTML and the joined CSS fits the CSS limit.
+fn check_motion(m: &MotionDoc, html: &str, css: &str) -> TemplateResult<()> {
+    let compiled = motion::compile(m, html)?;
+    validate_css(&motion::join_css(css, &compiled.css))
+}
+
+/// Saves one variant's look and variable defaults, keeping its timeline ([`save_look`]).
 pub fn save_variant(
     project: &Path,
     id: &str,
@@ -1265,13 +1448,36 @@ pub fn save_variant(
     css: &str,
     values: Fields,
 ) -> TemplateResult<TemplateDoc> {
+    save_look(project, id, variant, html, css, values, None)
+}
+
+/// Saves one variant's look, timeline and variable defaults (validated strictly: unknown
+/// variables or invalid values are `invalid`). `motion`: `None` keeps the timeline on disk (and
+/// recompiles it when the HTML changed); an empty timeline removes it. Writes only what changed;
+/// nothing when nothing did.
+pub fn save_look(
+    project: &Path,
+    id: &str,
+    variant: &str,
+    html: &str,
+    css: &str,
+    values: Fields,
+    motion: Option<&MotionDoc>,
+) -> TemplateResult<TemplateDoc> {
     validate_html(html)?;
     validate_css(css)?;
     let (dir, mut file) = load_for_write(project, id)?;
     let name = file.variant(variant)?.name.clone();
     validate_variant_vars(&file.meta.variables, &name, &values)?;
     let (old_html, old_css) = read_look(&dir, variant)?;
-    let look_changed = old_html != html || old_css != css || look_dir(&dir, variant) == dir;
+    let (disk_motion, _) = read_motion(&dir, variant)?;
+    let motion_changed = motion.is_some_and(|m| Some(m) != disk_motion.as_ref());
+    let look_changed =
+        old_html != html || old_css != css || motion_changed || look_dir(&dir, variant) == dir;
+    let motion = motion.cloned().or(disk_motion);
+    if let Some(m) = &motion {
+        check_motion(m, html, css)?;
+    }
     let entry = file.variant_mut(variant)?;
     let vars_changed = entry.vars != values;
     entry.vars = values;
@@ -1280,6 +1486,9 @@ pub fn save_variant(
     }
     if look_changed {
         write_look(&dir, variant, html, css)?;
+        if let Some(m) = &motion {
+            sync_motion(&variant_dir(&dir, variant), m, html, css)?;
+        }
     }
     save_file(&dir, &mut file)?;
     doc_of(id, &dir, file)
@@ -1349,6 +1558,10 @@ pub fn create_variant(
     let new_id = variant_slug(&name, &taken);
     let (html, css) = read_look(&dir, &src.id)?;
     write_look(&dir, &new_id, &html, &css)?;
+    // The copy gets the timeline too (recompiled, so its CSS always matches its source).
+    if let (Some(m), _) = read_motion(&dir, &src.id)? {
+        sync_motion(&variant_dir(&dir, &new_id), &m, &html, &css)?;
+    }
     file.variants.push(TemplateVariant {
         id: new_id,
         name,
@@ -1682,6 +1895,21 @@ impl TemplateStore {
         values: Fields,
     ) -> TemplateResult<TemplateDoc> {
         self.write(|| save_variant(project, id, variant, html, css, values))
+    }
+
+    /// [`save_look`]: a look with its timeline (`None` keeps the one on disk).
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_look(
+        &self,
+        project: &Path,
+        id: &str,
+        variant: &str,
+        html: &str,
+        css: &str,
+        values: Fields,
+        motion: Option<&MotionDoc>,
+    ) -> TemplateResult<TemplateDoc> {
+        self.write(|| save_look(project, id, variant, html, css, values, motion))
     }
 
     pub fn create_variant(
@@ -2854,6 +3082,8 @@ pub(crate) mod tests {
             vars: Fields::new(),
             html: String::new(),
             css: String::new(),
+            motion: None,
+            motion_css: String::new(),
         });
         let saved = save(p, doc).unwrap();
         assert_eq!(saved.meta.name, "Renamed");
@@ -2893,6 +3123,8 @@ pub(crate) mod tests {
             vars: Fields::new(),
             html: String::new(),
             css: String::new(),
+            motion: None,
+            motion_css: String::new(),
         };
         let check = |edit: &dyn Fn(&mut TemplateDoc)| {
             let mut d = base.clone();
@@ -3165,3 +3397,7 @@ pub(crate) mod tests {
         assert_eq!(m.sizing, ContentSizing::Reflow);
     }
 }
+
+#[cfg(test)]
+#[path = "templates/motion_tests.rs"]
+mod motion_tests;

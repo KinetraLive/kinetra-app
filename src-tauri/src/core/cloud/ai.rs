@@ -170,6 +170,47 @@ pub fn fold_samples(package: &mut Value) {
     }
 }
 
+/// The looks' timelines of a package, taken out before it goes to the AI (`look id → motion`).
+/// The tweak endpoint doesn't take them yet (handoff: kinetra-private
+/// `docs/HANDOFF_TO_CLOUD_TIMELINE_MOTION.md`), and the model edits HTML / CSS only.
+pub fn take_motion(package: &mut Value) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    if let Some(files) = package.get_mut("files").and_then(Value::as_object_mut) {
+        for (id, f) in files.iter_mut() {
+            if let Some(o) = f.as_object_mut() {
+                o.remove("motionCss");
+                if let Some(m) = o.remove("motion") {
+                    out.insert(id.clone(), m);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Gives a tweak result back the input's timelines: every look the result still has (by id)
+/// and that came back without one. Import recompiles them against the new HTML and lists the
+/// names that are gone.
+pub fn restore_motion(package: &mut Value, motions: &serde_json::Map<String, Value>) {
+    let Some(files) = package.get_mut("files").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (id, m) in motions {
+        if let Some(o) = files.get_mut(id).and_then(Value::as_object_mut) {
+            if !o.contains_key("motion") {
+                o.insert("motion".into(), m.clone());
+            }
+        }
+    }
+}
+
+/// What a tweak job needs at import: the new name's base and the input's timelines.
+#[derive(Debug, Clone, Default)]
+struct Tweak {
+    name: String,
+    motions: serde_json::Map<String, Value>,
+}
+
 /// Jobs expire after `KINETRA_AI_JOB_TTL` (1 h); polling stops then.
 const JOB_MAX: Duration = Duration::from_secs(3600);
 const POLL_MIN: Duration = Duration::from_millis(500);
@@ -332,6 +373,7 @@ impl AppState {
         let dir = self.project_dir()?;
         let mut package = crate::core::templates::to_package(&dir, &template_id)?;
         fold_samples(&mut package);
+        let motions = take_motion(&mut package);
         let name = package["manifest"]["name"]
             .as_str()
             .unwrap_or("Template")
@@ -344,7 +386,7 @@ impl AppState {
             started.poll_after_ms,
             AiTask::Tweak,
             instruction,
-            Some(name),
+            Some(Tweak { name, motions }),
         ))
     }
 
@@ -397,7 +439,7 @@ impl AppState {
         poll_ms: Option<u64>,
         task: AiTask,
         label: String,
-        tweak_of: Option<String>,
+        tweak_of: Option<Tweak>,
     ) -> AiJobView {
         let mut label = label;
         if label.chars().count() > 80 {
@@ -451,7 +493,7 @@ impl AppState {
                         None
                     }
                     Ok(p) if p.status == "succeeded" => {
-                        Some(st.ai_import(&base, p.template, tweak_of.as_deref(), trial))
+                        Some(st.ai_import(&base, p.template, tweak_of.as_ref(), trial))
                     }
                     Ok(p) => {
                         let e = p.error.unwrap_or(super::api::AiJobError {
@@ -521,7 +563,7 @@ impl AppState {
         &self,
         base: &AiJobView,
         template: Option<Value>,
-        tweak_of: Option<&str>,
+        tweak_of: Option<&Tweak>,
         trial: bool,
     ) -> AiJobView {
         let fail = |m: String| AiJobView {
@@ -534,11 +576,14 @@ impl AppState {
             return fail("The result had no template.".into());
         };
         tidy_package(&mut package);
+        if let Some(t) = tweak_of {
+            restore_motion(&mut package, &t.motions);
+        }
         let dir = match self.project_dir() {
             Ok(d) => d,
             Err(_) => return fail("Open a project to add the template.".into()),
         };
-        let name = tweak_of.map(tweaked_name);
+        let name = tweak_of.map(|t| tweaked_name(&t.name));
         match self.templates().import_package(
             &dir,
             &package,

@@ -832,14 +832,14 @@ pub struct LoadedTemplate {
 
 impl LoadedTemplate {
     /// `ai_locked`: this computer has no Pro AI, so a template made with AI during the trial
-    /// carries the trial mark (`core::trial_mark`).
+    /// carries the trial mark (`core::cloud::trial_mark`).
     pub fn from_doc(doc: &TemplateDoc, ai_locked: bool) -> Self {
         let mark = ai_locked && doc.meta.ai_trial;
         let variants = doc
             .variants
             .iter()
             .map(|v| {
-                let (html, css) = crate::core::trial_mark::apply(&v.html, &v.css, mark);
+                let (html, css) = crate::core::cloud::trial_mark::apply(&v.html, &v.css, mark);
                 LoadedVariant {
                     id: v.id.clone(),
                     name: v.name.clone(),
@@ -849,6 +849,7 @@ impl LoadedTemplate {
                         css,
                         fields: doc.meta.fields.clone(),
                         design: doc.meta.design.map(|d| DesignSize { w: d.w, h: d.h }),
+                        motion_css: v.motion_css.clone(),
                     }),
                 }
             })
@@ -1364,7 +1365,7 @@ pub struct ScreenStore {
     /// display outputs follow it. Must not block.
     docs_listener: RwLock<Option<DocsListener>>,
     /// This computer has no Pro AI: templates made with AI during the trial carry the trial mark
-    /// (`core::trial_mark`). Set by the license (`AppState::sync_ai_lock`).
+    /// (`core::cloud::trial_mark`). Set by the license (`AppState::sync_ai_lock`).
     ai_locked: std::sync::atomic::AtomicBool,
 }
 

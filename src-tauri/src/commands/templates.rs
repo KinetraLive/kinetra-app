@@ -168,12 +168,19 @@ pub async fn save_template_variant(
     html: String,
     css: String,
     vars: Fields,
+    motion: Option<crate::core::motion::MotionDoc>,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
         st.require_template_editable(dir, &template_id)?;
-        Ok(st
-            .templates()
-            .save_variant(dir, &template_id, &variant_id, &html, &css, vars)?)
+        Ok(st.templates().save_look(
+            dir,
+            &template_id,
+            &variant_id,
+            &html,
+            &css,
+            vars,
+            motion.as_ref(),
+        )?)
     })
     .await
 }
@@ -312,6 +319,53 @@ pub struct FormattedCode {
     pub css: String,
 }
 
+/// The Motion dock's "View generated CSS": a timeline compiled against the look's HTML (the
+/// same compiler a save runs; editor-side, never on air). Pure: no project needed.
+#[tauri::command]
+pub async fn compile_motion(
+    motion: crate::core::motion::MotionDoc,
+    html: String,
+) -> AppResult<CompiledMotion> {
+    blocking(move || {
+        let c = crate::core::motion::compile(&motion, &html).map_err(TemplateError::from)?;
+        Ok(CompiledMotion {
+            css: c.css,
+            orphans: c.orphans,
+        })
+    })
+    .await
+}
+
+/// [`compile_motion`]'s answer.
+#[derive(Debug, serde::Serialize)]
+pub struct CompiledMotion {
+    pub css: String,
+    pub orphans: Vec<String>,
+}
+
+/// The Motion dock's "Detach to CSS": `element`'s rules (all when absent) as plain CSS to add to
+/// `template.css`, and the timeline without them. Pure: the editor applies both.
+#[tauri::command]
+pub async fn detach_motion(
+    motion: crate::core::motion::MotionDoc,
+    html: String,
+    element: Option<String>,
+) -> AppResult<DetachedMotion> {
+    blocking(move || {
+        let (css, motion) = crate::core::motion::detach(&motion, &html, element.as_deref())
+            .map_err(TemplateError::from)?;
+        Ok(DetachedMotion { css, motion })
+    })
+    .await
+}
+
+/// [`detach_motion`]'s answer.
+#[derive(Debug, serde::Serialize)]
+pub struct DetachedMotion {
+    pub css: String,
+    pub motion: crate::core::motion::MotionDoc,
+}
+
 /// The variant `want` names when the template has it, else the default (else the first).
 fn look_of<'a>(
     doc: &'a TemplateDoc,
@@ -352,7 +406,7 @@ fn open_preview(
     // A locked trial template previews as it goes on air: with the trial mark.
     let marked;
     let variant = if state.template_locked(doc.meta.ai_trial) {
-        let (html, css) = crate::core::trial_mark::apply(&variant.html, &variant.css, true);
+        let (html, css) = crate::core::cloud::trial_mark::apply(&variant.html, &variant.css, true);
         marked = crate::core::model::VariantDoc {
             html,
             css,

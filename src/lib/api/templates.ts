@@ -4,6 +4,7 @@
 import type {
   LiveLayerView,
   PresetInfo,
+  MotionDoc,
   TemplateDoc,
   TemplateDraft,
   TemplateInfo,
@@ -97,7 +98,15 @@ export const saveTemplateVariant = (
   html: string,
   css: string,
   vars: Record<string, string>,
-) => call<TemplateDoc>("save_template_variant", { templateId, variantId, html, css, vars });
+  /** The look's timeline; absent keeps the one on disk. */
+  motion?: MotionDoc,
+) => call<TemplateDoc>("save_template_variant", { templateId, variantId, html, css, vars, motion });
+/** The Motion dock's generated CSS view: a timeline compiled against the look's HTML. */
+export const compileMotion = (motion: MotionDoc, html: string) =>
+  call<{ css: string; orphans: string[] }>("compile_motion", { motion, html });
+/** Detach to CSS: `element`'s rules (all when absent) as plain CSS, and the timeline without them. */
+export const detachMotion = (motion: MotionDoc, html: string, element?: string) =>
+  call<{ css: string; motion: MotionDoc }>("detach_motion", { motion, html, element });
 /** Duplicates `fromVariant` as a new variant named `name`. */
 export const createTemplateVariant = (templateId: string, fromVariant: string, name: string) =>
   call<TemplateDoc>("create_template_variant", { templateId, fromVariant, name });

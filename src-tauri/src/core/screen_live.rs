@@ -825,7 +825,7 @@ impl AppState {
     }
 
     /// Follows Pro AI (`ai`: this computer has it now): without it, templates made with AI during
-    /// the trial carry the trial mark (`core::trial_mark`). On a change, the ones in use are
+    /// the trial carry the trial mark (`core::cloud::trial_mark`). On a change, the ones in use are
     /// reloaded and their screens re-applied on the blocking pool, at once even on air (losing
     /// Pro waits for nothing on air anyway, so only an upgrade can meet an on-air layer).
     pub(crate) fn sync_ai_lock(&self, ai: bool) {

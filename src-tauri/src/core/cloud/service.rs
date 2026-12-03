@@ -760,7 +760,7 @@ impl AppState {
     }
 
     /// A template made with AI during the Pro trial (`ai_trial`) is locked while this computer
-    /// has no Pro AI: no edits, the trial mark on air (`core::trial_mark`).
+    /// has no Pro AI: no edits, the trial mark on air (`core::cloud::trial_mark`).
     pub fn template_locked(&self, ai_trial: bool) -> bool {
         ai_trial && self.require(kinetra_license::entitlements::PRO_AI).is_err()
     }

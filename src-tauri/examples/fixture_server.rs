@@ -959,12 +959,13 @@ fn run(
                 .map(drop)
                 .map_err(text)?
         }
-        // A preset's look with the trial mark (core::trial_mark), as a template made with AI during
+        // A preset's look with the trial mark (core::cloud::trial_mark), as a template made with AI during
         // the Pro trial goes on air without Pro AI.
         "trialmark" => {
             let p = presets::load(arg.trim()).map_err(text)?;
             let look = p.default_look();
-            let (html, css) = kinetra_lib::core::trial_mark::apply(&look.html, &look.css, true);
+            let (html, css) =
+                kinetra_lib::core::cloud::trial_mark::apply(&look.html, &look.css, true);
             let look = kinetra_lib::core::model::VariantDoc {
                 html,
                 css,
@@ -990,6 +991,57 @@ fn run(
             })
             .map(drop)
             .map_err(text)?
+        }
+        // A look with a timeline into the test layer: compiled by the Rust compiler, as a save
+        // does (`{html, css?, motion, fields?}`).
+        "motiontemplate" => {
+            #[derive(serde::Deserialize)]
+            struct M {
+                html: String,
+                #[serde(default)]
+                css: String,
+                motion: kinetra_lib::core::motion::MotionDoc,
+                #[serde(default)]
+                fields: Vec<FieldDef>,
+            }
+            let r: M = json("motiontemplate", arg)?;
+            let compiled = kinetra_lib::core::motion::compile(&r.motion, &r.html).map_err(text)?;
+            let mut meta = presets::load("lower-third").map_err(text)?.meta;
+            meta.fields = r.fields;
+            meta.variables = Vec::new();
+            meta.design = None;
+            meta.auto_out_ms = None;
+            let look = kinetra_lib::core::model::VariantDoc {
+                id: "default".into(),
+                name: "Default".into(),
+                html: r.html,
+                css: r.css,
+                motion: Some(r.motion),
+                motion_css: compiled.css,
+                ..Default::default()
+            };
+            hub.update_layer(s, l, |layer| preview::load_template(layer, &meta, &look))
+                .map(drop)
+                .map_err(text)?
+        }
+        // The template editor's path for a timeline change: a draft on the test layer (it stays
+        // on air), compiled against `html` when given (`{motion, html?}`).
+        "motiondraft" => {
+            #[derive(serde::Deserialize)]
+            struct D {
+                motion: kinetra_lib::core::motion::MotionDoc,
+                #[serde(default)]
+                html: Option<String>,
+            }
+            let d: D = json("motiondraft", arg)?;
+            let draft = kinetra_lib::core::model::TemplateDraft {
+                motion: Some(d.motion),
+                html: d.html,
+                ..Default::default()
+            };
+            hub.update_layer(s, l, |layer| preview::apply_draft(layer, draft))
+                .map(drop)
+                .map_err(text)?
         }
         // The hardening: what a save / import says about markup (empty = allowed).
         "checkmarkup" => {

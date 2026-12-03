@@ -993,6 +993,8 @@ describe("variants", () => {
       html: compact.html,
       css: compact.css,
       variableValues: { accent: "#ff0000", font: "IBM Plex Sans", radius: "4", align: "left" },
+      // A look without a timeline: the preview drops the last look's.
+      motion: { schemaVersion: 1, fps: 50, elements: [] },
     });
 
     await fireEvent.keyDown(variantTab("Compact"), { key: "End" });
@@ -1182,5 +1184,46 @@ describe("newer look", () => {
     await tick();
     expect(screen.queryByText("A newer look is available")).toBeNull();
     expect(commands().some((c) => c.id === "template.update:t1")).toBe(false);
+  });
+});
+
+// ---- Motion dock --------------------------------------------------------------------------------
+
+describe("motion dock", () => {
+  beforeAll(async () => {
+    // The dock is a lazy chunk: preloaded so no test waits on a cold import.
+    await import("./motion/MotionDock.svelte");
+  });
+
+  it("opens from the header, puts a preset on an element and saves the look with its timeline", async () => {
+    api.getTemplate.mockImplementation(async () => makeDoc(`<div><b class="plate" data-anim="plate">{{name}}</b></div>`));
+    await mountEditor();
+    await fireEvent.click(screen.getByRole("button", { name: "Motion" }));
+    const select = await vi.waitFor(() => screen.getByRole("combobox", { name: "In animation of plate" }));
+    expect(select).toBeTruthy();
+    // Choose Fade for the In phase.
+    await fireEvent.change(select, { target: { value: "fade" } });
+    await tick();
+    const sent = draftsWith("motion").at(-1) as { motion: { elements: { name: string }[] }; html: string };
+    expect(sent.motion.elements.map((e) => e.name)).toEqual(["plate"]);
+    expect(sent.html).toContain(`data-anim="plate"`);
+    await advance(900);
+    const saved = api.saveTemplateVariant.mock.calls.at(-1)!;
+    expect((saved[5] as { elements: { phases: { in?: unknown } }[] }).elements[0].phases.in).toBeTruthy();
+    // Closing the dock removes it.
+    await fireEvent.click(screen.getByRole("button", { name: "Motion" }));
+    await tick();
+    expect(screen.queryByRole("combobox", { name: "In animation of plate" })).toBeNull();
+  });
+
+  it("switching to a look without a timeline sends an empty one to the preview", async () => {
+    api.getTemplate.mockImplementation(async () =>
+      makeDoc("<div>{{name}}</div>", [{ id: "compact", name: "Compact", vars: {}, html: "<p>{{name}}</p>", css: "" }]),
+    );
+    await mountEditor();
+    await fireEvent.click(screen.getByRole("tab", { name: /Compact/ }));
+    await tick();
+    const sent = draftsWith("variant").at(-1) as { motion: { elements: unknown[] } };
+    expect(sent.motion.elements).toEqual([]);
   });
 });

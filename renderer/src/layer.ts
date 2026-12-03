@@ -481,14 +481,16 @@ export const OUT_CAP_MS = 3000;
 
 /**
  * Calls `done` once the animations just started on `r` (or its subtree) end: getAnimations()
- * .finished, else animationend/transitionend on `r`, with a fallback timer from the computed
- * durations (+50 ms, capped at OUT_CAP_MS). Nothing running → `done` at once. Returns a cancel.
+ * .finished (finite ones only), else animationend/transitionend on `r`, with a fallback timer
+ * from the computed durations (+50 ms, capped at OUT_CAP_MS). Nothing finite running → `done`
+ * at once. Returns a cancel.
  */
 export function afterAnim(r: Element, done: () => void): () => void {
   const ms = outDuration(r);
-  // getAnimations() flushes style, so it already sees the animations just started.
-  const anims = typeof r.getAnimations === "function" ? r.getAnimations({ subtree: true }) : null;
-  if (!ms && !anims?.length) {
+  // getAnimations() flushes style, so it already sees the animations just started. Endless ones
+  // (tickers, a timeline's hold loop) never finish: only the finite ones count.
+  const anims = r.getAnimations?.({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations != Infinity);
+  if (anims ? !anims.length : !ms) {
     done();
     return () => {};
   }

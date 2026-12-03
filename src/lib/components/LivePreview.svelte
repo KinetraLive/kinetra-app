@@ -14,6 +14,10 @@
     width?, height?: number   the screen's native size (default 1920×1080)
     selected?: boolean        viewfinder brackets (e.g. while on air / selected)
     children?: Snippet        shown over the checkerboard when there is no iframe (status text)
+    query?: string            more URL parameters after `?mute=1`, e.g. `&edit=1` (the template
+                              editor's preview bridge)
+    frame?: HTMLIFrameElement | null   (bindable) the iframe while it exists
+    overlay?: Snippet         drawn over the live iframe (the Motion dock's pick layer)
 -->
 <script lang="ts">
   import { revealOnLoad } from "$lib/components/live/reveal";
@@ -26,6 +30,9 @@
     height = 1080,
     selected = false,
     children,
+    query = "",
+    frame = $bindable(null),
+    overlay,
   }: {
     src: string | null;
     title: string;
@@ -33,6 +40,9 @@
     height?: number;
     selected?: boolean;
     children?: Snippet;
+    query?: string;
+    frame?: HTMLIFrameElement | null;
+    overlay?: Snippet;
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
@@ -78,7 +88,8 @@
   {#if live && src}
     <!-- App previews are muted and don't count toward media readiness (`?mute=1`). -->
     <iframe
-      src="{src}?mute=1"
+      bind:this={frame}
+      src="{src}?mute=1{query}"
       {title}
       tabindex="-1"
       sandbox="allow-scripts allow-same-origin"
@@ -87,6 +98,7 @@
       style:height="{height}px"
       style:transform="scale({scale})"
     ></iframe>
+    {#if overlay}{@render overlay()}{/if}
   {:else if children}
     <div class="status">{@render children()}</div>
   {/if}
