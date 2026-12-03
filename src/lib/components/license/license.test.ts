@@ -338,6 +338,12 @@ describe("trial words", () => {
     expect(trialCopy({ ...t, show: null })).toBeNull();
   });
 
+  it("says up front what happens to templates made with AI", () => {
+    const t = { endsAt: 1_800_000_000, days: 7, active: true, show: "started" as const };
+    expect(trialCopy(t)?.body).toMatch(/Templates you make with AI during the trial need Pro to edit once it ends.$/);
+    expect(trialCopy({ ...t, show: "ended" })?.body).toMatch(/keep working, with a trial mark on air until you upgrade.$/);
+  });
+
   it("counts down in days, then hours", () => {
     const now = 1_800_000_000;
     const soon = (s: number) => trialCopy({ endsAt: now + s, days: 7, active: true, show: "endsSoon" }, now)?.title;

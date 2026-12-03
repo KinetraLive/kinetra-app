@@ -2030,6 +2030,11 @@ pub struct TemplateMeta {
     /// `None` = none (omitted from the file).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<TemplateDesign>,
+    /// Made with AI during the Pro trial (`core::trial_mark`): without Pro AI the template can't be
+    /// edited and shows a trial mark on air. Set only by the AI import; saves keep the value on
+    /// disk. Omitted when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_trial: bool,
 }
 
 /// How a layer's content fills its box (`fit` | `reflow`).
@@ -2141,6 +2146,9 @@ pub struct TemplateSummary {
     pub updated_at: String,
     /// The built-in preset it was made from has a newer look (`template_update::preset_update`).
     pub preset_update: Option<PresetUpdate>,
+    /// Made with AI during the Pro trial (`TemplateMeta::ai_trial`). Omitted when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_trial: bool,
 }
 
 /// A preset template's look is outdated: made from preset version `from`, the app ships `to`.

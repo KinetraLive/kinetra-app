@@ -190,6 +190,14 @@ describe("notice", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText("A newer look is available")).toBeNull();
   });
+  it("a card made with AI during the trial says it needs Pro to edit, only while locked", () => {
+    const props = { origin: "Generated", selected: false, now: Date.now(), onselect: () => {}, onopen: () => {} };
+    const { unmount } = render(TemplateCard, { ...props, template: summary({ aiTrial: true }), locked: true });
+    expect(screen.getByText("Needs Pro to edit")).toBeTruthy();
+    unmount();
+    render(TemplateCard, { ...props, template: summary({ aiTrial: true }), locked: false });
+    expect(screen.queryByText("Needs Pro to edit")).toBeNull();
+  });
 });
 
 // ---- Layout editor ------------------------------------------------------------------------------

@@ -576,30 +576,55 @@
     }
   }
 
-  onMount(() => {
-    let alive = true;
-    const off = on("project-files-changed", onFilesChanged);
-    void (async () => {
-      let doc: TemplateDoc;
-      try {
-        doc = await api.getTemplate(id);
-      } catch (e) {
-        if (alive) loadError = toAppError(e).message;
-        return;
-      }
+  // Made with AI during the Pro trial while this computer has no Pro AI: a lazy locked panel
+  // stands in for the editor (the core refuses every edit anyway).
+  let TrialLocked = $state<typeof import("./TrialLocked.svelte").default | null>(null);
+  let lockedName = $state("");
+  let alive = true;
+
+  /** True when this computer has no Pro AI (an unreadable license view: false; the core decides). */
+  async function aiLocked(): Promise<boolean> {
+    const { licenseView } = await import("$lib/api/license");
+    return licenseView().then(
+      (v) => !v.features.ai,
+      () => false,
+    );
+  }
+
+  async function load() {
+    let doc: TemplateDoc;
+    try {
+      doc = await api.getTemplate(id);
+    } catch (e) {
+      if (alive) loadError = toAppError(e).message;
+      return;
+    }
+    if (!alive) return;
+    if (doc.aiTrial && (await aiLocked())) {
+      const panel = (await import("./TrialLocked.svelte")).default;
       if (!alive) return;
-      applyDoc(doc);
-      loaded = true;
-      const samples = doc.preset ? loadSampleLists(doc.preset.id) : null;
-      try {
-        await samples;
-        if (!alive) return;
-        // Show the graphic right away, so a picked image or a typed value is visible at once.
-        await openPreview(true);
-      } catch (e) {
-        if (alive) fail(e);
-      }
-    })();
+      lockedName = doc.name;
+      TrialLocked = panel;
+      return;
+    }
+    TrialLocked = null;
+    applyDoc(doc);
+    loaded = true;
+    const samples = doc.preset ? loadSampleLists(doc.preset.id) : null;
+    try {
+      await samples;
+      if (!alive) return;
+      // Show the graphic right away, so a picked image or a typed value is visible at once.
+      await openPreview(true);
+    } catch (e) {
+      if (alive) fail(e);
+    }
+  }
+
+  onMount(() => {
+    alive = true;
+    const off = on("project-files-changed", onFilesChanged);
+    void load();
 
     return () => {
       alive = false;
@@ -909,6 +934,9 @@
 <svelte:window {onkeydown} />
 <svelte:head><title>{name ? `${name} · ` : ""}Templates · Kinetra</title></svelte:head>
 
+{#if TrialLocked}
+  <TrialLocked name={lockedName} onunlock={() => void load()} />
+{:else}
 <div class="frame">
   <div class="editor" class:banner={!!disk}>
     <header class="bar">
@@ -1127,6 +1155,7 @@
     {/if}
   </div>
 </div>
+{/if}
 
 {#if Confirm && confirmOpen}
   <Confirm

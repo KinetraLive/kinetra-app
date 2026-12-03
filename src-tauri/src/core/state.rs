@@ -1859,6 +1859,7 @@ impl Inner {
             &*self.events,
             &self.sources.clock().now(),
             &brand,
+            self.screens.ai_locked(),
         );
         // Studio mode and its Preview cues as they were (everything starts off air).
         built.live.studio = studio;

@@ -15,8 +15,10 @@
     now: number             reference time for the relative "updated" label (no ticking timers)
     onselect: () => void
     onopen: () => void      double-click
+    locked: boolean         made with AI during the Pro trial and this computer has no Pro AI
 -->
 <script lang="ts">
+  import Lock from "lucide-svelte/icons/lock";
   import { relativeTime } from "$lib/components/picker/format";
   import type { TemplateSummary } from "$lib/types";
   import { absoluteTime, countsLabel } from "./format";
@@ -28,8 +30,9 @@
     now: number;
     onselect: () => void;
     onopen: () => void;
+    locked?: boolean;
   };
-  let { template, origin, selected, now, onselect, onopen }: Props = $props();
+  let { template, origin, selected, now, onselect, onopen, locked = false }: Props = $props();
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Enter" || e.key === " ") {
@@ -64,6 +67,7 @@
     >{#if template.variantCount > 1}{` · ${template.variantCount} variants`}{/if}</span
   >
   {#if template.presetUpdate}<span class="update">Newer look available</span>{/if}
+  {#if locked}<span class="locked"><Lock size={11} aria-hidden="true" /> Needs Pro to edit</span>{/if}
 </div>
 
 <style>
@@ -126,6 +130,14 @@
   /* The preset ships a newer look: Update is in the side pane. */
   .update {
     color: var(--accent-text);
+    font-size: var(--fs-xs);
+  }
+  /* Made with AI during the trial, no Pro AI here: the editor shows why. */
+  .locked {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    color: var(--text-muted);
     font-size: var(--fs-xs);
   }
 </style>

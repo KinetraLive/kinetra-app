@@ -391,7 +391,7 @@ fn plan_overlays_values_and_reports_soft_problems() {
         *vars = values(&[("accent", "#00ff00"), ("panel", "red"), ("ghost", "1")]);
     }
     doc.meta.layers = vec![layer("miss000001", "nosuchtmpl"), good];
-    let templates = load_templates_for(p, &[doc.clone()]);
+    let templates = load_templates_for(p, &[doc.clone()], false);
     assert_eq!(templates.len(), 1);
     let (plan, warnings) = plan(&doc, &templates, &SourceMap::new(), &BrandKit::default());
     assert_eq!(plan.info.id, doc.id);
@@ -462,7 +462,7 @@ fn store_caches_the_list_and_tracks_templates_in_use() {
     assert_eq!(users.len(), 1);
     assert!(store.templates().is_empty());
     // An unused template is not kept.
-    let other = load_template(p, &tid).unwrap().unwrap();
+    let other = load_template(p, &tid, false).unwrap().unwrap();
     assert!(store.set_template("unused0001", Some(other)).is_empty());
     assert!(!store.templates().contains_key("unused0001"));
     store.set_layer_rect(
@@ -609,7 +609,7 @@ fn guides_and_safe_areas_never_reach_the_live_plan() {
     let tid = preset(p);
     let mut doc = create(p, &new_screen("A")).unwrap();
     doc.meta.layers = vec![layer("good000001", &tid)];
-    let templates = load_templates_for(p, &[doc.clone()]);
+    let templates = load_templates_for(p, &[doc.clone()], false);
     let plain = plan(&doc, &templates, &SourceMap::new(), &BrandKit::default());
     let mut edited = doc.clone();
     edited.meta.guides.x = vec![100, 200];

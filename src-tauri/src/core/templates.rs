@@ -197,6 +197,7 @@ impl Default for TemplateMeta {
             updated_at: String::new(),
             default_variant: String::new(),
             design: None,
+            ai_trial: false,
         }
     }
 }
@@ -723,6 +724,7 @@ fn summary(id: String, file: &TemplateFile) -> TemplateSummary {
         variable_count: meta.variables.len() as u32,
         variant_count: file.variants.len() as u32,
         updated_at: meta.updated_at.clone(),
+        ai_trial: meta.ai_trial,
     }
 }
 
@@ -1026,6 +1028,8 @@ pub fn to_package(project: &Path, id: &str) -> TemplateResult<serde_json::Value>
     if let serde_json::Value::Object(m) = &mut manifest {
         m.insert("schemaVersion".into(), serde_json::Value::from(2));
         m.remove("updatedAt");
+        // This computer's trial record never leaves it (the result's is set on import).
+        m.remove("aiTrial");
     }
     let files: serde_json::Map<String, serde_json::Value> = doc
         .variants
@@ -1044,12 +1048,14 @@ pub fn to_package(project: &Path, id: &str) -> TemplateResult<serde_json::Value>
 /// Everything is validated like a save (limits, keys, variants, the hardening of
 /// `core::template_safety`) before anything is written. `name`: the template's name
 /// (default: the manifest's). `keep_preset`: a tweak keeps the input's `preset`; a generated
-/// template has none.
+/// template has none. `ai_trial`: the job ran on the Pro trial (`TemplateMeta::ai_trial`; a
+/// manifest's own value is ignored).
 pub fn import_package(
     project: &Path,
     package: &serde_json::Value,
     name: Option<&str>,
     keep_preset: bool,
+    ai_trial: bool,
 ) -> TemplateResult<TemplateDoc> {
     let bad = |what: &str| TemplateError::Unsafe(format!("a package with {what}"));
     let manifest = package.get("manifest").ok_or_else(|| bad("no manifest"))?;
@@ -1071,6 +1077,8 @@ pub fn import_package(
     if !keep_preset {
         meta.preset = None;
     }
+    // Never from the manifest: only the AI import knows whether the job ran on the trial.
+    meta.ai_trial = ai_trial;
     let mut variants = Vec::new();
     for v in &file.variants {
         let f = files
@@ -1216,6 +1224,8 @@ pub fn save(project: &Path, doc: TemplateDoc) -> TemplateResult<TemplateDoc> {
     } = doc;
     meta.name = name;
     meta.preset = old.meta.preset.clone();
+    // Set only by the AI import: the editor can neither set nor clear it.
+    meta.ai_trial = old.meta.ai_trial;
     meta.default_variant = old.meta.default_variant.clone();
     meta.updated_at = old.meta.updated_at.clone();
     let mut file = TemplateFile {
@@ -1657,8 +1667,9 @@ impl TemplateStore {
         package: &serde_json::Value,
         name: Option<&str>,
         keep_preset: bool,
+        ai_trial: bool,
     ) -> TemplateResult<TemplateDoc> {
-        self.write(|| import_package(project, package, name, keep_preset))
+        self.write(|| import_package(project, package, name, keep_preset, ai_trial))
     }
 
     pub fn save_variant(

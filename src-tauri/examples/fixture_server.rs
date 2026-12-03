@@ -959,6 +959,21 @@ fn run(
                 .map(drop)
                 .map_err(text)?
         }
+        // A preset's look with the trial mark (core::trial_mark), as a template made with AI during
+        // the Pro trial goes on air without Pro AI.
+        "trialmark" => {
+            let p = presets::load(arg.trim()).map_err(text)?;
+            let look = p.default_look();
+            let (html, css) = kinetra_lib::core::trial_mark::apply(&look.html, &look.css, true);
+            let look = kinetra_lib::core::model::VariantDoc {
+                html,
+                css,
+                ..look.clone()
+            };
+            hub.update_layer(s, l, |layer| preview::load_template(layer, &p.meta, &look))
+                .map(drop)
+                .map_err(text)?
+        }
         // The e2e sandbox test: raw markup into the test layer, bypassing validation (debug only).
         "rawtemplate" => {
             #[derive(serde::Deserialize)]

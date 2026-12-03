@@ -759,6 +759,22 @@ impl AppState {
         }
     }
 
+    /// A template made with AI during the Pro trial (`ai_trial`) is locked while this computer
+    /// has no Pro AI: no edits, the trial mark on air (`core::trial_mark`).
+    pub fn template_locked(&self, ai_trial: bool) -> bool {
+        ai_trial && self.require(kinetra_license::entitlements::PRO_AI).is_err()
+    }
+
+    /// The gate for every edit of template `id` (saves, looks, variants, preset updates):
+    /// `proRequired` when it is locked ([`Self::template_locked`]). An unknown or unreadable
+    /// template passes (the command reports that itself).
+    pub fn require_template_editable(&self, project: &std::path::Path, id: &str) -> AppResult<()> {
+        match crate::core::templates::info(project, id) {
+            Ok(info) if self.template_locked(info.meta.ai_trial) => Err(AppError::ProRequired),
+            _ => Ok(()),
+        }
+    }
+
     /// The gate for starting *new* Pro work (an AI generation, a poll, a sync): the entitlement
     /// and full access (Reduced mode keeps existing Pro work running but starts nothing new).
     pub fn require_new_pro_work(&self, entitlement: &str) -> AppResult<()> {
@@ -944,6 +960,12 @@ impl AppState {
         }
     }
 
+    /// The plan of this computer's license token (`None` without one).
+    pub(crate) fn license_plan(&self) -> Option<String> {
+        let g = lock(&self.cloud().st);
+        g.as_ref()?.eval.claims.as_ref().map(|c| c.plan.clone())
+    }
+
     /// When the license loop should run next for a trial popup (see `trial::wake_in`).
     fn trial_wake_in(&self) -> Option<Duration> {
         let c = self.cloud();
@@ -1091,6 +1113,8 @@ impl AppState {
             view.trial.as_ref().is_some_and(|t| t.held),
             Ordering::Relaxed,
         );
+        // Templates made with AI during the trial follow Pro AI (editing, the trial mark).
+        self.sync_ai_lock(view.features.ai);
         if let Ok(v) = serde_json::to_value(view) {
             self.events().emit(names::LICENSE_CHANGED, v);
         }

@@ -1429,6 +1429,7 @@ fn tweak_sends_the_template_and_keeps_the_original() {
                 &package("<div class=\"lt\">{{name}}</div>"),
                 Some("Match lower third"),
                 false,
+                false,
             )
             .unwrap();
     e.reply(
@@ -1539,4 +1540,174 @@ fn trial_popups_survive_the_free_token_and_wait_for_the_show() {
     e.st.license_trial_dismiss("ended").unwrap();
     e.restart();
     assert_eq!(e.st.license_view().trial.unwrap().show, None);
+}
+
+// ---- Templates made with AI during the trial ----------------------------------------------------
+
+/// Generates one template through the AI path (`job_id`), with `aiTrial: true` forged into the
+/// manifest (the import must ignore it); returns the template id.
+fn generate_one(e: &Env, job_id: &str) -> String {
+    let mut p = package("<div class=\"lt\">{{name}}</div>");
+    p["manifest"]["aiTrial"] = json!(true);
+    e.reply(
+        "/v1/ai/templates/generate",
+        vec![Reply::Json(
+            202,
+            json!({"job_id": job_id, "status": "pending", "poll_after_ms": 10}),
+        )],
+    );
+    e.reply(
+        &format!("/v1/ai/jobs/{job_id}"),
+        vec![Reply::Json(
+            200,
+            json!({"job_id": job_id, "task": "generate_template", "status": "succeeded",
+                   "template": p, "model": "m", "quota": {}}),
+        )],
+    );
+    generate(e).unwrap();
+    wait_until("imported", || job(e, job_id).status != "pending");
+    job(e, job_id).template_id.expect("imported")
+}
+
+/// A screen with layer `l1` showing template `t`; returns the screen id.
+fn screen_with(e: &Env, t: &str) -> String {
+    use crate::core::model::{NewScreen, Rect, ScreenLayer, ScreenLayerKind};
+    let mut doc =
+        e.st.create_screen(&NewScreen {
+            name: "Main".into(),
+            width: 1920,
+            height: 1080,
+            background: "transparent".into(),
+        })
+        .unwrap()
+        .doc;
+    doc.meta.layers.push(ScreenLayer {
+        id: "l1".into(),
+        name: "Lower third".into(),
+        rect: Rect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        },
+        kind: ScreenLayerKind::Template {
+            template_id: t.into(),
+            fields: Default::default(),
+            vars: Default::default(),
+            bindings: Default::default(),
+            variant: None,
+            sizing: None,
+            opacity: None,
+        },
+        anchor: None,
+    });
+    e.st.save_screen(doc).unwrap().doc.id
+}
+
+fn marked(e: &Env, screen: &str) -> bool {
+    e.st.live()
+        .with_layer(screen, "l1", |l| l.template.html.contains("data-kmark"))
+        .unwrap()
+}
+
+#[test]
+fn a_paid_plans_ai_template_is_never_marked() {
+    let e = pro_env();
+    let id = generate_one(&e, "job-p");
+    let dir = e.st.project_dir().unwrap();
+    // The forged manifest value is ignored: only the plan at the job's start counts.
+    assert!(
+        !crate::core::templates::get(&dir, &id)
+            .unwrap()
+            .meta
+            .ai_trial
+    );
+}
+
+#[test]
+fn a_trial_ai_template_is_locked_and_marked_once_pro_ai_is_gone() {
+    let e = env();
+    e.st.create_project(e._tmp.path(), "Show").unwrap();
+    e.signed_in();
+    let mut trial = claims("trial", &[CORE_APP, PRO_AI, PRO_POLLS]);
+    trial.ends_at = Some(T0 + 8 * DAY);
+    e.reply("/v1/license/activate", vec![token_reply(trial)]);
+    e.sync();
+    let id = generate_one(&e, "job-t");
+    let dir = e.st.project_dir().unwrap();
+    let doc = crate::core::templates::get(&dir, &id).unwrap();
+    assert!(doc.meta.ai_trial, "made on the trial");
+    // A save can't clear it; a duplicate keeps it; the tweak's package never carries it.
+    let mut cleared = doc.clone();
+    cleared.meta.ai_trial = false;
+    assert!(e.st.templates().save(&dir, cleared).unwrap().meta.ai_trial);
+    let copy = e.st.templates().duplicate(&dir, &id, "Copy").unwrap();
+    assert!(copy.meta.ai_trial);
+    let pkg = crate::core::templates::to_package(&dir, &id).unwrap();
+    assert!(pkg["manifest"].get("aiTrial").is_none());
+    // During the trial: editable, no mark.
+    assert!(e.st.require_template_editable(&dir, &id).is_ok());
+    let screen = screen_with(&e, &id);
+    assert!(!marked(&e, &screen));
+    // The trial ends during the show: nothing changes on air until it's over.
+    e.st.live().show(&screen, "l1").unwrap();
+    e.st.cloud_service().set_test_now(T0 + 9 * DAY);
+    e.reply("/v1/license/refresh", vec![token_reply(free())]);
+    e.sync();
+    assert!(!marked(&e, &screen));
+    assert!(e.st.require_template_editable(&dir, &id).is_ok());
+    e.st.live().hide(&screen, "l1").unwrap();
+    wait_until("marked after the show", || marked(&e, &screen));
+    assert!(matches!(
+        e.st.require_template_editable(&dir, &id),
+        Err(crate::error::AppError::ProRequired)
+    ));
+    // The copy is locked too; a template the AI didn't make never is.
+    assert!(e.st.require_template_editable(&dir, &copy.id).is_err());
+    let own =
+        e.st.templates()
+            .import_package(
+                &dir,
+                &package("<div>{{name}}</div>"),
+                Some("Own"),
+                false,
+                false,
+            )
+            .unwrap()
+            .id;
+    assert!(e.st.require_template_editable(&dir, &own).is_ok());
+    // Upgrading removes the mark at once, also on air.
+    e.st.live().show(&screen, "l1").unwrap();
+    assert!(marked(&e, &screen));
+    e.reply("/v1/license/refresh", vec![token_reply(pro())]);
+    e.sync();
+    wait_until("unmarked on air", || !marked(&e, &screen));
+    assert!(e.st.live().any_on_air());
+    assert!(e.st.require_template_editable(&dir, &id).is_ok());
+}
+
+#[test]
+fn every_template_edit_command_checks_the_trial_lock() {
+    let src = include_str!("../../../commands/templates.rs");
+    for name in [
+        "save_template",
+        "update_template_from_preset",
+        "save_template_variant",
+        "create_template_variant",
+        "rename_template_variant",
+        "delete_template_variant",
+        "set_default_template_variant",
+    ] {
+        let start = src
+            .find(&format!("pub async fn {name}("))
+            .unwrap_or_else(|| panic!("{name} not found"));
+        let body = &src[start..];
+        let end = body[1..]
+            .find("#[tauri::command]")
+            .map_or(body.len(), |i| i + 1);
+        assert!(
+            body[..end].contains("require_template_editable"),
+            "{name} doesn't check the trial lock"
+        );
+    }
 }

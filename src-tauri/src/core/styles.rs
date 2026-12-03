@@ -172,6 +172,8 @@ impl AppState {
             .list(&dir)?
             .into_iter()
             .filter(|t| only.as_ref().is_none_or(|(_, _, tid)| *tid == t.id))
+            // Made with AI during the trial and locked: no edits (`require_template_editable`).
+            .filter(|t| !self.template_locked(t.ai_trial))
             .filter_map(|t| t.preset.map(|p| (t.id, p.id)))
             .collect();
         let mut by_preset: HashMap<String, Option<Preset>> = HashMap::new();
@@ -210,7 +212,7 @@ impl AppState {
             let (dir, _w) = self.screen_guard()?;
             let mut touched: BTreeSet<String> = BTreeSet::new();
             for doc in &changed {
-                let t = Arc::new(LoadedTemplate::from_doc(doc));
+                let t = Arc::new(LoadedTemplate::from_doc(doc, self.screens().ai_locked()));
                 for user in self.screens().set_template(&doc.id, Some(t)) {
                     touched.insert(user.id);
                 }

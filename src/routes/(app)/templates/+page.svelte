@@ -21,7 +21,7 @@
   import { onMount, tick } from "svelte";
   import Plus from "lucide-svelte/icons/plus";
   import { goto } from "$app/navigation";
-  import { toAppError } from "$lib/api";
+  import { on, toAppError } from "$lib/api";
   import {
     deleteTemplate,
     duplicateTemplate,
@@ -87,6 +87,28 @@
   let busy = $state(false);
   let now = $state(Date.now());
   let grid: HTMLDivElement | undefined = $state();
+
+  /** This computer has no Pro AI: templates made with AI during the trial show a lock. Read only
+   * while the list has such a template (the license API loads lazily). */
+  let aiLocked = $state(false);
+  const anyTrial = $derived(list?.some((t) => t.aiTrial) ?? false);
+  $effect(() => {
+    if (!anyTrial) return;
+    let stop = false;
+    let off: (() => void) | undefined;
+    void import("$lib/api/license").then(({ licenseView }) => {
+      if (stop) return;
+      licenseView().then(
+        (v) => (aiLocked = !v.features.ai),
+        () => {},
+      );
+      off = on("license-changed", (v) => (aiLocked = !v.features.ai));
+    });
+    return () => {
+      stop = true;
+      off?.();
+    };
+  });
 
   let Confirm = $state.raw<ConfirmType | null>(null);
   let pendingDelete = $state.raw<TemplateSummary | null>(null);
@@ -319,6 +341,7 @@
               {now}
               onselect={() => select(t.id)}
               onopen={() => open(t.id)}
+              locked={aiLocked && !!t.aiTrial}
             />
           {/each}
         </div>

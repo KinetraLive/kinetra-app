@@ -831,20 +831,26 @@ pub struct LoadedTemplate {
 }
 
 impl LoadedTemplate {
-    pub fn from_doc(doc: &TemplateDoc) -> Self {
+    /// `ai_locked`: this computer has no Pro AI, so a template made with AI during the trial
+    /// carries the trial mark (`core::trial_mark`).
+    pub fn from_doc(doc: &TemplateDoc, ai_locked: bool) -> Self {
+        let mark = ai_locked && doc.meta.ai_trial;
         let variants = doc
             .variants
             .iter()
-            .map(|v| LoadedVariant {
-                id: v.id.clone(),
-                name: v.name.clone(),
-                vars: v.vars.clone(),
-                def: Arc::new(TemplateDef {
-                    html: v.html.clone(),
-                    css: v.css.clone(),
-                    fields: doc.meta.fields.clone(),
-                    design: doc.meta.design.map(|d| DesignSize { w: d.w, h: d.h }),
-                }),
+            .map(|v| {
+                let (html, css) = crate::core::trial_mark::apply(&v.html, &v.css, mark);
+                LoadedVariant {
+                    id: v.id.clone(),
+                    name: v.name.clone(),
+                    vars: v.vars.clone(),
+                    def: Arc::new(TemplateDef {
+                        html,
+                        css,
+                        fields: doc.meta.fields.clone(),
+                        design: doc.meta.design.map(|d| DesignSize { w: d.w, h: d.h }),
+                    }),
+                }
             })
             .collect();
         Self {
@@ -876,12 +882,16 @@ impl LoadedTemplate {
 }
 
 /// Loads and validates a template for screen layers. `Ok(None)` when it does not exist; `Err`
-/// with a message when it exists but cannot be used.
-pub fn load_template(project: &Path, id: &str) -> Result<Option<Arc<LoadedTemplate>>, String> {
+/// with a message when it exists but cannot be used. `ai_locked`: see [`LoadedTemplate::from_doc`].
+pub fn load_template(
+    project: &Path,
+    id: &str,
+    ai_locked: bool,
+) -> Result<Option<Arc<LoadedTemplate>>, String> {
     match templates::get(project, id) {
         Ok(doc) => {
             templates::validate_doc(&doc).map_err(|e| e.to_string())?;
-            Ok(Some(Arc::new(LoadedTemplate::from_doc(&doc))))
+            Ok(Some(Arc::new(LoadedTemplate::from_doc(&doc, ai_locked))))
         }
         Err(templates::TemplateError::NotFound(_)) => Ok(None),
         Err(e) => Err(e.to_string()),
@@ -1353,6 +1363,9 @@ pub struct ScreenStore {
     /// Told (after the change, no lock held) when the set of screens or a screen size changed:
     /// display outputs follow it. Must not block.
     docs_listener: RwLock<Option<DocsListener>>,
+    /// This computer has no Pro AI: templates made with AI during the trial carry the trial mark
+    /// (`core::trial_mark`). Set by the license (`AppState::sync_ai_lock`).
+    ai_locked: std::sync::atomic::AtomicBool,
 }
 
 /// See `ScreenStore::set_docs_listener`.
@@ -1363,6 +1376,28 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl ScreenStore {
+    /// Whether templates made with AI during the trial carry the trial mark.
+    pub fn ai_locked(&self) -> bool {
+        self.ai_locked.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Sets [`Self::ai_locked`]; true when it changed.
+    pub fn set_ai_locked(&self, locked: bool) -> bool {
+        self.ai_locked
+            .swap(locked, std::sync::atomic::Ordering::Relaxed)
+            != locked
+    }
+
+    /// Ids of the templates in memory that were made with AI during the trial.
+    pub fn trial_template_ids(&self) -> Vec<String> {
+        lock(&self.applied)
+            .templates
+            .iter()
+            .filter(|(_, t)| t.meta.ai_trial)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// Sets the listener told when screens are added or removed or a size changes.
     pub fn set_docs_listener(&self, l: Option<DocsListener>) {
         *self
@@ -1534,7 +1569,7 @@ impl ScreenStore {
         need.dedup();
         let mut loaded = Vec::new();
         for id in need {
-            match load_template(project, &id) {
+            match load_template(project, &id, self.ai_locked()) {
                 Ok(Some(t)) => loaded.push((id, t)),
                 Ok(None) => {}
                 Err(e) => tracing::warn!("template {id} cannot be used: {e}"),
@@ -1724,13 +1759,14 @@ impl ScreenStore {
 }
 
 /// Loads every template the documents use. Missing or unusable ones are left out (logged).
-pub fn load_templates_for(project: &Path, docs: &[ScreenDoc]) -> TemplateMap {
+/// `ai_locked`: see [`LoadedTemplate::from_doc`].
+pub fn load_templates_for(project: &Path, docs: &[ScreenDoc], ai_locked: bool) -> TemplateMap {
     let mut ids: Vec<&str> = docs.iter().flat_map(template_ids).collect();
     ids.sort_unstable();
     ids.dedup();
     let mut map = TemplateMap::new();
     for id in ids {
-        match load_template(project, id) {
+        match load_template(project, id, ai_locked) {
             Ok(Some(t)) => {
                 map.insert(id.to_string(), t);
             }

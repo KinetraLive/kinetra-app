@@ -219,6 +219,7 @@
     {/if}
 
     {#if off}<p class="warn" role="status">{off}</p>{:else if q}<p class="muted tnum">{quotaText(q)}</p>{/if}
+    {#if quota?.plan === "trial"}<p class="muted">Templates made during the trial need Pro to edit once it ends.</p>{/if}
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
     {#if upgrade}
       <div><Button size="sm" onclick={() => void cloudLinks().then((l) => openInBrowser(l.billing))}>Upgrade to Pro</Button></div>

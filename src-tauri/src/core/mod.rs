@@ -64,6 +64,7 @@ pub mod template_format;
 pub mod template_safety;
 pub mod template_update;
 pub mod templates;
+pub mod trial_mark;
 pub mod vars;
 pub mod watch;
 pub mod web_images;

@@ -167,6 +167,7 @@ pub fn build_project_live(
     events: &dyn EventSink,
     now: &Now,
     brand: &BrandKit,
+    ai_locked: bool,
 ) -> ProjectLive {
     let (sources, recovered) = sources::load_all(dir);
     for r in recovered {
@@ -176,7 +177,7 @@ pub fn build_project_live(
     for r in recovered {
         events.emit(names::STORE_RECOVERED, r.payload());
     }
-    let templates = screens::load_templates_for(dir, &docs);
+    let templates = screens::load_templates_for(dir, &docs, ai_locked);
     screens::rewrite_retired_fonts(dir, &mut docs, &templates);
     let current = source_map(&sources, now);
     let mut live = LiveState::for_project();
@@ -216,7 +217,7 @@ pub fn resync(
     for r in recovered {
         events.emit(names::STORE_RECOVERED, r.payload());
     }
-    let templates = screens::load_templates_for(dir, &docs);
+    let templates = screens::load_templates_for(dir, &docs, store.ai_locked());
     screens::rewrite_retired_fonts(dir, &mut docs, &templates);
     let keep: HashSet<&str> = docs.iter().map(|d| d.id.as_str()).collect();
     for id in hub.user_screen_ids() {
@@ -819,8 +820,62 @@ impl AppState {
     /// affected off-air layer when HTML/CSS/field types changed; on-air layers staged under
     /// `onTake`).
     pub fn template_saved(&self, doc: &TemplateDoc) {
-        let t = Arc::new(LoadedTemplate::from_doc(doc));
+        let t = Arc::new(LoadedTemplate::from_doc(doc, self.screens().ai_locked()));
         self.template_changed(&doc.id, Some(t));
+    }
+
+    /// Follows Pro AI (`ai`: this computer has it now): without it, templates made with AI during
+    /// the trial carry the trial mark (`core::trial_mark`). On a change, the ones in use are
+    /// reloaded and their screens re-applied on the blocking pool, at once even on air (losing
+    /// Pro waits for nothing on air anyway, so only an upgrade can meet an on-air layer).
+    pub(crate) fn sync_ai_lock(&self, ai: bool) {
+        if !self.screens().set_ai_locked(!ai) {
+            return;
+        }
+        let weak = self.downgrade();
+        let work = move || {
+            if let Some(st) = weak.upgrade() {
+                st.reapply_trial_templates();
+            }
+        };
+        match self.live().runtime_handle() {
+            Some(h) => {
+                h.spawn_blocking(work);
+            }
+            None => {
+                std::thread::spawn(work);
+            }
+        }
+    }
+
+    /// Reloads the trial-made templates in use with the current mark and applies their screens
+    /// with `LiveEdit::Immediate`.
+    pub(crate) fn reapply_trial_templates(&self) {
+        let Ok((dir, _w)) = self.screen_guard() else {
+            return;
+        };
+        let locked = self.screens().ai_locked();
+        for id in self.screens().trial_template_ids() {
+            let t = match screens::load_template(&dir, &id, locked) {
+                Ok(t) => t,
+                Err(e) => {
+                    tracing::warn!("template {id} cannot be used: {e}");
+                    continue;
+                }
+            };
+            for doc in self.screens().set_template(&id, t) {
+                if let Err(e) = apply_doc(
+                    self.screens(),
+                    self.sources(),
+                    self.live(),
+                    &dir,
+                    &doc,
+                    LiveEdit::Immediate,
+                ) {
+                    tracing::warn!("applying screen {} after Pro AI changed: {e}", doc.id);
+                }
+            }
+        }
     }
 
     /// A template was deleted: its layers become `TemplateMissing` (on-air ones animate out and
@@ -888,7 +943,7 @@ impl AppState {
             change,
             message,
         };
-        let (change, t) = match screens::load_template(dir, id) {
+        let (change, t) = match screens::load_template(dir, id, self.screens().ai_locked()) {
             Ok(Some(t)) => (FileChange::Changed, Some(t)),
             Ok(None) => (FileChange::Removed, None),
             Err(msg) => {
