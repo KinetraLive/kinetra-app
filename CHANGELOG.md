@@ -25,6 +25,8 @@ Kinetra tells you when an update is out: a small note in the corner offers Updat
 
 New accounts start with a Pro trial, and Kinetra tells you when it begins, shortly before it ends, and when it has ended, with a way to upgrade. These messages never appear while anything is on air. Preferences › License shows how many days of the trial are left, and a second computer on the same account says where the trial is in use. AI templates count what is left of the trial, and cloud backup says when the trial's one project or its newest-backup-only history is the limit.
 
+Templates you make with AI during the Pro trial keep working after it ends, with a small trial mark on air. Upgrade to Pro to edit them again and remove the mark.
+
 ## Next stable release
 
 Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.

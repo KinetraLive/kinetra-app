@@ -38,8 +38,10 @@ vi.mock("$lib/api", () => ({
 // Domain modules share the same mock functions (the split only changes where they are imported from).
 vi.mock("$lib/api/templates", () => api);
 vi.mock("$lib/api/live", () => api);
-// The lazy "Tweak with AI" lock asks for the license view; it never answers here.
-vi.mock("$lib/api/license", () => ({ licenseView: () => new Promise(() => {}) }));
+// The lazy "Tweak with AI" lock asks for the license view; it never answers here unless a test
+// says so (the trial lock reads it too).
+const lic = vi.hoisted(() => ({ licenseView: vi.fn(), cloudLinks: vi.fn() }));
+vi.mock("$lib/api/license", () => lic);
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock("$app/navigation", () => nav);
@@ -59,6 +61,7 @@ beforeAll(async () => {
     import("$lib/components/templates/editor/FieldsForm.svelte"),
     import("$lib/components/templates/editor/VariablesForm.svelte"),
     import("$lib/components/templates/editor/VariantMenu.svelte"),
+    import("$lib/components/templates/editor/TrialLocked.svelte"),
   ]);
 });
 
@@ -235,6 +238,7 @@ beforeEach(() => {
   api.serverStatus.mockResolvedValue(running);
   api.on.mockReturnValue(() => {});
   api.listTemplates.mockResolvedValue([]);
+  lic.licenseView.mockImplementation(() => new Promise(() => {}));
   api.renameTemplate.mockImplementation(async (id: string, name: string) => ({
     id,
     name,
@@ -290,6 +294,34 @@ describe("load and teardown", () => {
     await advance(2000);
     expect(draftsWith("html")).toHaveLength(0);
     expect(api.saveTemplateVariant).toHaveBeenCalledTimes(1);
+  });
+
+  it("a template made on the Pro trial shows a locked panel without Pro AI, and the editor once Pro is back", async () => {
+    api.getTemplate.mockImplementation(async () => ({ ...makeDoc(), aiTrial: true }));
+    let changed: ((v: unknown) => void) | undefined;
+    api.on.mockImplementation((name: string, f: (v: unknown) => void) => {
+      if (name === "license-changed") changed = f;
+      return () => {};
+    });
+    lic.licenseView.mockResolvedValueOnce({ features: { ai: false } });
+    render(TemplateEditor, { id: "t1" });
+    await vi.waitFor(() => expect(screen.getByText("Made with AI during your Pro trial")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeTruthy();
+    // No editor, no preview, no drafts.
+    expect(cm.views).toHaveLength(0);
+    expect(api.previewOpen).not.toHaveBeenCalled();
+    // Pro AI again: the editor opens without a reload.
+    lic.licenseView.mockResolvedValueOnce({ features: { ai: true } });
+    changed?.({ features: { ai: true } });
+    await vi.waitFor(() => expect(cm.views.length).toBe(1));
+    expect(screen.queryByText("Made with AI during your Pro trial")).toBeNull();
+  });
+
+  it("with Pro AI a template made on the trial opens normally", async () => {
+    api.getTemplate.mockImplementation(async () => ({ ...makeDoc(), aiTrial: true }));
+    lic.licenseView.mockResolvedValueOnce({ features: { ai: true } });
+    await mountEditor();
+    expect(screen.queryByText("Made with AI during your Pro trial")).toBeNull();
   });
 
   it("shows the error when the template can't be loaded", async () => {

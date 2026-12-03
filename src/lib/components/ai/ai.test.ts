@@ -80,6 +80,7 @@ describe("Generate template", () => {
     const onclose = vi.fn();
     render(AiDialog, { mode: { kind: "generate" }, onclose });
     await vi.waitFor(() => expect(screen.getByText("47 of 50 left this month · 9 of 10 today")).toBeTruthy());
+    expect(screen.queryByText(/need Pro to edit once it ends/)).toBeNull();
     const text = screen.getByLabelText("Describe the graphic");
     await fireEvent.input(text, { target: { value: "x".repeat(2001) } });
     expect(screen.getByText("2001 / 2000")).toBeTruthy();
@@ -167,6 +168,7 @@ it("the trial: counts the whole trial, and a used-up trial offers Upgrade to Pro
     } as never);
     render(AiDialog, { mode: { kind: "generate" }, onclose: vi.fn() });
     await vi.waitFor(() => expect(screen.getByText("3 of 10 left in your trial")).toBeTruthy());
+    expect(screen.getByText("Templates made during the trial need Pro to edit once it ends.")).toBeTruthy();
     ai.aiGenerate.mockRejectedValueOnce({
       code: "cloud", apiCode: "ai_quota_exhausted", message: "You've used the AI templates in your trial.", details: { scope: "trial" },
     });

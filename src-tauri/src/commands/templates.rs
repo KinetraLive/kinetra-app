@@ -103,6 +103,7 @@ pub async fn save_template(state: State<'_, AppState>, doc: TemplateDoc) -> AppR
     let state = state.inner().clone();
     blocking(move || {
         let dir = state.project_dir()?;
+        state.require_template_editable(&dir, &doc.id)?;
         let saved = state.templates().save(&dir, doc)?;
         // Screen layers using it follow (by the live-edit rules).
         state.template_saved(&saved);
@@ -122,7 +123,11 @@ pub async fn update_template_from_preset(
     id: String,
 ) -> AppResult<TemplateUpdated> {
     let state = state.inner().clone();
-    blocking(move || state.update_template_from_preset(&id)).await
+    blocking(move || {
+        state.require_template_editable(&state.project_dir()?, &id)?;
+        state.update_template_from_preset(&id)
+    })
+    .await
 }
 
 /// Undo of `update_template_from_preset`: template `id` as backup `backup` holds it. Screens
@@ -166,6 +171,7 @@ pub async fn save_template_variant(
     motion: Option<crate::core::motion::MotionDoc>,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
+        st.require_template_editable(dir, &template_id)?;
         Ok(st.templates().save_look(
             dir,
             &template_id,
@@ -189,6 +195,7 @@ pub async fn create_template_variant(
     name: String,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
+        st.require_template_editable(dir, &template_id)?;
         Ok(st
             .templates()
             .create_variant(dir, &template_id, &from_variant, &name)?)
@@ -204,6 +211,7 @@ pub async fn rename_template_variant(
     name: String,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
+        st.require_template_editable(dir, &template_id)?;
         Ok(st
             .templates()
             .rename_variant(dir, &template_id, &variant_id, &name)?)
@@ -220,6 +228,7 @@ pub async fn delete_template_variant(
     variant_id: String,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
+        st.require_template_editable(dir, &template_id)?;
         Ok(st
             .templates()
             .delete_variant(dir, &template_id, &variant_id)?)
@@ -234,6 +243,7 @@ pub async fn set_default_template_variant(
     variant_id: String,
 ) -> AppResult<TemplateDoc> {
     variant_op(state, move |st, dir| {
+        st.require_template_editable(dir, &template_id)?;
         Ok(st
             .templates()
             .set_default_variant(dir, &template_id, &variant_id)?)
@@ -393,6 +403,19 @@ fn open_preview(
     let dir = state.project_dir()?;
     let doc = state.templates().get(&dir, id)?;
     let variant = look_of(&doc, draft.as_ref().and_then(|d| d.variant.as_deref()))?;
+    // A locked trial template previews as it goes on air: with the trial mark.
+    let marked;
+    let variant = if state.template_locked(doc.meta.ai_trial) {
+        let (html, css) = crate::core::cloud::trial_mark::apply(&variant.html, &variant.css, true);
+        marked = crate::core::model::VariantDoc {
+            html,
+            css,
+            ..variant.clone()
+        };
+        &marked
+    } else {
+        variant
+    };
     let view = state
         .live()
         .update_layer(PREVIEW_SCREEN_ID, PREVIEW_LAYER_ID, |l| {

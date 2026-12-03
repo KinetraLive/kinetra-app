@@ -465,6 +465,9 @@ impl AppState {
             });
             return view;
         }
+        // Decided when the job starts: a result that arrives after the trial has ended still came
+        // from the trial (`TemplateMeta::ai_trial`).
+        let trial = self.license_plan().as_deref() == Some(super::trial::PLAN);
         let weak = self.downgrade();
         let base = view.clone();
         let fut = async move {
@@ -490,7 +493,7 @@ impl AppState {
                         None
                     }
                     Ok(p) if p.status == "succeeded" => {
-                        Some(st.ai_import(&base, p.template, tweak_of.as_ref()))
+                        Some(st.ai_import(&base, p.template, tweak_of.as_ref(), trial))
                     }
                     Ok(p) => {
                         let e = p.error.unwrap_or(super::api::AiJobError {
@@ -554,12 +557,14 @@ impl AppState {
         view
     }
 
-    /// Imports a finished job's package into the open project.
+    /// Imports a finished job's package into the open project. `trial`: the job started on the
+    /// Pro trial (the template is marked: `TemplateMeta::ai_trial`).
     fn ai_import(
         &self,
         base: &AiJobView,
         template: Option<Value>,
         tweak_of: Option<&Tweak>,
+        trial: bool,
     ) -> AiJobView {
         let fail = |m: String| AiJobView {
             status: "failed",
@@ -579,10 +584,13 @@ impl AppState {
             Err(_) => return fail("Open a project to add the template.".into()),
         };
         let name = tweak_of.map(|t| tweaked_name(&t.name));
-        match self
-            .templates()
-            .import_package(&dir, &package, name.as_deref(), tweak_of.is_some())
-        {
+        match self.templates().import_package(
+            &dir,
+            &package,
+            name.as_deref(),
+            tweak_of.is_some(),
+            trial,
+        ) {
             Ok(doc) => AiJobView {
                 status: "succeeded",
                 template_id: Some(doc.id),

@@ -1611,6 +1611,9 @@ export interface TemplateDoc {
   /** RFC 3339. */
   updatedAt: string;
   defaultVariant: string;
+  /** Made with AI during the Pro trial: without Pro AI it can't be edited and shows a trial mark
+   * on air. Set by the core only; absent = false. */
+  aiTrial?: boolean;
   /** In tab order; 1..=TEMPLATE_VARIANTS_MAX. */
   variants: VariantDoc[];
 }
@@ -1651,6 +1654,8 @@ export interface TemplateSummary {
   updatedAt: string;
   /** The built-in preset it was made from has a newer look. */
   presetUpdate: PresetUpdate | null;
+  /** Made with AI during the Pro trial (`TemplateDoc.aiTrial`); absent = false. */
+  aiTrial?: boolean;
 }
 
 /** A preset template made from preset version `from`; the app ships `to`. */

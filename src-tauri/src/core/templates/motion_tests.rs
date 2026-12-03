@@ -43,7 +43,7 @@ fn a_look_without_motion_goes_on_air_exactly_as_its_css() {
     let v = &doc.variants[0];
     assert_eq!((v.motion.as_ref(), v.motion_css.as_str()), (None, ""));
     assert_eq!(v.wire_css(), CSS);
-    let loaded = crate::core::screens::LoadedTemplate::from_doc(&doc);
+    let loaded = crate::core::screens::LoadedTemplate::from_doc(&doc, false);
     assert_eq!(loaded.variants[0].def.wire_css(), CSS);
     assert!(!vdir(tmp.path(), &t.id, DEFAULT_VARIANT)
         .join(motion::MOTION_FILE)
@@ -79,7 +79,7 @@ fn a_saved_timeline_is_compiled_written_and_joined_in_layers() {
     assert_eq!(on_disk, fade());
     // template.css stays hand-written; the wire CSS is both, layered.
     assert_eq!(fs::read_to_string(dir.join(CSS_FILE)).unwrap(), CSS);
-    let wire = crate::core::screens::LoadedTemplate::from_doc(&doc).variants[0]
+    let wire = crate::core::screens::LoadedTemplate::from_doc(&doc, false).variants[0]
         .def
         .wire_css();
     assert_eq!(wire, motion::join_css(CSS, &compiled));
@@ -255,7 +255,7 @@ fn packages_carry_the_timeline_and_import_recompiles_it() {
 
     // A tampered motionCss is ignored: the CSS on disk is compiled from `motion`.
     pkg["files"][DEFAULT_VARIANT]["motionCss"] = json!("@keyframes evil {}");
-    let imported = import_package(p, &pkg, Some("Imported"), false).unwrap();
+    let imported = import_package(p, &pkg, Some("Imported"), false, false).unwrap();
     assert_eq!(imported.variants[0].motion.as_ref(), Some(&fade()));
     assert_eq!(
         imported.variants[0].motion_css,
@@ -272,7 +272,7 @@ fn packages_carry_the_timeline_and_import_recompiles_it() {
     // Names the HTML lacks are reported (and skipped).
     let mut orphaned = pkg.clone();
     orphaned["files"][DEFAULT_VARIANT]["html"] = json!("<div>{{name}}</div>");
-    let doc = import_package(p, &orphaned, Some("Orphaned"), false).unwrap();
+    let doc = import_package(p, &orphaned, Some("Orphaned"), false, false).unwrap();
     assert_eq!(
         orphans_of(&doc),
         [(DEFAULT_VARIANT.to_string(), "plate".to_string())]
@@ -283,7 +283,7 @@ fn packages_carry_the_timeline_and_import_recompiles_it() {
     let mut broken = pkg.clone();
     broken["files"][DEFAULT_VARIANT]["motion"] = json!({"schemaVersion": 1, "elements": [{"name": "plate", "phases": {"out": {"lanes": {"opacity": [{"t": 0, "rest": true}, {"t": 5000, "v": 0}]}}}}]});
     let n = list_uncached(p).unwrap().len();
-    assert!(import_package(p, &broken, None, false).is_err());
+    assert!(import_package(p, &broken, None, false, false).is_err());
     assert_eq!(list_uncached(p).unwrap().len(), n, "nothing written");
     // A package without timelines exports none.
     let plain = blank(p);

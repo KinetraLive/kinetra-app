@@ -34,7 +34,7 @@ export function trialCopy(t: TrialView, now = Date.now() / 1000): TrialCopy | nu
     case "started":
       return {
         title: `You've received a ${trialName(t.days)}`,
-        body: `It ends on ${day(t.endsAt)}. We'll notify you before it expires.`,
+        body: `It ends on ${day(t.endsAt)}. We'll notify you before it expires. Templates you make with AI during the trial need Pro to edit once it ends.`,
         upgrade: false,
         close: "Got it",
       };
@@ -48,7 +48,7 @@ export function trialCopy(t: TrialView, now = Date.now() / 1000): TrialCopy | nu
     case "ended":
       return {
         title: `Your ${trialName(t.days)} has ended`,
-        body: "Kinetra continues on Free. Cloud backups you made stay available to download.",
+        body: "Kinetra continues on Free. Cloud backups you made stay available to download. Templates you made with AI keep working, with a trial mark on air until you upgrade.",
         upgrade: true,
         close: "Continue on Free",
       };
