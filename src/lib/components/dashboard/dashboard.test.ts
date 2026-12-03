@@ -520,6 +520,19 @@ describe("ServerPanel", () => {
     expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Copy/ })).toBeNull();
   });
+
+  it("warns about browser sources on an old browser while they are connected", async () => {
+    // The notice is a lazy chunk: preloaded so the test never waits on a cold import.
+    await import("$lib/components/server/OutdatedBrowsers.svelte");
+    const { rerender } = render(ServerPanel, {
+      status: { ...running, outdatedRenderers: [{ screen: "nobody", chromium: 103 }] },
+    });
+    await vi.waitFor(() =>
+      expect(screen.getByText(/A browser source uses an old browser \(Chromium 103\)/)).toBeTruthy(),
+    );
+    await rerender({ status: running });
+    expect(screen.queryByText(/old browser/)).toBeNull();
+  });
 });
 
 describe("RecentTemplates", () => {
