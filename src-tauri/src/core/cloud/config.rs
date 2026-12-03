@@ -8,6 +8,8 @@ pub const ACCOUNT_BASE: &str = "https://account.kinetra.live";
 pub const ACCOUNT_URL: &str = "https://account.kinetra.live/account";
 /// "Upgrade to Pro".
 pub const PRICING_URL: &str = "https://kinetra.live/pricing";
+/// "Upgrade to Pro" from the trial popups (the account site's billing page).
+pub const BILLING_URL: &str = "https://account.kinetra.live/billing";
 /// "Download the stable version" (a beta or canary build after its beta ended).
 pub const DOWNLOAD_URL: &str = "https://kinetra.live/download";
 

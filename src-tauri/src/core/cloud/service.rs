@@ -115,6 +115,9 @@ struct LicenseFile {
     upgrade_blocked: Option<UpgradeBlocked>,
     /// A sign-in has succeeded on this computer once: the welcome screen never shows again.
     welcome_done: bool,
+    /// The Pro trial this computer saw, and which of its popups were closed (`trial.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trial: Option<super::trial::TrialRecord>,
 }
 
 // ---- The view the UI reads ------------------------------------------------------------------
@@ -203,6 +206,11 @@ pub struct Features {
 }
 
 impl Features {
+    /// Any Pro feature is unlocked.
+    pub fn any(&self) -> bool {
+        self.ai || self.polls || self.control || self.cloud
+    }
+
     fn from(effective: &[String]) -> Self {
         let has = |e: &str| effective.iter().any(|x| x == e);
         Self {
@@ -246,6 +254,8 @@ pub struct LicenseView {
     pub licenses: Vec<api::License>,
     pub upgrade_blocked: Option<UpgradeBlocked>,
     pub beta: Option<BetaView>,
+    /// The Pro trial this computer saw, and the popup due now (`trial.rs`).
+    pub trial: Option<super::trial::TrialView>,
     pub notice: Option<Notice>,
     /// Show the first-launch welcome screen: until one sign-in or license key has succeeded on
     /// this computer, the app can't be used.
@@ -300,6 +310,8 @@ pub struct Cloud {
     /// changes re-send the view. `last_on_air` is what the last view said.
     beta_ended: AtomicBool,
     last_on_air: AtomicBool,
+    /// A trial popup waits for the show to end (re-sent on on-air changes like `beta_ended`).
+    trial_held: AtomicBool,
     loop_task: Mutex<Option<AbortHandle>>,
     wake: Arc<tokio::sync::Notify>,
     /// The loop's finished rounds (count, reached the server) and whether one runs now:
@@ -334,6 +346,7 @@ impl Default for Cloud {
             pending: AtomicBool::new(false),
             beta_ended: AtomicBool::new(false),
             last_on_air: AtomicBool::new(false),
+            trial_held: AtomicBool::new(false),
             loop_task: Mutex::new(None),
             wake: Arc::new(tokio::sync::Notify::new()),
             rounds: tokio::sync::watch::Sender::new((0, false)),
@@ -626,7 +639,7 @@ impl AppState {
             if c.pending.load(Ordering::Relaxed) {
                 st.license_settle();
             }
-            if c.beta_ended.load(Ordering::Relaxed)
+            if (c.beta_ended.load(Ordering::Relaxed) || c.trial_held.load(Ordering::Relaxed))
                 && st.license_on_air() != c.last_on_air.load(Ordering::Relaxed)
             {
                 st.emit_license();
@@ -701,10 +714,11 @@ impl AppState {
                 let ok = st.cloud_sync().await;
                 c.in_round.store(false, Ordering::SeqCst);
                 c.rounds.send_modify(|r| *r = (r.0 + 1, ok));
+                let trial_wake = st.trial_wake_in();
                 drop(st);
                 let wait = if ok {
                     fails = 0;
-                    REFRESH_EVERY
+                    trial_wake.map_or(REFRESH_EVERY, |w| w.min(REFRESH_EVERY))
                 } else {
                     let w = BACKOFF[fails.min(BACKOFF.len() - 1)];
                     fails += 1;
@@ -864,6 +878,7 @@ impl AppState {
             .unwrap_or(0);
         let machine = c.machine();
         let now = c.now();
+        let mut save_trial = false;
         {
             let mut g = lock(&c.st);
             let Some(s) = g.as_mut() else { return };
@@ -886,6 +901,19 @@ impl AppState {
                 s.effective = s.eval.entitlements.clone();
                 s.effective_access = s.eval.access;
             }
+            let token = s.eval.claims.as_ref().map(|c| super::trial::Token {
+                plan: &c.plan,
+                license_id: &c.lid,
+                ends_at: c.ends_at,
+            });
+            let next = super::trial::record(s.file.trial.as_ref(), token, &s.file.licenses);
+            if next.is_some() {
+                s.file.trial = next;
+                save_trial = true;
+            }
+        }
+        if save_trial {
+            self.save_license_file();
         }
         if !startup {
             self.license_settle();
@@ -914,6 +942,33 @@ impl AppState {
         if changed {
             self.emit_license();
         }
+    }
+
+    /// When the license loop should run next for a trial popup (see `trial::wake_in`).
+    fn trial_wake_in(&self) -> Option<Duration> {
+        let c = self.cloud();
+        let now = c.now();
+        let g = lock(&c.st);
+        let r = g.as_ref()?.file.trial.as_ref()?;
+        super::trial::wake_in(r, now).map(|s| Duration::from_secs(s.max(1) as u64))
+    }
+
+    /// Closes a trial popup for good (`started` | `endsSoon` | `ended`).
+    pub fn license_trial_dismiss(&self, kind: &str) -> Result<(), AppError> {
+        let c = self.cloud();
+        {
+            let mut g = lock(&c.st);
+            let r = g
+                .as_mut()
+                .and_then(|s| s.file.trial.as_mut())
+                .ok_or_else(|| AppError::Invalid("There is no trial on this computer.".into()))?;
+            if !super::trial::dismiss(r, kind) {
+                return Err(AppError::Invalid(format!("Unknown trial popup “{kind}”.")));
+            }
+        }
+        self.save_license_file();
+        self.emit_license();
+        Ok(())
     }
 
     /// The read-only view for the UI (`license_view`, `license-changed`).
@@ -946,6 +1001,7 @@ impl AppState {
                 licenses: Vec::new(),
                 upgrade_blocked: None,
                 beta: None,
+                trial: None,
                 notice: None,
                 welcome: false,
                 on_air: false,
@@ -972,6 +1028,20 @@ impl AppState {
                 ended: p.state == BetaState::Ended || now >= p.ends_at || license_ran_out,
                 blocking: c.prerelease(),
             }
+        });
+        let token = claims.map(|c| super::trial::Token {
+            plan: &c.plan,
+            license_id: &c.lid,
+            ends_at: c.ends_at,
+        });
+        let trial = s.file.trial.as_ref().map(|r| {
+            super::trial::view(
+                r,
+                token,
+                Features::from(&s.effective).any(),
+                on_air || pending,
+                now,
+            )
         });
         LicenseView {
             signed_in,
@@ -1001,6 +1071,7 @@ impl AppState {
             licenses: s.file.licenses.clone(),
             upgrade_blocked: s.file.upgrade_blocked.clone(),
             beta,
+            trial,
             notice: s.notice.clone(),
             welcome: !s.file.welcome_done && claims.is_none(),
             on_air,
@@ -1016,6 +1087,10 @@ impl AppState {
             Ordering::Relaxed,
         );
         c.last_on_air.store(view.on_air, Ordering::Relaxed);
+        c.trial_held.store(
+            view.trial.as_ref().is_some_and(|t| t.held),
+            Ordering::Relaxed,
+        );
         if let Ok(v) = serde_json::to_value(view) {
             self.events().emit(names::LICENSE_CHANGED, v);
         }

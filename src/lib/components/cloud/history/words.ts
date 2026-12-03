@@ -66,3 +66,11 @@ export function projectLine(p: CloudProjectSummary): string {
   parts.push(p.versions === 1 ? "1 version" : `${p.versions} versions`);
   return parts.join(" · ");
 }
+
+/** Offered in the history: not one the server is about to delete (its date has passed; with no
+ *  history in the plan, anything but the newest). Conflicting versions stay until resolved. */
+export function restorable(v: CloudVersionView, noHistory: boolean, now = Date.now()): boolean {
+  if (v.isHead || v.conflict) return true;
+  if (noHistory) return false;
+  return !v.expiresAt || Date.parse(v.expiresAt) > now;
+}

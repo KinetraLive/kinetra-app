@@ -299,6 +299,29 @@ for (const theme of ["dark", "light"] as const) {
       await shot(page, `${theme}-8-welcome`);
     });
 
+    test("trial popups", async ({ page, context, server }) => {
+      await routeOutput(context, server, new Set());
+      const base: MockScenario = { theme, screens: [], lanAccess: false, selectedScreenId: null, testOnAir: false };
+      const now = Date.now() / 1000;
+      const trial = { plan: "trial", planName: "Kinetra Trial", endsAt: now + 7 * 86400 };
+      await open(page, "/dashboard", { ...base, license: { ...trial, trial: { endsAt: now + 7 * 86400, days: 7, active: true, show: "started" } } });
+      await expect(page.getByRole("heading", { name: "You've received a 7-day Pro trial" })).toBeVisible();
+      await page.mouse.move(2, 2);
+      await shot(page, `${theme}-8-trial-started`);
+      await open(page, "/dashboard", { ...base, license: { ...trial, trial: { endsAt: now + 40 * 3600, days: 7, active: true, show: "endsSoon" } } });
+      await expect(page.getByRole("heading", { name: "Your Pro trial ends in 2 days" })).toBeVisible();
+      await page.mouse.move(2, 2);
+      await shot(page, `${theme}-8-trial-ends-soon`);
+      await open(page, "/dashboard", {
+        ...base,
+        license: { plan: "free", planName: "Free", entitlements: ["core.app"], features: { ai: false, polls: false, control: false, cloud: false },
+          trial: { endsAt: now - 3600, days: 7, active: false, show: "ended" } },
+      });
+      await expect(page.getByRole("heading", { name: "Your 7-day Pro trial has ended" })).toBeVisible();
+      await page.mouse.move(2, 2);
+      await shot(page, `${theme}-8-trial-ended`);
+    });
+
     test("preferences window: updates, Simple mode, no project", async ({ page, context, server }) => {
       await routeOutput(context, server, new Set());
       await page.setViewportSize({ width: 980, height: 720 });

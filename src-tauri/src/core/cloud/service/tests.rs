@@ -1505,3 +1505,38 @@ fn tweak_sends_the_template_and_keeps_the_original() {
         [("blue", ""), ("blue-score", "0"), ("boost", "0")]
     );
 }
+
+#[test]
+fn trial_popups_survive_the_free_token_and_wait_for_the_show() {
+    let e = env();
+    e.signed_in();
+    let mut trial = claims("trial", &[CORE_APP, PRO_AI, PRO_POLLS]);
+    trial.ends_at = Some(T0 + 8 * DAY);
+    e.reply("/v1/license/activate", vec![token_reply(trial)]);
+    e.sync();
+    let t = e.st.license_view().trial.expect("recorded");
+    assert_eq!((t.active, t.show), (true, Some("started")));
+    // On air: held, and the license loop wakes for the soon mark.
+    on_air(&e);
+    assert_eq!(e.st.license_view().trial.unwrap().show, None);
+    e.st.live().hide("main", "clip").unwrap();
+    wait_until("shown after the show", || {
+        e.st.license_view()
+            .trial
+            .is_some_and(|t| t.show == Some("started"))
+    });
+    e.st.license_trial_dismiss("started").unwrap();
+    assert_eq!(e.st.license_view().trial.unwrap().show, None);
+    assert!(e.st.license_trial_dismiss("nope").is_err());
+    // The trial ended: the refresh answers with Free; the popup comes once, also after a restart.
+    e.st.cloud_service().set_test_now(T0 + 9 * DAY);
+    e.reply("/v1/license/refresh", vec![token_reply(free())]);
+    e.sync();
+    let t = e.st.license_view().trial.unwrap();
+    assert_eq!((t.active, t.show), (false, Some("ended")));
+    e.restart();
+    assert_eq!(e.st.license_view().trial.unwrap().show, Some("ended"));
+    e.st.license_trial_dismiss("ended").unwrap();
+    e.restart();
+    assert_eq!(e.st.license_view().trial.unwrap().show, None);
+}

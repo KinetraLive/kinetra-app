@@ -15,6 +15,8 @@
   import Button from "$lib/components/Button.svelte";
   import { toAppError } from "$lib/api";
   import { aiGenerate, aiLimits, aiQuota, aiTweak } from "$lib/api/ai";
+  import { cloudLinks } from "$lib/api/license";
+  import { openInBrowser } from "$lib/components/license/open";
   import { cloudMessage } from "$lib/components/license/messages";
   import { parseHexInput, pickerHex } from "$lib/components/variables/color";
   import { project } from "$lib/stores/project.svelte";
@@ -44,6 +46,8 @@
   let width = $state<number | null>(null);
   let height = $state<number | null>(null);
   let error = $state<string | null>(null);
+  /** The allowance that ran out doesn't come back by itself (trial, total): offer Upgrade. */
+  let upgrade = $state(false);
   let busy = $state(false);
 
   const count = $derived([...text].length);
@@ -75,7 +79,9 @@
 
   function quotaText(t: AiTaskQuota): string {
     const left = Math.max(0, t.limit - t.used);
-    const period = t.period === "month" ? " this month" : t.period === "total" ? "" : ` per ${t.period}`;
+    // The trial's allowance is for the whole trial (period "total", no reset).
+    const period =
+      t.period === "month" ? " this month" : t.period === "total" ? (quota?.plan === "trial" ? " in your trial" : "") : ` per ${t.period}`;
     let s = `${left} of ${t.limit} left${period}`;
     if (t.day_limit != null && t.day_used != null) s += ` · ${Math.max(0, t.day_limit - t.day_used)} of ${t.day_limit} today`;
     return s;
@@ -84,6 +90,9 @@
   function startError(e: unknown): string {
     const err = toAppError(e);
     if (err.apiCode === "ai_quota_exhausted") {
+      // day / month reset; trial, total and any scope this version doesn't know don't.
+      const scope = (err.details as { scope?: string } | undefined)?.scope;
+      upgrade = scope !== "day" && scope !== "month";
       const at = Number((err.details as { resets_at?: number } | undefined)?.resets_at);
       const when = at ? ` It resets ${new Date(at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.` : "";
       return `${err.message}${when}`;
@@ -96,6 +105,7 @@
     if (busy || tooLong || !text.trim() || (generate && badColor)) return;
     busy = true;
     error = null;
+    upgrade = false;
     try {
       const j =
         mode.kind === "generate"
@@ -210,6 +220,9 @@
 
     {#if off}<p class="warn" role="status">{off}</p>{:else if q}<p class="muted tnum">{quotaText(q)}</p>{/if}
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
+    {#if upgrade}
+      <div><Button size="sm" onclick={() => void cloudLinks().then((l) => openInBrowser(l.billing))}>Upgrade to Pro</Button></div>
+    {/if}
 
     <div class="acts">
       <Button type="submit" variant="primary" loading={busy} disabled={tooLong || !text.trim() || !!off || (generate && badColor)}>

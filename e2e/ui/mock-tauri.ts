@@ -2044,6 +2044,7 @@ export function installMockTauri(s: MockScenario): void {
         ],
         upgradeBlocked: null,
         beta: null,
+        trial: null,
         notice: null,
         welcome: false,
         onAir: false,

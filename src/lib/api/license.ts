@@ -18,4 +18,6 @@ export const licenseRedeem = (key: string) => call<RedeemResult>("license_redeem
 export const licenseList = () => call<CloudLicense[]>("license_list");
 /** Runs one license check and waits for it (≤ 20 s); fails with `offline` when unreachable. */
 export const licenseCheckNow = () => call<void>("license_check_now");
-export const cloudLinks = () => call<{ account: string; pricing: string; download: string }>("cloud_links");
+export const cloudLinks = () => call<{ account: string; pricing: string; download: string; billing: string }>("cloud_links");
+/** Closes a Pro trial popup for good. */
+export const licenseTrialDismiss = (kind: "started" | "endsSoon" | "ended") => call<void>("license_trial_dismiss", { kind });

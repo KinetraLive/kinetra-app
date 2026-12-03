@@ -288,6 +288,7 @@ pub fn run() {
             perf::startup_report,
             perf::perf_log,
             commands::license::license_view,
+            commands::license::license_trial_dismiss,
             commands::license::sign_in_start,
             commands::license::sign_in_cancel,
             commands::license::sign_out,
