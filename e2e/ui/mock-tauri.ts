@@ -139,6 +139,10 @@ export interface MockScenario {
   /** Preferences > About: what `check_for_update` answers (after ~400 ms); "fail" rejects with
    * code "updateCheck". Default: up to date. */
   update?: UpdateCheck | "fail";
+  /** The update the automatic check offers the main window's popup (`update_offer`). Default: none. */
+  updateOffer?: UpdateCheck;
+  /** What's new after an update installed from Kinetra (`whats_new`). Default: none. */
+  whatsNew?: { version: string; notes: string };
   /** Commands that answer only after this many ms (a network round trip, e.g. `list_polls`). */
   slow?: Record<string, number>;
   /** prefs.json `uiMode` (absent: the app treats it as Advanced). */
@@ -2064,6 +2068,10 @@ export function installMockTauri(s: MockScenario): void {
       if (s.update === "fail") throw { code: "updateCheck", message: "Couldn't check for updates. Try again later." };
       return s.update ?? { available: false, version: null, notes: null, date: null, blocked: null };
     },
+    update_offer: () => s.updateOffer ?? null,
+    dismiss_update: () => null,
+    whats_new: () => s.whatsNew ?? null,
+    dismiss_whats_new: () => null,
     install_update: () => {
       // Downloads forever (a screenshot of the progress): 40 % of 18 MB.
       setTimeout(() => emit("update-progress", { downloaded: 7_340_032, total: 18_350_080, phase: "download" }), 300);

@@ -284,7 +284,11 @@ pub fn run() {
                     webview2::allow_audio_devices(&main, &origin, true);
                 }
             }
+            // What's new after an update installed from Kinetra (once nothing is on air).
+            state.whats_new_start(&app.package_info().version.to_string());
             app.manage(state);
+            // Automatic update checks: one sleeping task, the first check a minute from now.
+            updates::start_auto_check(app.handle().clone());
 
             t.step("window");
             perf::setup_done(t);
@@ -328,6 +332,10 @@ pub fn run() {
             menu::set_app_menu,
             updates::check_for_update,
             updates::install_update,
+            updates::update_offer,
+            updates::dismiss_update,
+            updates::whats_new,
+            updates::dismiss_whats_new,
             commands::project::inspect_folder,
             commands::project::create_project,
             commands::project::init_project,

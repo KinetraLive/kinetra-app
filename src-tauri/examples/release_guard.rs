@@ -5,8 +5,9 @@
 //! (`Cloud::set_test_license`), the template sandbox bypass
 //! (`preview::load_unchecked_for_tests`) and the "act as another computer" profile
 //! (`devprofile::dev_profile`), the off-screen windows of measuring probes
-//! (`devprofile::offscreen_windows`), the extra trusted keys (`config::extra_trusted_keys`) and the
-//! corrupt-download hook (`restore::corrupt_downloads`). It compiles in debug builds (`cargo clippy
+//! (`devprofile::offscreen_windows`), the extra trusted keys (`config::extra_trusted_keys`), the
+//! corrupt-download hook (`restore::corrupt_downloads`) and the update feed override
+//! (`update_offer::update_test_feed`). It compiles in debug builds (`cargo clippy
 //! --all-targets` builds it) and must FAIL to compile with `--release`, with exactly one
 //! "no method / function" error per override. `scripts/check-release-overrides.mjs` runs
 //! `cargo check --release --example release_guard` and fails CI otherwise: if an override were
@@ -36,6 +37,7 @@ fn main() {
     let _ = devprofile::offscreen_windows();
     let _ = kinetra_lib::core::cloud::config::extra_trusted_keys();
     let _ = kinetra_lib::core::cloud::projects::restore::corrupt_downloads();
+    let _ = kinetra_lib::core::update_offer::update_test_feed();
     let hub = LiveHub::with_test_screen();
     let _ = hub.update_layer::<kinetra_lib::core::live::LiveError>(
         TEST_SCREEN_ID,

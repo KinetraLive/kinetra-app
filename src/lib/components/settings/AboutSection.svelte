@@ -1,5 +1,7 @@
 <!--
-  Preferences > About (D3): version, build channel and commit, Check for updates (./updates.svelte:
+  Preferences > About (D3): version, build channel and commit, "Check for updates automatically"
+  (prefs.updates.autoCheck, on by default; the main window's popup offers what it finds), Check
+  for updates (./updates.svelte:
   up to date / "Version X is available" with its notes and Install and restart, disabled with the
   reason while anything is on air; install progress), links to kinetra.live, the docs and the Discord community (opened
   in the browser), the runtime versions and folders (mono values; long paths ellipsize with the
@@ -22,7 +24,9 @@
   import ProgressBar from "$lib/components/ProgressBar.svelte";
   import SettingsRow from "$lib/components/SettingsRow.svelte";
   import SettingsSection from "$lib/components/SettingsSection.svelte";
+  import Switch from "$lib/components/Switch.svelte";
   import { revealInExplorer } from "$lib/projectFlow";
+  import { prefs } from "$lib/stores/prefs.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { AppInfo } from "$lib/types";
   import { formatBytePair } from "./format";
@@ -51,6 +55,19 @@
     { label: "Config folder", value: info?.configDir },
     { label: "Log folder", value: info?.logDir, logs: true },
   ]);
+
+  /** Automatic checks (on by default): the backend's task reads it before each check. */
+  const autoCheck = $derived(prefs.value?.updates?.autoCheck ?? true);
+
+  async function setAutoCheck(on: boolean) {
+    const current = prefs.value;
+    if (!current) return;
+    try {
+      await prefs.update({ ...current, updates: { ...current.updates, autoCheck: on } });
+    } catch (e) {
+      toasts.push({ kind: "error", message: `Couldn't save the setting: ${toAppError(e).message}` });
+    }
+  }
 
   const st = $derived(updater.state);
   $effect(() => updater.answerRequest(updateRequest.seq));
@@ -182,6 +199,17 @@
           {/if}
         {/if}
       </div>
+    </SettingsRow>
+
+    <SettingsRow label="Check for updates automatically" for="pref-auto-updates">
+      <Switch
+        id="pref-auto-updates"
+        label="Check for updates automatically"
+        hideLabel
+        checked={autoCheck}
+        disabled={!prefs.value}
+        onchange={setAutoCheck}
+      />
     </SettingsRow>
 
     <SettingsRow label="Website">

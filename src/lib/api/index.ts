@@ -136,6 +136,9 @@ export interface EventPayloads {
   "update-progress": import("../types").UpdateProgress;
   "popouts-changed": import("../types").PopoutInfo[];
   navigate: { route: string };
+  /** An update the automatic check found, offered once nothing is on air (main window popup). */
+  "update-available": import("../types").UpdateCheck;
+  "whats-new": import("../types").InstalledUpdate;
   // Display outputs (wrappers: $lib/api/outputs).
   /** The connected displays changed (plugged in, unplugged, rearranged), or a watch started. */
   "displays-changed": import("../types").DisplayInfo[];

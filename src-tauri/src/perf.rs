@@ -302,6 +302,8 @@ const SYNC_ALLOWED: &[&str] = &[
     "unsubscribe_flow_debug",
     // in-memory state (stores, coalesced writes)
     "current_project",
+    "dismiss_update",
+    "update_offer",
     "get_controls",
     "get_panel",
     "get_prefs",

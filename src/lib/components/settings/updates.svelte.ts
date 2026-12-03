@@ -1,5 +1,6 @@
 // Preferences > About: Check for updates and Install and restart (D2, D3). One instance per window,
-// so a result survives switching sections. Checks are manual only (never at startup).
+// so a result survives switching sections. The main window's update popup has its own instance,
+// filled by `offer` from the automatic check (components/updates/).
 //
 //   idle → checking → current | available | failed
 //   available → installing (update-progress) → the app restarts | available + installError
@@ -40,6 +41,12 @@ export class Updater {
     void this.check();
   }
 
+  /** An update found elsewhere (the automatic check's popup): ready to install. */
+  offer(check: UpdateCheck) {
+    if (this.busy || !check.available || !check.version) return;
+    this.state = { kind: "available", check, installError: null };
+  }
+
   async check(): Promise<void> {
     if (this.busy) return;
     this.state = { kind: "checking" };
@@ -67,12 +74,19 @@ export class Updater {
       this.state = {
         kind: "available",
         check: { ...s.check, blocked },
-        installError: blocked ? null : `Couldn't install the update: ${err.message}`,
+        installError: blocked ? null : installErrorText(err),
       };
     } finally {
       off();
     }
   }
+}
+
+/** The line under Install: the core's own sentence for update errors ("Couldn't download the
+ * update. Try again later."), else "Couldn't install the update: <reason>". */
+export function installErrorText(err: { code: string; message: string }): string {
+  if (err.code === "updateDownload" || err.code === "updateCheck") return err.message;
+  return `Couldn't install the update: ${err.message}`;
 }
 
 export const updater = new Updater();
