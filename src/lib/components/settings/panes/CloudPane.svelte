@@ -127,7 +127,12 @@
         <span class="mono">{size(q.uploadTodayUsed)} of {size(q.uploadTodayLimit)}</span>
       </SettingsRow>
       <SettingsRow label="Version history" description={retention ?? undefined}>
-        <span class="tnum">{q.retentionDays} days</span>
+        {#if q.retentionDays === 0}
+          <span>Newest backup only</span>
+          <Button size="sm" onclick={() => void cloudLinks().then((l) => openInBrowser(l.billing))}>Upgrade to Pro</Button>
+        {:else}
+          <span class="tnum">{q.retentionDays} days</span>
+        {/if}
       </SettingsRow>
     {/if}
     {#if project}
@@ -156,7 +161,12 @@
         </SettingsRow>
       {:else if project.issue && project.backup}
         <SettingsRow label="This project's backup">
-          <p class="status"><span class="warning">{project.issue}</span></p>
+          <p class="status">
+            <span class="warning">{project.issue}</span>
+            {#if q?.plan === "trial" && !project.registered}
+              <Button size="sm" onclick={() => void cloudLinks().then((l) => openInBrowser(l.billing))}>Upgrade to Pro</Button>
+            {/if}
+          </p>
         </SettingsRow>
       {/if}
       {#if project.backup && !question}

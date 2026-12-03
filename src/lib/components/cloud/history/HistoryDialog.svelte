@@ -30,8 +30,10 @@
   import { openFolder } from "$lib/projectFlow";
   import type { CloudVersionView } from "$lib/types";
   import { cloud } from "../state.svelte";
+  import { cloudLinks } from "$lib/api/license";
+  import { openInBrowser } from "$lib/components/license/open";
   import { readOnly, retentionWords, stateWords } from "../words";
-  import { byDay, expiresWords, timeLabel, versionBadges, versionFacts } from "./words";
+  import { byDay, expiresWords, restorable, timeLabel, versionBadges, versionFacts } from "./words";
 
   let {
     open,
@@ -43,6 +45,8 @@
   onMount(() => cloud.watch());
   const serverId = $derived(cloud.view?.project?.serverId ?? null);
   const locked = $derived(readOnly(cloud.view));
+  /** The plan keeps no history (the trial: retention 0): only the newest version counts. */
+  const noHistory = $derived(cloud.view?.quota?.retentionDays === 0);
   const notes = $derived(
     [
       cloud.view?.state === "lapsed" || cloud.view?.state === "full" ? stateWords(cloud.view)?.text : null,
@@ -79,7 +83,8 @@
   /** The version waiting for "Delete?" to be confirmed. */
   let deleting = $state<string | null>(null);
 
-  const groups = $derived(byDay(versions));
+  /** Versions the server is about to delete (their date has passed, or no history) aren't offered. */
+  const groups = $derived(byDay(versions.filter((v) => restorable(v, noHistory))));
 
   async function load(before: string | null) {
     loading = true;
@@ -175,6 +180,12 @@
   </header>
   <div class="body">
     {#each notes as n (n)}<p class="note" role="status">{n}</p>{/each}
+    {#if noHistory && !locked}
+      <div class="pro">
+        <p class="note" role="status">Version history is part of Pro. Only the newest backup is kept.</p>
+        <Button size="sm" onclick={() => void cloudLinks().then((l) => openInBrowser(l.billing))}>Upgrade to Pro</Button>
+      </div>
+    {/if}
     {#if restoring === "other" && restore && serverId}
       <section class="other">
         <h3 class="section-label">The other computer's version</h3>
@@ -253,7 +264,7 @@
               {/if}
             </div>
             <div class="actions">
-              {#if !locked}
+              {#if !locked && !noHistory}
                 <IconButton
                   label={v.kept ? "Don't keep" : "Keep"}
                   size="sm"
@@ -303,7 +314,7 @@
         {/each}
       </ul>
     {/each}
-    {#if next}
+    {#if next && !noHistory}
       <Button size="sm" variant="ghost" disabled={loading} onclick={() => load(next)}>Show older</Button>
     {/if}
   </div>
@@ -425,6 +436,12 @@
   }
   .other {
     align-self: stretch;
+  }
+  .pro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
   }
   .note {
     margin: 0;

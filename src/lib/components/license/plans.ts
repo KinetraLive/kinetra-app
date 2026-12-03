@@ -4,6 +4,7 @@
 const PLANS: Readonly<Record<string, string>> = {
   free: "Free",
   beta: "Beta",
+  trial: "Kinetra Trial",
   pro_monthly: "Pro (monthly)",
   pro_yearly: "Pro (yearly)",
   pro_perpetual: "Pro (perpetual)",

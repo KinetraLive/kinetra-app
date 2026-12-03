@@ -17,6 +17,8 @@ Kinetra's app icon now shows the same mark as its logo.
 
 Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
 
+New accounts start with a Pro trial, and Kinetra tells you when it begins, shortly before it ends, and when it has ended, with a way to upgrade. These messages never appear while anything is on air. Preferences › License shows how many days of the trial are left, and a second computer on the same account says where the trial is in use. AI templates count what is left of the trial, and cloud backup says when the trial's one project or its newest-backup-only history is the limit.
+
 ## Next stable release
 
 Switching pages is calmer and quicker. Pages no longer slide in, and nothing jumps while a page fills in. Coming back to a page shows it as you left it straight away. Opening Control no longer replays the animations of graphics already on air in its previews, the auto-advance bar carries on where it was, and the menu bar no longer flickers when you go to or from Control.

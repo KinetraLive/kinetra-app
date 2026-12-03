@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   licenseDeactivate: vi.fn(),
   licenseMoveHere: vi.fn(),
   licenseRedeem: vi.fn(() => Promise.resolve({ outcome: "moved", planName: null })),
+  licenseTrialDismiss: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("$lib/api", () => ({
   on: (name: string, h: (p: unknown) => void) => {
@@ -31,6 +32,8 @@ vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 import { API_MESSAGES, cloudMessage, keyComplete, normalizeKey } from "./messages";
 import LicenseHost from "./LicenseHost.svelte";
+import { planName } from "./plans";
+import { trialCopy } from "./trial";
 import { license } from "./state.svelte";
 
 function view(over: Partial<LicenseView> = {}): LicenseView {
@@ -56,6 +59,7 @@ function view(over: Partial<LicenseView> = {}): LicenseView {
     licenses: [],
     upgradeBlocked: null,
     beta: null,
+    trial: null,
     notice: null,
     welcome: false,
     onAir: false,
@@ -283,5 +287,64 @@ describe("license host", () => {
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Download the stable version" }));
     await vi.waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://kinetra.live/download"));
+  });
+
+  it("the trial popups: started, then ends soon with Upgrade; never on air; each closes for good", async () => {
+    const endsAt = Date.now() / 1000 + 7 * 86_400;
+    const trial = { endsAt, days: 7, active: true, show: "started" as const };
+    await show(view({ plan: "trial", trial: { ...trial, show: null }, onAir: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The core holds it on air (show: null); off air it comes.
+    await show(view({ plan: "trial", trial }));
+    expect(screen.getByRole("heading", { name: "You've received a 7-day Pro trial" })).toBeTruthy();
+    expect(screen.getByText(/We'll notify you before it expires\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upgrade to Pro" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(api.licenseTrialDismiss).toHaveBeenCalledWith("started");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    api.cloudLinks.mockResolvedValue({ account: "a", pricing: "p", download: "d", billing: "https://account.kinetra.live/billing" });
+    await show(view({ plan: "trial", trial: { ...trial, endsAt: Date.now() / 1000 + 2 * 86_400, show: "endsSoon" } }));
+    expect(screen.getByRole("heading", { name: "Your Pro trial ends in 2 days" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    expect(api.licenseTrialDismiss).toHaveBeenLastCalledWith("endsSoon");
+    await vi.waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://account.kinetra.live/billing"));
+  });
+
+  it("the trial ended: Continue on Free, or Escape; waits behind the welcome screen", async () => {
+    const trial = { endsAt: Date.now() / 1000 - 60, days: 7, active: false, show: "ended" as const };
+    await show(view({ welcome: true, trial }));
+    expect(screen.queryByRole("heading", { name: /trial has ended/ })).toBeNull();
+    await show(view({ plan: "free", trial }));
+    const dialog = screen.getByRole("dialog", { name: "Your 7-day Pro trial has ended" });
+    expect(screen.getByRole("button", { name: "Continue on Free" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeTruthy();
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(api.licenseTrialDismiss).toHaveBeenCalledWith("ended");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a trial that ends on air says so in the notice", async () => {
+    await show(view({ plan: "trial", status: "expired", entitlements: ["core.app", "pro.ai"], pending: ["core.app"] }));
+    expect(screen.getByRole("status").textContent).toBe("Your Pro trial ended. Kinetra keeps running until you end the show.");
+  });
+});
+
+describe("trial words", () => {
+  it("names the plan and never makes up a length", () => {
+    expect(planName("trial")).toBe("Kinetra Trial");
+    const t = { endsAt: 1_800_000_000, days: null, active: true, show: "started" as const };
+    expect(trialCopy(t)?.title).toBe("You've received a Pro trial");
+    expect(trialCopy({ ...t, show: "ended" })?.title).toBe("Your Pro trial has ended");
+    expect(trialCopy({ ...t, show: null })).toBeNull();
+  });
+
+  it("counts down in days, then hours", () => {
+    const now = 1_800_000_000;
+    const soon = (s: number) => trialCopy({ endsAt: now + s, days: 7, active: true, show: "endsSoon" }, now)?.title;
+    expect(soon(36 * 3600)).toBe("Your Pro trial ends in 2 days");
+    expect(soon(26 * 3600)).toBe("Your Pro trial ends in 1 day");
+    expect(soon(5 * 3600 + 60)).toBe("Your Pro trial ends in 5 hours");
+    expect(soon(70 * 60)).toBe("Your Pro trial ends in 1 hour");
+    expect(soon(20 * 60)).toBe("Your Pro trial ends in less than an hour");
   });
 });

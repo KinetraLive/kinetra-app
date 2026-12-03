@@ -15,6 +15,7 @@ vi.mock("$lib/api/cloud-history", () => api);
 vi.mock("$lib/api/cloud-backup", () => api);
 vi.mock("$lib/api", () => ({ on: () => () => {}, toAppError: (e: unknown) => ({ message: String(e) }) }));
 vi.mock("$lib/api/cloud", () => ({ cloudView: vi.fn(() => new Promise(() => {})) }));
+vi.mock("$lib/api/license", () => ({ cloudLinks: vi.fn(async () => ({ billing: "https://account.kinetra.live/billing" })) }));
 
 import HistoryDialog from "./HistoryDialog.svelte";
 import { cloud } from "../state.svelte";
@@ -79,9 +80,39 @@ describe("version history", () => {
     expect(within(row).getByRole("button", { name: "Delete version" })).toBeTruthy();
   });
 
+  it("a plan without history (the trial): only the newest version, no Keep, an Upgrade to Pro", async () => {
+    cloud.view = {
+      access: "available",
+      state: "ok",
+      offline: false,
+      checkedAt: 1,
+      quota: {
+        plan: "trial", usedBytes: 0, pendingBytes: 0, limitBytes: 250e6, percent: 0, warnPercent: 80, projectsUsed: 1,
+        projectsLimit: 1, maxFileBytes: 0, retentionDays: 0, keptPerProject: 0, uploadTodayUsed: 0, uploadTodayLimit: 1e9,
+        uploadTodayResetsAt: null, purgeAt: null, retentionDaysNext: null, retentionFrom: null,
+      },
+      settings: { onAir: "pause", limitKbps: 2000, intervalS: 300, newProjects: true },
+      project: null,
+      restore: null,
+      heldUntil: null,
+    };
+    api.cloudVersions.mockResolvedValue({
+      versions: [v("a", { isHead: true, label: "Newest one" }), v("b", { label: "Going away", expiresAt: "2026-01-01T00:00:00Z" })],
+      next: "b",
+    });
+    render(HistoryDialog, { open: true, onclose: () => {} });
+    const head = rowOf(await screen.findByText("Newest one").then((e) => e.textContent!));
+    expect(screen.queryByText("Going away")).toBeNull();
+    expect(screen.getByText("Version history is part of Pro. Only the newest backup is kept.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeTruthy();
+    expect(within(head).queryByRole("button", { name: "Keep" })).toBeNull();
+    expect(within(head).getByRole("button", { name: "Restore…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  });
+
   it("lists versions with their marks; the newest can't be deleted", async () => {
     api.cloudVersions.mockResolvedValue({
-      versions: [v("a", { isHead: true, label: "After soundcheck" }), v("b", { kept: true, expiresAt: null }), v("c", { expiresAt: "2026-11-14T12:00:00Z" })],
+      versions: [v("a", { isHead: true, label: "After soundcheck" }), v("b", { kept: true, expiresAt: null }), v("c", { expiresAt: "2099-11-14T12:00:00Z" })],
       next: null,
     });
     render(HistoryDialog, { open: true, onclose: () => {} });
@@ -90,7 +121,7 @@ describe("version history", () => {
     expect(within(head).getByText("Newest")).toBeTruthy();
     expect(within(head).queryByRole("button", { name: "Delete version" })).toBeNull();
     expect(screen.getByText("Kept")).toBeTruthy();
-    expect(screen.getByText("Deleted on Nov 14, 2026")).toBeTruthy();
+    expect(screen.getByText("Deleted on Nov 14, 2099")).toBeTruthy();
   });
 
   it("keeps, labels and deletes", async () => {
