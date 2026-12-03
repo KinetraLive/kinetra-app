@@ -31,7 +31,7 @@ vi.mock("$lib/api/ai", () => ai);
 vi.mock("$lib/api/license", () => ({
   licenseView: vi.fn(() => new Promise(() => {})),
   signInStart: vi.fn(),
-  cloudLinks: vi.fn(() => Promise.resolve({ account: "a", pricing: "https://kinetra.live/pricing", download: "d" })),
+  cloudLinks: vi.fn(() => Promise.resolve({ account: "a", pricing: "https://kinetra.live/pricing", download: "d", billing: "https://account.kinetra.live/billing" })),
 }));
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -157,6 +157,23 @@ describe("Generate template", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("too long"));
     expect((screen.getByLabelText("Describe the graphic") as HTMLTextAreaElement).value).toBe("Bug");
+  });
+
+it("the trial: counts the whole trial, and a used-up trial offers Upgrade to Pro", async () => {
+    project.current = null;
+    ai.aiQuota.mockResolvedValueOnce({
+      enabled: true, disabled_for_account: false, plan: "trial", plan_name: "Kinetra Trial",
+      generate_template: { used: 7, limit: 10, period: "total" }, tweak_template: { used: 0, limit: 10, period: "total" },
+    } as never);
+    render(AiDialog, { mode: { kind: "generate" }, onclose: vi.fn() });
+    await vi.waitFor(() => expect(screen.getByText("3 of 10 left in your trial")).toBeTruthy());
+    ai.aiGenerate.mockRejectedValueOnce({
+      code: "cloud", apiCode: "ai_quota_exhausted", message: "You've used the AI templates in your trial.", details: { scope: "trial" },
+    });
+    await fireEvent.input(screen.getByLabelText("Describe the graphic"), { target: { value: "Bug" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe("You've used the AI templates in your trial."));
+    expect(screen.getByRole("button", { name: "Upgrade to Pro" })).toBeTruthy();
   });
 
   it("says so up front when AI is switched off, and sends nothing", async () => {

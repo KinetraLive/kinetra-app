@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CloudProjectSummary, CloudVersionView } from "$lib/types";
-import { byDay, dayLabel, expiresWords, projectLine, versionBadges, versionFacts } from "./words";
+import { byDay, dayLabel, expiresWords, projectLine, restorable, versionBadges, versionFacts } from "./words";
 
 const v = (patch: Partial<CloudVersionView>): CloudVersionView => ({
   id: "v",
@@ -68,5 +68,15 @@ describe("history words", () => {
     expect(projectLine(p)).toBe("Last backup Oct 15, 2026 from STUDIO-PC · 41 versions");
     expect(projectLine({ ...p, trashedAt: "x", purgeAt: "2026-10-27T12:00:00Z" })).toBe("In the trash · deleted on Oct 27, 2026");
     expect(projectLine({ ...p, lastAt: null, versions: 1 })).toBe("Not backed up yet · 1 version");
+  });
+
+  it("offers neither versions past their deletion date nor, without history, any but the newest", () => {
+    const at = Date.parse("2026-10-20T18:00:00Z");
+    expect(restorable(v({ expiresAt: "2026-10-20T17:00:00Z" }), false, at)).toBe(false);
+    expect(restorable(v({ expiresAt: "2026-10-21T17:00:00Z" }), false, at)).toBe(true);
+    expect(restorable(v({ kept: true }), false, at)).toBe(true);
+    expect(restorable(v({ kept: true }), true, at)).toBe(false);
+    expect(restorable(v({ isHead: true }), true, at)).toBe(true);
+    expect(restorable(v({ conflict: true }), true, at)).toBe(true);
   });
 });
