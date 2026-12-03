@@ -13,6 +13,10 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Kinetra's app icon now shows the same mark as its logo.
+
+Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
+
 Pop out any page into its own window, or just part of Control for one screen: its Program monitor, its layers, its cues or its sources. Put them on another monitor, then save the whole desk as a view (View › Views › Save view…). One click on a view brings every window back to its place, and a view can open by itself when Kinetra starts.
 
 ## Next stable release

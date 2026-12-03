@@ -306,13 +306,28 @@ struct WsQuery {
 async fn ws_upgrade(
     ws: WebSocketUpgrade,
     Query(q): Query<WsQuery>,
+    headers: HeaderMap,
     State(ctx): State<Ctx>,
 ) -> Response {
     let preview = q.bus.as_deref() == Some("preview");
     // Media readiness counts Program renderers only: not the Preview bus, not app previews.
     let counted = !preview && q.mute.as_deref() != Some("1");
     let capture = q.cap.as_deref() == Some("1");
-    ws.on_upgrade(move |socket| session(socket, q.screen, preview, counted, capture, ctx))
+    // A browser source on an outdated engine (OBS ≤ 30, vMix's old engine): registered for the
+    // app's notice while connected. App previews (WebView2) are never judged.
+    let outdated = if q.mute.as_deref() == Some("1") {
+        None
+    } else {
+        headers
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .and_then(crate::core::browsers::outdated)
+    };
+    ws.on_upgrade(move |socket| async move {
+        // Held for the whole session: dropping it removes the entry.
+        let _browser = outdated.map(|n| ctx.hub.browsers().attach(&q.screen, n));
+        session(socket, q.screen, preview, counted, capture, ctx).await;
+    })
 }
 
 /// Largest renderer → server message accepted (a `ready` is ~100 bytes).

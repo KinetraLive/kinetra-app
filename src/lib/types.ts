@@ -1219,8 +1219,18 @@ export type ServerStatus =
       url: string;
       /** Base URL for other machines, when LAN access is on and an address was found. */
       lanUrl: string | null;
+      /** Browser sources connected now on a browser older than Chromium 105 (absent = none). */
+      outdatedRenderers?: OutdatedRenderer[];
     }
   | { state: "error"; code: ServerErrorCode; port: number; message: string };
+
+/** A browser source on an outdated browser (OBS 30 and older, vMix's old engine). */
+export interface OutdatedRenderer {
+  /** Screen id it shows. */
+  screen: string;
+  /** Its Chromium major version (below 105). */
+  chromium: number;
+}
 
 // ---- Live state (mirrors core/live.rs views and core/protocol.rs) ---------------------------
 
