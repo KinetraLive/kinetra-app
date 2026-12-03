@@ -885,6 +885,7 @@ fn outputs_follow_prefs_project_screens_and_server() {
         port: 7771,
         url: "http://127.0.0.1:7771".into(),
         lan_url: None,
+        outdated_renderers: Vec::new(),
     });
     e.st.outputs_reconcile_now();
     assert_eq!(
@@ -1485,6 +1486,7 @@ fn running(port: u16) -> ServerStatus {
         port,
         url: format!("http://127.0.0.1:{port}"),
         lan_url: None,
+        outdated_renderers: Vec::new(),
     }
 }
 

@@ -93,8 +93,15 @@ struct Shared {
 pub type StatusListener = Arc<dyn Fn(&ServerStatus) + Send + Sync>;
 
 impl Shared {
-    /// Stores and emits `status` if it changed.
-    fn set_status(&self, status: ServerStatus) {
+    /// Stores and emits `status` if it changed. A running status carries the outdated browser
+    /// sources connected now.
+    fn set_status(&self, mut status: ServerStatus) {
+        if let ServerStatus::Running {
+            outdated_renderers, ..
+        } = &mut status
+        {
+            *outdated_renderers = self.hub.browsers().list();
+        }
         {
             let mut g = lock(&self.status);
             if *g == status {
@@ -102,13 +109,40 @@ impl Shared {
             }
             *g = status.clone();
         }
-        match serde_json::to_value(&status) {
+        self.announce(&status);
+    }
+
+    /// A running status with the outdated browser sources connected now (no-op otherwise or
+    /// when the list is unchanged). Read and replaced under one lock, so it never brings back a
+    /// running status the supervisor just replaced.
+    fn refresh_outdated(&self) {
+        let status = {
+            let mut g = lock(&self.status);
+            let ServerStatus::Running {
+                outdated_renderers, ..
+            } = &mut *g
+            else {
+                return;
+            };
+            let list = self.hub.browsers().list();
+            if *outdated_renderers == list {
+                return;
+            }
+            *outdated_renderers = list;
+            g.clone()
+        };
+        self.announce(&status);
+    }
+
+    /// Emits `server-status` and tells the listeners.
+    fn announce(&self, status: &ServerStatus) {
+        match serde_json::to_value(status) {
             Ok(v) => self.events.emit(names::SERVER_STATUS, v),
             Err(e) => tracing::warn!("server-status payload: {e}"),
         }
         let listeners = lock(&self.listeners).clone();
         for l in listeners {
-            l(&status);
+            l(status);
         }
     }
 }
@@ -125,6 +159,13 @@ impl ServerManager {
             listeners: Mutex::new(Vec::new()),
             extra: Mutex::new(None),
         });
+        // An outdated browser source connected or left: re-emit a running status with the list.
+        let weak = Arc::downgrade(&shared);
+        shared.hub.browsers().set_listener(Arc::new(move || {
+            if let Some(s) = weak.upgrade() {
+                s.refresh_outdated();
+            }
+        }));
         let (tx, rx) = watch::channel(None);
         let (done_tx, done_rx) = mpsc::channel();
         tauri::async_runtime::spawn(supervise(shared.clone(), rx, done_tx));
@@ -299,6 +340,8 @@ async fn start(shared: &Shared, target: BindTarget) -> Option<Running> {
             .then(lan_ipv4)
             .flatten()
             .map(|ip| format!("http://{ip}:{port}")),
+        // Filled in by `set_status`.
+        outdated_renderers: Vec::new(),
     });
     Some(Running { target, stop, task })
 }
