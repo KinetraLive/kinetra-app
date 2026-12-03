@@ -1903,12 +1903,26 @@ pub enum ServerStatus {
         url: String,
         /// Base URL for other machines when LAN access is on and a LAN address was found.
         lan_url: Option<String>,
+        /// Browser sources connected now on a browser older than Chromium 105 (OBS 30 and
+        /// older, vMix's old engine): graphics may look wrong there (`core::browsers`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        outdated_renderers: Vec<OutdatedRenderer>,
     },
     Error {
         code: ServerErrorCode,
         port: u16,
         message: String,
     },
+}
+
+/// A browser source on an outdated browser (see `ServerStatus::Running`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedRenderer {
+    /// Screen id the browser source shows.
+    pub screen: String,
+    /// Its Chromium major version (below 105).
+    pub chromium: u32,
 }
 
 // ---- Templates (templates/<id>/template.json + template.html + template.css) ----------------

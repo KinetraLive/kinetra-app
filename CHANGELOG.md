@@ -13,6 +13,10 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Kinetra's app icon now shows the same mark as its logo.
+
+Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
+
 Kinetra tells you when an update is out: a small note in the corner offers Update now, or View changes to see what's new. It never appears while anything is on air, and once you close it, that version won't ask again. Turn it off in Preferences › About › Check for updates automatically. After you update from Kinetra, it shows what's new in the version you installed, once, until you dismiss it.
 
 ## Next stable release

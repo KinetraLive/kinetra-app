@@ -5,7 +5,8 @@ scoreboards, media and live data. Design graphics without code (or in HTML and C
 preview them, and take them to air from one window.
 
 Graphics are output as browser sources for OBS, vMix, CasparCG and other tools, or
-fullscreen to any connected screen. Kinetra runs on Windows 10 or later and macOS 11 or later
+fullscreen to any connected screen (browser sources need OBS 31 or newer; in vMix, pick the
+newest browser engine in the Web Browser input). Kinetra runs on Windows 10 or later and macOS 11 or later
 ([what works on macOS](docs/MACOS.md)). Data can come from Google Sheets, JSON and CSV APIs,
 or anything that can send an HTTP request.
 

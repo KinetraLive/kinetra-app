@@ -64,6 +64,7 @@ fn setup(credit: u64) -> (Env, Arc<FakeHost>) {
         port: 7770,
         url: "http://127.0.0.1:7770".into(),
         lan_url: None,
+        outdated_renderers: Vec::new(),
     });
     (e, host)
 }

@@ -38,6 +38,8 @@
   /** The outputs strip (a lazy chunk), kept once loaded: a return visit draws it in the first
    *  frame instead of pushing the page down a moment later. */
   const outputsStrip = $state<{ C: typeof import("$lib/components/control/OutputsStrip.svelte").default | null }>({ C: null });
+  /** The outdated-browser notice (a lazy chunk), kept once loaded. */
+  const outdatedNotice = $state<{ C: typeof import("$lib/components/server/OutdatedBrowsers.svelte").default | null }>({ C: null });
 </script>
 
 <script lang="ts">
@@ -61,6 +63,7 @@
   import { provideContext, registerCommands } from "$lib/commands/registry.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
+  import { outdatedOf } from "$lib/components/server/outdated";
   import { screenUrl, server } from "$lib/stores/server.svelte";
 
   // The panel divider is its own chunk (requested at once; a plain line shows until it arrives).
@@ -95,6 +98,17 @@
       () => {},
     );
   });
+
+  // Browser sources on an outdated browser: the notice's chunk, only once one connects.
+  const outdated = $derived(outdatedOf(server.status));
+  $effect(() => {
+    if (!outdated.length || outdatedNotice.C) return;
+    void import("$lib/components/server/OutdatedBrowsers.svelte").then(
+      (m) => (outdatedNotice.C = m.default),
+      () => {},
+    );
+  });
+  const screenName = (id: string) => ctl.screens.find((s) => s.screen.id === id)?.screen.name ?? null;
 
   // Studio mode: its chunk (stage, palette commands) and the screens' Previews, only while on.
   $effect(() => {
@@ -146,6 +160,7 @@
   {#if prefs.value?.outputs?.length}
     {#if outputsStrip.C}<outputsStrip.C {ctl} />{/if}
   {/if}
+  {#if outdated.length && outdatedNotice.C}<outdatedNotice.C list={outdated} nameOf={screenName} />{/if}
 
   {#if live.loaded && ctl.screens.length === 0}
     <div class="center">
