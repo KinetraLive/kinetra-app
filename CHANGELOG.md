@@ -13,11 +13,13 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Pop out any page into its own window, or just part of Control for one screen: its Program monitor, its layers, its cues or its sources. Put them on another monitor, then save the whole desk as a view (View › Views › Save view…). One click on a view brings every window back to its place, and a view can open by itself when Kinetra starts.
+
 Kinetra's app icon now shows the same mark as its logo.
 
 Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
 
-Pop out any page into its own window, or just part of Control for one screen: its Program monitor, its layers, its cues or its sources. Put them on another monitor, then save the whole desk as a view (View › Views › Save view…). One click on a view brings every window back to its place, and a view can open by itself when Kinetra starts.
+New accounts start with a Pro trial, and Kinetra tells you when it begins, shortly before it ends, and when it has ended, with a way to upgrade. These messages never appear while anything is on air. Preferences › License shows how many days of the trial are left, and a second computer on the same account says where the trial is in use. AI templates count what is left of the trial, and cloud backup says when the trial's one project or its newest-backup-only history is the limit.
 
 ## Next stable release
 

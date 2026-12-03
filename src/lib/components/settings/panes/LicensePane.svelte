@@ -28,6 +28,7 @@
   import { agoText, dateText, planName, statusIsProblem, statusText } from "$lib/components/license/plans";
   import ProLock from "$lib/components/license/ProLock.svelte";
   import SignInCode from "$lib/components/license/SignInCode.svelte";
+  import { elsewhereText, trialLeft } from "$lib/components/license/trial";
   import { license } from "$lib/components/license/state.svelte";
   import type { CloudActivation } from "$lib/types";
 
@@ -105,16 +106,20 @@
       busy = false;
     }
   }
-  const open = (k: "account" | "pricing") => void cloudLinks().then((l) => openInBrowser(l[k]));
+  /** Why this computer is on Free while the account has Pro (or the trial) elsewhere. */
+  const elsewhere = $derived(v ? elsewhereText(v.licenses, v.features.ai || v.features.cloud || v.features.polls, planName) : null);
+  const open = (k: "account" | "pricing" | "billing") => void cloudLinks().then((l) => openInBrowser(l[k]));
 </script>
 
 <SettingsSection title="License">
   {#if !v}
     <p class="muted">Loading…</p>
   {:else}
-    <SettingsRow label="Plan">
-      <span>{planName(v.plan, v.planName)}</span>
-      {#if !v.features.ai}
+    <SettingsRow label="Plan" description={elsewhere ?? undefined}>
+      <span>{planName(v.plan, v.planName)}{#if v.trial?.active}<span class="tnum"> · {trialLeft(v.trial.endsAt)}</span>{/if}</span>
+      {#if v.trial?.active}
+        <Button size="sm" onclick={() => open("billing")}>Upgrade to Pro</Button>
+      {:else if !v.features.ai}
         <Button size="sm" onclick={() => open("pricing")}>Upgrade to Pro</Button>
       {/if}
     </SettingsRow>

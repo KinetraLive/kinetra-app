@@ -409,10 +409,8 @@ impl AppState {
                 Ok(())
             }
             Err(CallError::Api { code, .. }) if code == "too_many_projects" => {
-                self.cloud_set_issue(
-                    dir,
-                    "You have as many projects in the cloud as your plan allows.",
-                );
+                let words = project_limit_words(self.cloud_quota().as_ref());
+                self.cloud_set_issue(dir, &words);
                 Ok(())
             }
             Err(e @ CallError::Api { .. })
@@ -662,6 +660,22 @@ impl AppState {
     }
 }
 
+/// Why a new project can't get a cloud backup: the plan's project limit, from the quota (the
+/// trial's one project offers Pro; every number is the server's).
+pub(super) fn project_limit_words(q: Option<&super::wire::Quota>) -> String {
+    match q.filter(|q| q.projects.limit > 0) {
+        Some(q) => {
+            let n = q.projects.limit;
+            let projects = if n == 1 { "project" } else { "projects" };
+            if q.plan.as_deref() == Some(crate::core::cloud::trial::PLAN) {
+                format!("Your trial includes {n} cloud {projects}. Upgrade to Pro for more.")
+            } else {
+                format!("Your plan includes {n} cloud {projects}, and they're all in use.")
+            }
+        }
+        None => "You have as many projects in the cloud as your plan allows.".into(),
+    }
+}
 #[cfg(test)]
 mod tests {
     #[test]
@@ -672,5 +686,24 @@ mod tests {
         );
         assert_eq!(super::server_name("\n"), "Project");
         assert_eq!(super::server_name(&"x".repeat(300)).chars().count(), 200);
+    }
+
+    #[test]
+    fn the_project_limit_names_the_number_and_offers_pro_on_the_trial() {
+        use super::super::wire::{Count, Quota};
+        let q = |plan: &str, limit| Quota {
+            plan: Some(plan.into()),
+            projects: Count { used: limit, limit },
+            ..Quota::default()
+        };
+        assert_eq!(
+            super::project_limit_words(Some(&q("trial", 1))),
+            "Your trial includes 1 cloud project. Upgrade to Pro for more."
+        );
+        assert_eq!(
+            super::project_limit_words(Some(&q("pro", 100))),
+            "Your plan includes 100 cloud projects, and they're all in use."
+        );
+        assert!(super::project_limit_words(None).contains("as your plan allows"));
     }
 }

@@ -92,6 +92,7 @@ pub struct CloudLinks {
     pub account: &'static str,
     pub pricing: &'static str,
     pub download: &'static str,
+    pub billing: &'static str,
 }
 
 #[tauri::command]
@@ -100,5 +101,13 @@ pub fn cloud_links() -> CloudLinks {
         account: config::ACCOUNT_URL,
         pricing: config::PRICING_URL,
         download: config::DOWNLOAD_URL,
+        billing: config::BILLING_URL,
     }
+}
+
+/// Closes a Pro trial popup for good: `started` | `endsSoon` | `ended`.
+#[tauri::command]
+pub async fn license_trial_dismiss(state: State<'_, AppState>, kind: String) -> AppResult<()> {
+    let state = state.inner().clone();
+    blocking(move || state.license_trial_dismiss(&kind)).await
 }
