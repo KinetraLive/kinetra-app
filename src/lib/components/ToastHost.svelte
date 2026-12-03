@@ -106,7 +106,8 @@
   .host {
     position: fixed;
     right: var(--s-4);
-    bottom: var(--s-4);
+    /* Above the update popup while it shows. */
+    bottom: calc(var(--s-4) + var(--toast-offset));
     z-index: 100;
     display: flex;
     flex-direction: column;

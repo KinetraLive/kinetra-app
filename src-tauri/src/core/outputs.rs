@@ -1048,6 +1048,7 @@ impl AppState {
         }
         if on_air_changed {
             self.license_settle();
+            self.update_offer_settle();
             self.cloud_outputs_changed();
         }
     }
@@ -1255,6 +1256,7 @@ impl AppState {
         if changed {
             // An output going dark may end the show: a pending license change can apply now.
             self.license_settle();
+            self.update_offer_settle();
             self.cloud_outputs_changed();
         }
     }

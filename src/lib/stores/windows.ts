@@ -9,6 +9,7 @@
 import { call, on, toAppError } from "$lib/api";
 import { loadMenu } from "$lib/commands/menu/load";
 import { loadLicense } from "$lib/components/license/load";
+import { loadUpdatePopup } from "$lib/components/updates/load";
 import { prefs } from "./prefs.svelte";
 import { project, uiState } from "./project.svelte";
 import { toasts } from "./toasts.svelte";
@@ -65,6 +66,8 @@ export function startWindow(): { stop: () => void; show: () => void } {
             void loadMenu();
             // Licensing: welcome screen, sign-in, notices (a lazy chunk on <body>).
             void loadLicense();
+            // The update popup (a lazy chunk on <body>; shows only when an update is offered).
+            void loadUpdatePopup();
           }
           const shownMs = performance.now();
           return w.show().then(() => reportStartup(shownMs));

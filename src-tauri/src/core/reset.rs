@@ -57,12 +57,17 @@ pub fn reset(state: &AppState, scope: ResetScope) -> AppResult<()> {
     Ok(())
 }
 
-/// Default prefs, keeping Simple / Advanced: a reset never hides or reveals features.
+/// Default prefs, keeping Simple / Advanced (a reset never hides or reveals features) and the
+/// closed update popup (it stays closed for that version).
 fn defaults_keeping_mode(state: &AppState) -> Prefs {
-    Prefs {
-        ui_mode: state.prefs().ui_mode,
+    let now = state.prefs();
+    let mut p = Prefs {
+        ui_mode: now.ui_mode,
         ..Prefs::default()
-    }
+    };
+    p.updates.dismissed = now.updates.dismissed;
+    p.updates.installed = now.updates.installed;
+    p
 }
 
 #[cfg(test)]

@@ -64,11 +64,12 @@ use crate::core::fsx;
 use crate::core::live::LiveState;
 use crate::core::live_hub::LiveHub;
 use crate::core::model::{
-    BackupInfo, BackupPrefs, BackupReason, ControlsDoc, MidiPrefs, OscSettings, PanelDoc, Prefs,
-    Project, ProjectFile, ProjectSettings, RecentProject, UiState, BACKUP_INTERVAL_RANGE,
-    BACKUP_RETENTION_RANGE, CLOUD_LIMIT_KBPS, COMMAND_ID_MAX, KEYBINDINGS_CAP, KEYS_PER_COMMAND,
-    MIDI_DEVICES_CAP, MIDI_NAME_MAX, OSC_ALLOW_CAP, OSC_HOST_MAX, PALETTE_RECENT_CAP,
-    PREVIEW_STREAMS, SCREEN_CROP_OVERLAYS, SCREEN_GRID_SIZE_RANGE, ZOOM_RANGE, ZOOM_STEP,
+    BackupInfo, BackupPrefs, BackupReason, ControlsDoc, InstalledUpdate, MidiPrefs, OscSettings,
+    PanelDoc, Prefs, Project, ProjectFile, ProjectSettings, RecentProject, UiState,
+    BACKUP_INTERVAL_RANGE, BACKUP_RETENTION_RANGE, CLOUD_LIMIT_KBPS, COMMAND_ID_MAX,
+    KEYBINDINGS_CAP, KEYS_PER_COMMAND, MIDI_DEVICES_CAP, MIDI_NAME_MAX, OSC_ALLOW_CAP,
+    OSC_HOST_MAX, PALETTE_RECENT_CAP, PREVIEW_STREAMS, SCREEN_CROP_OVERLAYS,
+    SCREEN_GRID_SIZE_RANGE, UPDATE_NOTES_MAX, UPDATE_VERSION_MAX, ZOOM_RANGE, ZOOM_STEP,
 };
 use crate::core::persist::{self, RecentsFile, Store};
 use crate::core::recipes;
@@ -172,6 +173,8 @@ struct Inner {
     remote: crate::core::remote::Remote,
     /// The local Control API (see `core::control_api`).
     control_api: crate::core::control_api::ControlApi,
+    /// An update found by the automatic check, waiting to be offered (see `core::update_offer`).
+    update_offer: crate::core::update_offer::UpdateOffer,
 }
 
 /// A change feedback senders follow without polling ([`AppState::add_change_listener`]).
@@ -339,6 +342,14 @@ pub fn clamp_prefs(mut p: Prefs) -> Prefs {
         .remote
         .preview_streams
         .clamp(*PREVIEW_STREAMS.start(), *PREVIEW_STREAMS.end());
+    p.updates.dismissed = p
+        .updates
+        .dismissed
+        .map(|v| v.chars().take(UPDATE_VERSION_MAX).collect());
+    p.updates.installed = p.updates.installed.map(|i| InstalledUpdate {
+        version: i.version.chars().take(UPDATE_VERSION_MAX).collect(),
+        notes: i.notes.chars().take(UPDATE_NOTES_MAX).collect(),
+    });
     p.outputs = crate::core::outputs::clamp_outputs(std::mem::take(&mut p.outputs));
     p.midi = clamp_midi_prefs(std::mem::take(&mut p.midi));
     p.keybindings = std::mem::take(&mut p.keybindings)
@@ -593,6 +604,7 @@ impl AppState {
             cloud_projects: Default::default(),
             remote: Default::default(),
             control_api: Default::default(),
+            update_offer: Default::default(),
         });
         // Auto-advance and the `layer` / `timerZero` flow triggers follow what is on air, whichever
         // path changed it.
@@ -710,6 +722,11 @@ impl AppState {
 
     pub(crate) fn control_api(&self) -> &crate::core::control_api::ControlApi {
         &self.inner.control_api
+    }
+
+    /// The update waiting to be offered (see `core::update_offer`).
+    pub(crate) fn update_offers(&self) -> &crate::core::update_offer::UpdateOffer {
+        &self.inner.update_offer
     }
 
     /// The open project's remote control ID (`project.json` `id`), if it has one.

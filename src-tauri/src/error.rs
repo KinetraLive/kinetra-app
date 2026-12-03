@@ -25,9 +25,12 @@ pub enum AppError {
     Cancelled,
     #[error("{0}")]
     Busy(String),
-    /// Checking for or downloading an update failed (the real error is in the log).
+    /// Checking for an update failed (the real error is in the log).
     #[error("Couldn't check for updates. Try again later.")]
     UpdateCheck,
+    /// Downloading or installing an update failed (the real error is in the log).
+    #[error("Couldn't download the update. Try again later.")]
+    UpdateDownload,
     /// Installing an update while anything is on air.
     #[error("Take everything off air before installing.")]
     OnAir,
@@ -69,6 +72,7 @@ impl AppError {
             AppError::Cancelled => "cancelled",
             AppError::Busy(_) => "busy",
             AppError::UpdateCheck => "updateCheck",
+            AppError::UpdateDownload => "updateDownload",
             AppError::OnAir | AppError::OutputsOn => "onAir",
             AppError::ProRequired => "proRequired",
             AppError::ProLimited => "proLimited",

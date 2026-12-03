@@ -324,6 +324,25 @@ export interface Prefs {
   cloud?: CloudPrefs;
   /** Remote control on this machine. Absent = defaults. */
   remote?: RemotePrefs;
+  /** Automatic update checks and the update popup on this machine. Absent = defaults. */
+  updates?: UpdatePrefs;
+}
+
+/** `Prefs.updates`. */
+export interface UpdatePrefs {
+  /** Check about a minute after start, then every 12 hours (default true). */
+  autoCheck: boolean;
+  /** The version whose popup was closed: never shown again (a newer one is). */
+  dismissed?: string;
+  /** An update installed from Kinetra, shown once in What's new on its first start. */
+  installed?: InstalledUpdate;
+}
+
+/** `UpdatePrefs.installed`, and the What's new dialog's contents (`whats-new`). */
+export interface InstalledUpdate {
+  version: string;
+  /** Plain text, one paragraph per line. */
+  notes: string;
 }
 
 /** `Prefs.remote`. */
@@ -975,6 +994,7 @@ export type AppErrorCode =
   | "cancelled"
   | "busy"
   | "updateCheck"
+  | "updateDownload"
   | "onAir"
   | "proRequired"
   | "proLimited"
