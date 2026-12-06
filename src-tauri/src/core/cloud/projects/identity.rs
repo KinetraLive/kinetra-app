@@ -567,6 +567,7 @@ impl AppState {
 
     /// A commit went through: its version is the head this computer knows.
     pub(super) fn cloud_record_committed(&self, cloud_id: &str, head: &str, at: &str) {
+        crate::core::telemetry::feature(crate::core::telemetry::Feature::CloudBackup);
         let Some(account) = self.cloud_account() else {
             return;
         };

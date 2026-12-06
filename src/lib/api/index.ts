@@ -139,6 +139,8 @@ export interface EventPayloads {
   /** An update the automatic check found, offered once nothing is on air (main window popup). */
   "update-available": import("../types").UpdateCheck;
   "whats-new": import("../types").InstalledUpdate;
+  /** Usage data sharing changed, or the prompt is due (main window). */
+  "telemetry-changed": import("../types").TelemetryView;
   // Display outputs (wrappers: $lib/api/outputs).
   /** The connected displays changed (plugged in, unplugged, rearranged), or a watch started. */
   "displays-changed": import("../types").DisplayInfo[];

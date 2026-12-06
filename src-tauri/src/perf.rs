@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use tauri::ipc::Invoke;
-use tauri::{AppHandle, Runtime, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::core::perf::{self, Phases};
 
@@ -220,8 +220,19 @@ pub async fn startup_report(window: WebviewWindow, timing: PageTiming) -> bool {
                 m.setup.as_ref().map(|(p, at)| (p, epoch_ms(*at))),
                 &timing,
             );
+            let from = m
+                .process_at
+                .map(epoch_ms)
+                .unwrap_or_else(|| epoch_ms(m.run_at));
             drop(g);
             tracing::info!("{line}");
+            // Usage data (only while sharing): the time to the first paint.
+            let shown = timing.time_origin + timing.shown_ms - from;
+            if let Some(state) = window.try_state::<crate::core::state::AppState>() {
+                if shown.is_finite() && shown >= 0.0 {
+                    state.telemetry_app_started(shown.round() as u64);
+                }
+            }
         }
     } else {
         tracing::info!(
@@ -306,6 +317,7 @@ const SYNC_ALLOWED: &[&str] = &[
     "update_offer",
     "whats_new",
     "dismiss_whats_new",
+    "telemetry_view",
     "get_controls",
     "get_panel",
     "get_prefs",

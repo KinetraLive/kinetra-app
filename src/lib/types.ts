@@ -341,6 +341,14 @@ export interface UpdatePrefs {
 }
 
 /** `UpdatePrefs.installed`, and the What's new dialog's contents (`whats-new`). */
+/** Usage data (`telemetry_view`, `telemetry-changed`). */
+export interface TelemetryView {
+  /** The user said yes ("Share usage data"). */
+  sharing: boolean;
+  /** Show the prompt now (asked once, on a calm launch). */
+  ask: boolean;
+}
+
 export interface InstalledUpdate {
   version: string;
   /** Plain text, one paragraph per line. */
@@ -962,6 +970,7 @@ export type PreferenceSectionId =
   | "network"
   | "license"
   | "cloud"
+  | "privacy"
   | "shortcuts"
   | "advanced"
   | "about";

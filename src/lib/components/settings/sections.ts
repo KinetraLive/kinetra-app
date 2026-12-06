@@ -28,6 +28,7 @@ export const PREFERENCE_SECTIONS: readonly PreferenceSection[] = [
   { id: "license", title: "License", load: () => import("./panes/LicensePane.svelte") },
   // Only in builds with cloud backup (`$cloud`).
   ...(loadCloudPane ? [{ id: "cloud" as const, title: "Cloud backup", load: loadCloudPane }] : []),
+  { id: "privacy", title: "Privacy", load: () => import("./panes/PrivacyPane.svelte") },
   { id: "shortcuts", title: "Shortcuts", load: () => import("./ShortcutsSection.svelte") },
   { id: "advanced", title: "Advanced", load: () => import("./panes/AdvancedPane.svelte") },
   { id: "about", title: "About", load: () => import("./AboutSection.svelte") },
@@ -53,6 +54,8 @@ export const PREFERENCE_ALIASES: Readonly<Record<string, PreferenceSectionId>> =
   about: "about",
   updates: "about",
   account: "license",
+  privacy: "privacy",
+  "usage-data": "privacy",
 };
 
 /** Asks About to check for updates as it opens. */

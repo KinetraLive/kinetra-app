@@ -100,7 +100,15 @@ pub fn studio_op(
     screen_id: String,
     op: StudioOp,
 ) -> AppResult<PreviewView> {
-    state.apply_studio_op(&screen_id, op)
+    let take = matches!(
+        op,
+        StudioOp::Take { .. } | StudioOp::TbarEnd { commit: true }
+    );
+    state.apply_studio_op(&screen_id, op).inspect(|_| {
+        if take {
+            crate::core::telemetry::feature(crate::core::telemetry::Feature::Preview);
+        }
+    })
 }
 
 /// A screen's Preview (Program + diff).

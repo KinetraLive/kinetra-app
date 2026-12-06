@@ -97,7 +97,9 @@ pub async fn create_schedule(
 #[tauri::command]
 pub async fn create_api_source(state: State<'_, AppState>, name: String) -> AppResult<SourceDoc> {
     let state = state.inner().clone();
-    blocking(move || state.create_api_source(&name)).await
+    blocking(move || state.create_api_source(&name))
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::DataSource))
 }
 
 /// One fetch with the draft (unsaved) settings; secrets by id from the keychain. Nothing is
@@ -168,7 +170,9 @@ pub async fn create_socket_source(
     name: String,
 ) -> AppResult<SourceDoc> {
     let state = state.inner().clone();
-    blocking(move || state.create_socket_source(&name)).await
+    blocking(move || state.create_socket_source(&name))
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::DataSource))
 }
 
 /// Connects with the draft (unsaved) settings for up to 10 s; nothing is saved. Connection and

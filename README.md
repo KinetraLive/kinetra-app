@@ -41,6 +41,7 @@ More for contributors:
 - [docs/TEMPLATE_FORMAT.md](docs/TEMPLATE_FORMAT.md): the template file format
 - [docs/API.md](docs/API.md): the Kinetra cloud API the app talks to
 - [docs/RELEASING.md](docs/RELEASING.md): how releases are built and published
+- [TELEMETRY.md](TELEMETRY.md): the usage data the app can share (off until you say yes)
 
 ## Contributing
 

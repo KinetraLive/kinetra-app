@@ -136,6 +136,7 @@ impl NdiOutputs {
         })?;
         let (me, id) = (self.me.clone(), plan.id.clone());
         let on_failed: crate::frames::capture::OnFailed = Arc::new(move || {
+            crate::core::telemetry::error(crate::core::telemetry::ErrorKind::OutputFailed);
             if let Some(me) = me.upgrade() {
                 lock(&me.crashed).insert(id.clone());
                 (me.restart)();

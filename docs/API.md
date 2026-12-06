@@ -653,3 +653,28 @@ the control site as a collaborator with every permission: `welcome.features` = `
 take / clear, `step_row`, `run_cue`, `timer`, `studio_cue` / `studio_uncue`, `studio_take` (take and
 cut) and `press_button` arrived and ran; a Studio button while Studio mode was off → `busy`; a
 button whose set-fields step targets bound fields → `bound`.
+
+## App telemetry
+
+Opt-in usage data (`src-tauri/src/core/telemetry.rs`, `TELEMETRY.md`; kinetra-cloud
+`docs/APP_TELEMETRY.md` has the body, the allowlist and the identity rules).
+
+### `POST /v1/telemetry` (public; app session optional)
+
+Checked against an allowlist and relayed to PostHog. Rate-limited per IP; at most 50 events.
+With the session (`Authorization: Bearer`), events go under the account's keyed ID; without
+one, under the install's.
+
+- `202 {"accepted": n, "dropped": n, "enabled": bool}`. Events that aren't allowed are
+  dropped, not refused. `enabled: false` means relaying is off and nothing was stored: the app
+  stops sending for the session and clears its queue.
+- `400 bad_request`: malformed envelope (unknown field, bad `install_id`, `app` values,
+  `consent_revision`, more than 50 events). The app drops that batch.
+- `429 rate_limited`: the app waits `Retry-After`.
+
+### `GET /v1/app/config` (public)
+
+`{"paused": {…}, "telemetry": false, "refresh_seconds": 60}`. The app reads only `telemetry`
+(whether the server relays usage data): asked once at start while the prompt is due, and
+before each batch while sharing is on. While `false` the app sends nothing and doesn't ask,
+even if the user opted in.

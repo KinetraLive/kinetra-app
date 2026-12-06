@@ -615,7 +615,11 @@ pub fn run(st: &AppState, ctx: &Ctx<'_>, cmd: &Command) -> Result<Done, Refused>
                 .map(drop)
         }
         Action::PressButton { button } => {
-            return match st.press_panel_button(button) {
+            let pressed = st.press_panel_button(button);
+            if pressed.is_ok() {
+                crate::core::telemetry::feature(crate::core::telemetry::Feature::ButtonPanel);
+            }
+            return match pressed {
                 Ok(()) => Ok(Done {
                     action,
                     target,

@@ -29,4 +29,5 @@ pub mod screens;
 pub mod settings_io;
 pub mod sources;
 pub mod styles;
+pub mod telemetry;
 pub mod templates;

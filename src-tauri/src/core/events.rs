@@ -98,6 +98,8 @@ pub mod names {
     /// The first start after an update installed from Kinetra: its notes, once nothing is on
     /// air (`InstalledUpdate`).
     pub const WHATS_NEW: &str = "whats-new";
+    /// Usage data sharing changed, or the prompt is due (`TelemetryView`).
+    pub const TELEMETRY_CHANGED: &str = "telemetry-changed";
     /// Payload: `DisplayInfo[]` when the connected displays changed (plugged, unplugged,
     /// rearranged, mode changed); never at rest.
     pub const DISPLAYS_CHANGED: &str = "displays-changed";

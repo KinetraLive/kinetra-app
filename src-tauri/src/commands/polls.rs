@@ -26,7 +26,10 @@ pub async fn list_polls(state: State<'_, AppState>, on_demand: bool) -> AppResul
 #[tauri::command]
 pub async fn create_poll(state: State<'_, AppState>, input: PollInput) -> AppResult<PollData> {
     let state = state.inner().clone();
-    state.create_poll(input).await
+    state
+        .create_poll(input)
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::Polls))
 }
 
 #[tauri::command]
@@ -48,7 +51,10 @@ pub async fn get_poll(state: State<'_, AppState>, id: String) -> AppResult<PollD
 #[tauri::command]
 pub async fn open_poll(state: State<'_, AppState>, id: String) -> AppResult<PollData> {
     let state = state.inner().clone();
-    state.open_poll(&id).await
+    state
+        .open_poll(&id)
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::Polls))
 }
 
 #[tauri::command]

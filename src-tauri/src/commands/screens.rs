@@ -137,7 +137,9 @@ pub async fn set_layer_variant(
     transition: VariantTransition,
 ) -> AppResult<ScreenState> {
     let state = state.inner().clone();
-    blocking(move || state.set_layer_variant(&screen_id, &layer_id, &variant, transition)).await
+    blocking(move || state.set_layer_variant(&screen_id, &layer_id, &variant, transition))
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::Variants))
 }
 
 #[cfg(test)]

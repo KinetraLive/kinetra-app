@@ -591,11 +591,17 @@ impl AppState {
             tweak_of.is_some(),
             trial,
         ) {
-            Ok(doc) => AiJobView {
-                status: "succeeded",
-                template_id: Some(doc.id),
-                ..base.clone()
-            },
+            Ok(doc) => {
+                self.telemetry_graphic_created(
+                    crate::core::telemetry::GraphicKind::Other,
+                    crate::core::telemetry::GraphicFrom::Ai,
+                );
+                AiJobView {
+                    status: "succeeded",
+                    template_id: Some(doc.id),
+                    ..base.clone()
+                }
+            }
             Err(e) => fail(format!("The result couldn't be added: {e}")),
         }
     }

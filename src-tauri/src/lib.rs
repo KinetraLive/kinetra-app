@@ -87,6 +87,11 @@ pub(crate) fn shutdown_services(handle: &AppHandle) {
     if let Some(osc) = handle.try_state::<OscManager>() {
         osc.shutdown();
     }
+    // Usage data (only while sharing): the session's counts are saved, then one last batch
+    // (≤ 2 s) unless called from inside the runtime (the updater's exit hook).
+    if let Some(state) = handle.try_state::<AppState>() {
+        state.telemetry_quit();
+    }
 }
 
 fn init_logging(log_dir: &Path) {
@@ -170,6 +175,8 @@ pub fn run() {
                 core::fsx::migrate_legacy_config(&config_dir);
             }
             let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.handle().clone()));
+            // Usage data: a panic stops the app (release builds); the next start reports it.
+            core::telemetry::install_panic_hook(&config_dir);
             let state = AppState::load(config_dir, sink.clone())?;
             t.step("state");
             // Auto-out timers run on Tauri's runtime (live commands may be sync, off-runtime).
@@ -263,6 +270,8 @@ pub fn run() {
             // one background task refreshes (keys, revocations, beta, token).
             state.cloud_init();
             state.cloud_start();
+            // Usage data: nothing unless the user said yes (or the prompt is due: one request).
+            state.telemetry_start(&app.package_info().version.to_string());
             t.step("license");
             // Measuring probes (debug): every window off-screen and out of the taskbar.
             if core::devprofile::windows_offscreen() {
@@ -336,6 +345,8 @@ pub fn run() {
             updates::dismiss_update,
             updates::whats_new,
             updates::dismiss_whats_new,
+            commands::telemetry::telemetry_view,
+            commands::telemetry::telemetry_set,
             commands::project::inspect_folder,
             commands::project::create_project,
             commands::project::init_project,

@@ -86,6 +86,7 @@ fn check_failed(e: impl std::fmt::Display) -> AppError {
 
 fn download_failed(e: impl std::fmt::Display) -> AppError {
     tracing::warn!("update download or install failed: {e}");
+    crate::core::telemetry::error(crate::core::telemetry::ErrorKind::Update);
     AppError::UpdateDownload
 }
 

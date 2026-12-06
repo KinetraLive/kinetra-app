@@ -1050,6 +1050,7 @@ impl AppState {
             self.license_settle();
             self.update_offer_settle();
             self.cloud_outputs_changed();
+            self.telemetry_output_check();
         }
     }
 
@@ -1258,6 +1259,7 @@ impl AppState {
             self.license_settle();
             self.update_offer_settle();
             self.cloud_outputs_changed();
+            self.telemetry_output_check();
         }
     }
 
@@ -1324,6 +1326,29 @@ impl AppState {
     /// pattern): exit asks first, updates wait.
     pub fn any_output_showing(&self) -> bool {
         lock(&self.outputs_rt().statuses).iter().any(status_on_air)
+    }
+
+    /// Whether a display output / an NDI output with a receiver shows graphics (usage data:
+    /// the first output on air).
+    pub(crate) fn outputs_on_air_kinds(&self) -> (bool, bool) {
+        let configs = self.prefs().outputs;
+        let st = lock(&self.outputs_rt().statuses);
+        let mut out = (false, false);
+        for s in st
+            .iter()
+            .filter(|s| s.state == OutputState::Showing && status_on_air(s))
+        {
+            let ndi = s.ndi.is_some()
+                || configs
+                    .iter()
+                    .any(|c| c.id == s.id && c.kind == OutputKind::Ndi);
+            if ndi {
+                out.1 = true;
+            } else {
+                out.0 = true;
+            }
+        }
+        out
     }
 
     /// Closes every output window and stops the display watcher (exit).

@@ -259,6 +259,30 @@ pub struct AiJobPoll {
 
 // ---- Client -------------------------------------------------------------------------------
 
+/// `GET /v1/app/config`: only what the app reads.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AppConfig {
+    /// The relay passes usage data on (else the app sends nothing).
+    #[serde(default)]
+    pub telemetry: bool,
+}
+
+/// `POST /v1/telemetry` → 202.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TelemetryReply {
+    #[serde(default)]
+    pub accepted: u32,
+    #[serde(default)]
+    pub dropped: u32,
+    /// `false`: the relay is off; send nothing more.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// The HTTP client for one base URL (`config::api_base()`, or a test server).
 #[derive(Clone)]
 pub struct Api {
@@ -532,6 +556,22 @@ impl Api {
         self.get::<S>(&format!("/v1/beta/status?program={program}"), session)
             .await
             .map(|s| s.status)
+    }
+
+    // ---- App config and usage data (docs/API.md "App config", "Telemetry") ----
+
+    /// `GET /v1/app/config` (public).
+    pub async fn app_config(&self) -> Result<AppConfig, CallError> {
+        self.get("/v1/app/config", None).await
+    }
+
+    /// `POST /v1/telemetry`: one batch for the relay (the session links it to the account).
+    pub async fn telemetry(
+        &self,
+        session: Option<&str>,
+        body: Value,
+    ) -> Result<TelemetryReply, CallError> {
+        self.post("/v1/telemetry", session, body).await
     }
 
     // ---- Polls (docs/API.md "Polls") ----

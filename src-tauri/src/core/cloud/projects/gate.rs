@@ -198,6 +198,8 @@ impl AppState {
                 if st.cloud_gate().active.load(Ordering::Relaxed) {
                     st.cloud_gate_refresh();
                 }
+                // The one renderers hook: usage data's first output on air (a browser source).
+                st.telemetry_output_check();
             }
         }));
     }
