@@ -260,6 +260,17 @@ undo a rollback, run it again with the newer version. Nothing is ever deleted.
     `use:enhance` or `$app/forms`, no form actions or server routes (`+page.server`, `+server`),
     no `setHeaders`. **If any of those are added before the SvelteKit 3 upgrade** (in the
     backlog), reopen the alerts.
+  - **@sveltejs/kit, remote functions** (GHSA-3r8g-jcqq-3p5j, high: a crafted request blocks the
+    event loop while a remote `form` / `query` / `command` parses it; GHSA-6cf5-gc4q-fm3x,
+    medium: private `query.batch` functions could share a batch; Dependabot #19–#22, fixed only in
+    SvelteKit 3.1.1). Both need the experimental remote functions flag; Kinetra has no
+    `*.remote.ts` files, no `$app/server` and no SvelteKit server at all (the app is static
+    files in the WebView). **If remote functions are added before the SvelteKit 3 upgrade**,
+    reopen them.
+  - Fixed by updating (2026-12-06): @sveltejs/kit 2.70.4 (GHSA-rqp5-r3wg-vg35, cross-origin
+    import on client navigation, only with `router.resolution: 'server'`, which Kinetra doesn't
+    set) and @sveltejs/adapter-static 3.0.11 (GHSA-jf9x-2fg2-hx4w, prerendered paths read as
+    regular expressions in a generated Vercel route config; Kinetra isn't built for Vercel).
 - `cargo audit` ignores (`src-tauri/.cargo/audit.toml`):
   - **zip 4.6.1** (RUSTSEC-2026-0367, -0368, -0369: extraction with SUID/SGID bits and
     symlinks), ignored 2026-10-26. Only in `Cargo.lock`: tauri-plugin-updater lists zip as a
