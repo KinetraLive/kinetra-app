@@ -13,9 +13,9 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
-You can now help improve Kinetra by sharing usage data, such as which features you use and whether the app ran into problems. It is off until you say yes, and never includes your templates, file names, text on your graphics, name or email. Kinetra asks once, and you can change it anytime in Preferences › Privacy.
-
 ## Next stable release
+
+You can now help improve Kinetra by sharing usage data, such as which features you use and whether the app ran into problems. It is off until you say yes, and never includes your templates, file names, text on your graphics, name or email. Kinetra asks once, and you can change it anytime in Preferences › Privacy.
 
 Pop out any page into its own window, or just part of Control for one screen: its Program monitor, its layers, its cues or its sources. Put them on another monitor, then save the whole desk as a view (View › Views › Save view…). One click on a view brings every window back to its place, and a view can open by itself when Kinetra starts.
 
