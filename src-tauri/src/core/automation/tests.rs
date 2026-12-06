@@ -803,7 +803,8 @@ fn update_steps_in_place_on_air_even_under_on_take() {
     wait_until("disarmed at the last row", || {
         e.st.automation().armed().is_empty()
     });
-    assert_eq!(e.field(&s.id, "name"), "c");
+    // The index moves before the step reaches the layer: wait for the field itself.
+    wait_until("the last row on air", || e.field(&s.id, "name") == "c");
     let msgs = drain(&mut rx, &s.id);
     assert_eq!(
         msgs,
