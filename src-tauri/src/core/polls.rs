@@ -1341,13 +1341,20 @@ impl AppState {
             .find(|t| t.preset.as_ref().is_some_and(|p| p.id == "poll"));
         let template = match existing {
             Some(t) => self.templates().get(&dir, &t.id)?,
-            None => self.templates().create(
-                &dir,
-                "Poll",
-                &TemplateSource::Preset {
-                    preset_id: "poll".into(),
-                },
-            )?,
+            None => {
+                let doc = self.templates().create(
+                    &dir,
+                    "Poll",
+                    &TemplateSource::Preset {
+                        preset_id: "poll".into(),
+                    },
+                )?;
+                self.telemetry_graphic_created(
+                    crate::core::telemetry::GraphicKind::Other,
+                    crate::core::telemetry::GraphicFrom::Preset,
+                );
+                doc
+            }
         };
         let have: HashSet<String> = template.meta.fields.iter().map(|f| f.key.clone()).collect();
         let bindings = POLL_PRESET_BINDINGS

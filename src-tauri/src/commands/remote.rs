@@ -25,7 +25,11 @@ pub async fn remote_view(state: State<'_, AppState>) -> AppResult<RemoteView> {
 #[tauri::command]
 pub async fn remote_set(state: State<'_, AppState>, on: bool) -> AppResult<RemoteView> {
     let state = state.inner().clone();
-    blocking(move || state.remote_set(on)).await
+    blocking(move || state.remote_set(on)).await.inspect(|_| {
+        if on {
+            crate::core::telemetry::feature(crate::core::telemetry::Feature::RemoteControl);
+        }
+    })
 }
 
 /// "Start again" after the run ended or remote control stopped.

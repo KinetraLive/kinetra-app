@@ -799,6 +799,21 @@ impl AppState {
         Ok((c.api()?, session, machine))
     }
 
+    /// The API client and the session if signed in, for usage data (the relay works without one).
+    pub(crate) fn telemetry_client(&self) -> Option<(Api, Option<String>)> {
+        let c = self.cloud();
+        let api = c.api().ok()?;
+        let session = c.secrets().get(S_SESSION).ok().flatten();
+        Some((api, session))
+    }
+
+    /// Welcome was done on this computer (a sign-in or a key succeeded once), as the view says.
+    pub(crate) fn cloud_welcome_done(&self) -> bool {
+        lock(&self.cloud().st)
+            .as_ref()
+            .is_some_and(|s| s.file.welcome_done || s.eval.claims.is_some())
+    }
+
     /// Whether a session is stored (signed in).
     pub(crate) fn cloud_signed_in(&self) -> bool {
         self.cloud()
@@ -1137,6 +1152,7 @@ impl AppState {
         if let Some(s) = lock(&c.st).as_mut() {
             match &res {
                 Err(e) => {
+                    crate::core::telemetry::error(crate::core::telemetry::ErrorKind::License);
                     s.notice = Some(Notice::SaveFailed {
                         reason: e.to_string(),
                         folder: self.config_dir().display().to_string(),

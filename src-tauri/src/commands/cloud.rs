@@ -190,6 +190,7 @@ pub async fn cloud_restore_start(
     let state = state.inner().clone();
     blocking(move || {
         state.cloud_restore_start(request)?;
+        crate::core::telemetry::feature(crate::core::telemetry::Feature::CloudRestore);
         Ok(state.cloud_view())
     })
     .await

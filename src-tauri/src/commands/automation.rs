@@ -26,7 +26,9 @@ pub async fn set_timer(
     action: TimerAction,
 ) -> AppResult<LiveLayerView> {
     let state = state.inner().clone();
-    blocking(move || state.set_timer(&screen_id, &layer_id, &key, action)).await
+    blocking(move || state.set_timer(&screen_id, &layer_id, &key, action))
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::Timers))
 }
 
 /// Turns auto-advance of a text source on (settings) or off (null). Saved in the source file;

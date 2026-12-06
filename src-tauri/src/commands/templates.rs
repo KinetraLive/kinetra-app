@@ -87,7 +87,19 @@ pub async fn create_template(
     let state = state.inner().clone();
     blocking(move || {
         let dir = state.project_dir()?;
-        Ok(state.templates().create(&dir, &name, &source)?)
+        let doc = state.templates().create(&dir, &name, &source)?;
+        let (kind, from) = match &source {
+            TemplateSource::Blank => (
+                crate::core::telemetry::GraphicKind::Other,
+                crate::core::telemetry::GraphicFrom::Blank,
+            ),
+            TemplateSource::Preset { preset_id } => (
+                crate::core::telemetry::GraphicKind::of_preset(Some(preset_id)),
+                crate::core::telemetry::GraphicFrom::Preset,
+            ),
+        };
+        state.telemetry_graphic_created(kind, from);
+        Ok(doc)
     })
     .await
 }
@@ -274,7 +286,14 @@ pub async fn duplicate_template(
     let state = state.inner().clone();
     blocking(move || {
         let dir = state.project_dir()?;
-        Ok(state.templates().duplicate(&dir, &id, &name)?)
+        let doc = state.templates().duplicate(&dir, &id, &name)?;
+        state.telemetry_graphic_created(
+            crate::core::telemetry::GraphicKind::of_preset(
+                doc.meta.preset.as_ref().map(|p| p.id.as_str()),
+            ),
+            crate::core::telemetry::GraphicFrom::Duplicate,
+        );
+        Ok(doc)
     })
     .await
 }

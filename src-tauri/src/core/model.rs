@@ -809,6 +809,16 @@ pub struct InstalledUpdate {
     pub notes: String,
 }
 
+/// Usage data (`telemetry_view`, `telemetry-changed`; see `core::telemetry`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryView {
+    /// The user said yes ("Share usage data").
+    pub sharing: bool,
+    /// Show the prompt now (asked once, on a calm launch).
+    pub ask: bool,
+}
+
 /// `UpdatePrefs.dismissed` / `InstalledUpdate.version` length cap (characters).
 pub const UPDATE_VERSION_MAX: usize = 64;
 /// `InstalledUpdate.notes` length cap (characters).

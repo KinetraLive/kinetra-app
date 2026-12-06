@@ -979,6 +979,10 @@ impl AppState {
                             preset_id: l.preset.clone(),
                         },
                     )?;
+                    self.telemetry_graphic_created(
+                        crate::core::telemetry::GraphicKind::of_preset(Some(&l.preset)),
+                        crate::core::telemetry::GraphicFrom::Preset,
+                    );
                     created.templates.push(doc.id.clone());
                     let t = (doc.id, p.meta.design);
                     by_preset.insert(l.preset.clone(), t.clone());

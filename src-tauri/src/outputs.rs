@@ -270,6 +270,7 @@ impl OutputWindows {
         let Some(plan) = lock(&self.shown).get(label).cloned() else {
             return; // no longer shown
         };
+        crate::core::telemetry::error(crate::core::telemetry::ErrorKind::OutputFailed);
         let again = allow_recreation(
             lock(&self.crashes).entry(label.to_string()).or_default(),
             Instant::now(),

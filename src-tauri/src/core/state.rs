@@ -175,6 +175,8 @@ struct Inner {
     control_api: crate::core::control_api::ControlApi,
     /// An update found by the automatic check, waiting to be offered (see `core::update_offer`).
     update_offer: crate::core::update_offer::UpdateOffer,
+    /// Opt-in usage data (see `core::telemetry`).
+    telemetry: crate::core::telemetry::Telemetry,
 }
 
 /// A change feedback senders follow without polling ([`AppState::add_change_listener`]).
@@ -606,6 +608,7 @@ impl AppState {
             remote: Default::default(),
             control_api: Default::default(),
             update_offer: Default::default(),
+            telemetry: Default::default(),
         });
         // Auto-advance and the `layer` / `timerZero` flow triggers follow what is on air, whichever
         // path changed it.
@@ -728,6 +731,11 @@ impl AppState {
     /// The update waiting to be offered (see `core::update_offer`).
     pub(crate) fn update_offers(&self) -> &crate::core::update_offer::UpdateOffer {
         &self.inner.update_offer
+    }
+
+    /// Opt-in usage data (see `core::telemetry`).
+    pub(crate) fn telemetry(&self) -> &crate::core::telemetry::Telemetry {
+        &self.inner.telemetry
     }
 
     /// The open project's remote control ID (`project.json` `id`), if it has one.

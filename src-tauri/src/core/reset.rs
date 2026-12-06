@@ -34,6 +34,8 @@ pub fn reset(state: &AppState, scope: ResetScope) -> AppResult<()> {
                 state.create_snapshot(BackupReason::PreReset)?;
             }
             state.set_prefs(defaults_keeping_mode(state));
+            // Usage data off (its install ID and queue deleted), without asking again.
+            state.telemetry_reset();
             if project_open {
                 state.set_ui_state(UiState::default())?;
             }
@@ -43,6 +45,8 @@ pub fn reset(state: &AppState, scope: ResetScope) -> AppResult<()> {
                 state.create_snapshot(BackupReason::PreReset)?;
             }
             state.set_prefs(defaults_keeping_mode(state));
+            // Usage data off (its install ID and queue deleted), without asking again.
+            state.telemetry_reset();
             state.clear_recents();
             if project_open {
                 state.set_project_settings(ProjectSettings::default())?;

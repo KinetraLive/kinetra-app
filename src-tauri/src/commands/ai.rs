@@ -40,7 +40,12 @@ pub async fn ai_generate(
     state: State<'_, AppState>,
     input: AiGenerateInput,
 ) -> AppResult<AiJobView> {
-    state.inner().clone().ai_generate(input).await
+    state
+        .inner()
+        .clone()
+        .ai_generate(input)
+        .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::AiGenerate))
 }
 
 #[tauri::command]
@@ -54,6 +59,7 @@ pub async fn ai_tweak(
         .clone()
         .ai_tweak(template_id, instruction)
         .await
+        .inspect(|_| crate::core::telemetry::feature(crate::core::telemetry::Feature::AiTweak))
 }
 
 #[tauri::command]

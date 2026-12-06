@@ -9,6 +9,7 @@
 import { call, on, toAppError } from "$lib/api";
 import { loadMenu } from "$lib/commands/menu/load";
 import { loadLicense } from "$lib/components/license/load";
+import { loadTelemetryPrompt } from "$lib/components/telemetry/load";
 import { loadUpdatePopup } from "$lib/components/updates/load";
 import { prefs } from "./prefs.svelte";
 import { project, uiState } from "./project.svelte";
@@ -70,6 +71,8 @@ export function startWindow(): { stop: () => void; show: () => void } {
             void import("$lib/components/views/startup.svelte").then((m) => m.startViews());
             // The update popup (a lazy chunk on <body>; shows only when an update is offered).
             void loadUpdatePopup();
+            // Usage data: the prompt (a lazy chunk; only when the core says it is due).
+            void loadTelemetryPrompt();
           }
           const shownMs = performance.now();
           return w.show().then(() => reportStartup(shownMs));
