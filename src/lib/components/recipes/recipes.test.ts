@@ -252,7 +252,14 @@ const strip = () => document.body;
 // test never waits on a chunk being transformed (over the 1 s waits on a busy machine, in a full run).
 beforeAll(async () => {
   const lazy = await import("./lazy");
-  await Promise.all([lazy.loadSchedulePanel(), lazy.loadSlideshowPanel(), lazy.loadGallery()]);
+  await Promise.all([
+    lazy.loadSchedulePanel(),
+    lazy.loadSlideshowPanel(),
+    lazy.loadGallery(),
+    // The Fix and Remove dialogs the "needs attention" tests open.
+    lazy.loadFix(),
+    lazy.loadRemove(),
+  ]);
 }, 30_000);
 
 describe("automation strip", () => {
