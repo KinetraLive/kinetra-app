@@ -330,8 +330,9 @@ for 18 px+ / 14 px+ bold text and for UI component outlines).
 
    Contrast to check: the outlined PANIC's text and border on the toolbar in both themes.
 3. **An on-air chip in the top bar.**
-   - Left of the server status: a red "ON AIR · N layers" while anything is on air in Program or an
-     output shows, neutral "Nothing on air" otherwise. Clicking it opens Control.
+   - First in the top bar's right-hand group: a red "ON AIR · N layers" while any layer is on air in
+     Program, neutral "Nothing on air" otherwise. Clicking it opens Control. Outputs showing get
+     their own status-bar slot.
    - The first slot of the status bar (#4): the bar takes it over later, together with the server,
      cloud and remote chips, and the Dashboard's server panel goes then.
 
