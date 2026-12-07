@@ -272,18 +272,11 @@ undo a rollback, run it again with the newer version. Nothing is ever deleted.
     set) and @sveltejs/adapter-static 3.0.11 (GHSA-jf9x-2fg2-hx4w, prerendered paths read as
     regular expressions in a generated Vercel route config; Kinetra isn't built for Vercel).
 - `cargo audit` ignores (`src-tauri/.cargo/audit.toml`):
-  - **zip 4.6.1** (RUSTSEC-2026-0367, -0368, -0369: extraction with SUID/SGID bits and
-    symlinks), ignored 2026-10-26. Only in `Cargo.lock`: tauri-plugin-updater lists zip as a
-    Windows-only dependency behind its `zip` feature, which Kinetra enables on macOS only, so
-    `cargo tree -i zip@4.6.1 --target <triple>` prints nothing for Windows and both macOS
-    targets. No fixed updater yet (2.14.0 still requires zip ^4). **Before each stable
-    release**, check whether tauri-plugin-updater has moved past zip 4; then update it and
-    remove the three ignores.
-  - **zip 4.6.1, three more** (GHSA-m665-v7pm-7grj critical "zip cloaking", GHSA-q7v9-x93c-xqv3
-    unbounded symlink targets, GHSA-8hxf-qr8p-62x4 AES HMAC bypass; fixed in zip 9.0.5 / 9.0.0;
-    Dependabot #14–#16, dismissed as "not used" 2026-10-30, same reason). Not in the RustSec
-    database yet (2026-10-30), so `cargo audit` doesn't report them. **When they get RUSTSEC ids**
-    (`cargo audit` then fails on zip), add the ids to the same ignore list with this reason.
+  - None in `audit.toml` (2026-12-07). The zip 4.6.1 ignores (RUSTSEC-2026-0367, -0368, -0369,
+    -0429, -0545, -0548; GHSA-m665-v7pm-7grj, GHSA-q7v9-x93c-xqv3, GHSA-8hxf-qr8p-62x4) went with
+    tauri-plugin-updater 2.14.1, which requires zip 9 (zip 9.9.0 in `Cargo.lock`). zip was never
+    compiled into a shipped build: the updater lists it as a Windows-only dependency behind its
+    `zip` feature, which Kinetra enables on macOS only.
   - **deepmerge 4.3.1** (GHSA-gcqx-w48m-w2h4, prototype pollution, no fix; Dependabot #13,
     dismissed as "not used" 2026-10-30): only in the build tooling
     (`@sveltejs/vite-plugin-svelte`), merging our own config; never in the app.
