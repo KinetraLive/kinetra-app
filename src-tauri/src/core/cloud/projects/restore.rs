@@ -41,6 +41,7 @@ use super::scan::{self, BackgroundPriority, HashCache};
 use super::service::PRO_CLOUD;
 use super::wire::{FileEntry, Presigned};
 use crate::core::cloud::api::{Api, CallError};
+use crate::core::fsx;
 use crate::core::model::{
     CloudRestoreMode, CloudRestorePhase, CloudRestorePlan, CloudRestoreRequest, CloudRestoreResult,
     CloudRestoreView, ProjectFile, CLOUD_REPORT_MAX,
@@ -137,8 +138,12 @@ fn corrupt_this_one() -> bool {
 
 /// `rel` (a manifest path, `/`-separated) under `root`, or `None` when it may not be written
 /// here: §8.2 (which rules out `..`, roots, drive letters, reserved names), or one of the names
-/// a backup never holds (`.backups/`, `.git/`, temp and restore files).
+/// a backup never holds (`.backups/`, `.git/`, temp and restore files). Every path from the
+/// server passes the shared outside-path rules first ([`fsx::safe_rel`]). This is the path's
+/// shape only (also used to plan, before folders exist): every read or write through it also
+/// checks the disk with [`fsx::ensure_inside`], so a link or junction can't lead elsewhere.
 pub fn target(root: &Path, rel: &str) -> Option<PathBuf> {
+    fsx::safe_rel(rel)?;
     if paths::problem(rel).is_some() {
         return None;
     }
@@ -338,9 +343,8 @@ pub fn swap_into(
     let mut new: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (rel, staged) in placed {
         let Some(to) = target(dir, rel) else { continue };
-        let r = to
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
+        let r = fsx::ensure_inside(dir, &to)
+            .and_then(|()| to.parent().map_or(Ok(()), std::fs::create_dir_all))
             .and_then(|()| std::fs::rename(staged, &to));
         if let Err(e) = r {
             undo(&new);
@@ -1227,6 +1231,8 @@ fn damaged_message(n: usize, replace: bool) -> String {
 fn staged_path(staging: &Path, rel: &str) -> Result<PathBuf, Stop> {
     let p =
         target(staging, rel).ok_or_else(|| Stop::Message("A file name can't be used.".into()))?;
+    fsx::ensure_inside(staging, &p)
+        .map_err(|_| Stop::Message("A file name can't be used.".into()))?;
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)
             .map_err(|e| Stop::Message(format!("Kinetra can't write there: {e}")))?;
@@ -1259,7 +1265,7 @@ fn local_hashes(config_dir: &Path, sources: &[(PathBuf, String)]) -> HashMap<Str
     for (dir, cid) in sources {
         let cache = HashCache::load(config_dir, cid);
         for (rel, c) in cache.files {
-            let Some(abs) = target(dir, &rel) else {
+            let Some(abs) = target(dir, &rel).filter(|a| fsx::ensure_inside(dir, a).is_ok()) else {
                 continue;
             };
             let same = std::fs::metadata(&abs).is_ok_and(|m| {
@@ -1290,7 +1296,7 @@ fn same_in_place(
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Some(abs) = target(dir, rel) else {
+        let Some(abs) = target(dir, rel).filter(|a| fsx::ensure_inside(dir, a).is_ok()) else {
             continue;
         };
         if !std::fs::metadata(&abs).is_ok_and(|m| m.is_file() && m.len() == *size) {
@@ -1352,10 +1358,17 @@ mod tests {
             Some(root.join("assets").join("logo.png"))
         );
         for bad in [
-            "../evil.txt",
-            "assets/../../evil",
+            "../outside.txt",
+            "assets/../../outside",
+            "..\\outside.txt",
+            "assets\\..\\..\\outside",
             "/etc/passwd",
             "C:/Windows/x",
+            "C:\\Windows\\x",
+            "C:x",
+            "\\\\server\\share\\x",
+            "//server/share/x",
+            "assets/.../x",
             "a\\b",
             "",
             "assets//x",

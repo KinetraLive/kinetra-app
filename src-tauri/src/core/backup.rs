@@ -166,21 +166,18 @@ fn rel_path(s: &str) -> PathBuf {
     s.split('/').collect()
 }
 
-/// Validates a manifest path: relative, no `.`/`..`/empty parts, and inside the config set.
+/// Validates a manifest path: a safe relative path ([`fsx::safe_rel`]: no `.`/`..`/empty parts,
+/// separators, drive letters) inside the config set. A project folder can come from anyone (a
+/// copy, a git clone), so its manifests are outside input.
 fn safe_rel(path: &str) -> Option<PathBuf> {
+    let rel = fsx::safe_rel(path)?;
     let parts: Vec<&str> = path.split('/').collect();
-    if parts
-        .iter()
-        .any(|p| p.is_empty() || *p == "." || *p == ".." || p.contains(['\\', ':']))
-    {
-        return None;
-    }
     let ok = match parts.as_slice() {
         [one] => CONFIG_FILES.contains(one),
         [first, _, ..] => CONFIG_DIRS.contains(first),
         [] => false,
     };
-    ok.then(|| rel_path(path))
+    ok.then_some(rel)
 }
 
 /// Stats of every file in the config set, sorted by path. Symlinks are skipped; missing optional
@@ -447,17 +444,20 @@ pub fn restore(project_dir: &Path, id: &str) -> Result<(), BackupError> {
     let mut files = Vec::with_capacity(manifest.files.len());
     let mut keep = HashSet::new();
     for f in &manifest.files {
-        let rel = safe_rel(&f.path).ok_or_else(|| {
-            BackupError::Invalid(format!("Backup {id} lists an invalid path: {}", f.path))
-        })?;
-        if !snap.join(&rel).is_file() {
+        let invalid =
+            || BackupError::Invalid(format!("Backup {id} lists an invalid path: {}", f.path));
+        safe_rel(&f.path).ok_or_else(invalid)?;
+        // On disk too: a link inside the snapshot or the project can't lead out of either.
+        let src = fsx::safe_join(&snap, &f.path).map_err(|_| invalid())?;
+        let dst = fsx::safe_join(project_dir, &f.path).map_err(|_| invalid())?;
+        if !src.is_file() {
             return Err(BackupError::Invalid(format!(
                 "Backup {id} is incomplete: {} is missing",
                 f.path
             )));
         }
         keep.insert(f.path.clone());
-        files.push(rel);
+        files.push((src, dst));
     }
 
     for cur in fingerprint(project_dir)? {
@@ -469,9 +469,7 @@ pub fn restore(project_dir: &Path, id: &str) -> Result<(), BackupError> {
     for name in CONFIG_DIRS {
         remove_empty_dirs(&project_dir.join(name));
     }
-    for rel in files {
-        let src = snap.join(&rel);
-        let dst = project_dir.join(&rel);
+    for (src, dst) in files {
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
@@ -928,6 +926,101 @@ mod tests {
             restore(t.path(), &info.id),
             Err(BackupError::Invalid(_))
         ));
+    }
+
+    /// Manifest paths that would leave the project are refused before anything in the project
+    /// changes, and nothing is written outside it.
+    #[test]
+    fn restore_refuses_manifest_paths_outside_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        let d = root.path().join("project");
+        write(&d.join("project.json"), r#"{"name":"P"}"#);
+        write(&d.join("screens/main.json"), "{}");
+        let info = snapshot(&d, BackupReason::Manual).unwrap();
+        let snap = d.join(".backups").join(&info.id);
+        let clean = read_manifest(&snap).unwrap();
+        for bad in [
+            "../outside.json",
+            "screens/../../outside.json",
+            "screens/..\\..\\outside.json",
+            "..\\outside.json",
+            "/outside.json",
+            "C:/outside.json",
+            "C:\\outside.json",
+            "\\\\server\\share\\outside.json",
+            "screens/.../outside.json",
+        ] {
+            // The listed file also exists in the snapshot folder, so only the path check can
+            // refuse it.
+            let mut m = clean.clone();
+            m.files.push(FileStat {
+                path: bad.into(),
+                size: 1,
+                mtime: 0,
+            });
+            fsx::write_json_atomic(&snap.join(MANIFEST_FILE), &m).unwrap();
+            if let Some(rel) = fsx::safe_rel(bad) {
+                write(&snap.join(rel), "x");
+            }
+            assert!(
+                matches!(restore(&d, &info.id), Err(BackupError::Invalid(_))),
+                "{bad:?}"
+            );
+        }
+        assert!(!root.path().join("outside.json").exists());
+        assert!(d.join("screens/main.json").exists());
+        // Percent escapes are never decoded: a plain file name, restored inside the project.
+        let mut m = clean.clone();
+        m.files.push(FileStat {
+            path: "screens/%2e%2e%2foutside.json".into(),
+            size: 1,
+            mtime: 0,
+        });
+        fsx::write_json_atomic(&snap.join(MANIFEST_FILE), &m).unwrap();
+        write(&snap.join("screens").join("%2e%2e%2foutside.json"), "x");
+        restore(&d, &info.id).unwrap();
+        assert!(d.join("screens").join("%2e%2e%2foutside.json").is_file());
+        assert!(!root.path().join("outside.json").exists());
+    }
+
+    #[test]
+    fn restore_refuses_to_write_through_a_link_out_of_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        let d = root.path().join("project");
+        let outside = root.path().join("outside");
+        write(&d.join("project.json"), "{}");
+        write(&d.join("screens/main.json"), "{}");
+        fs::create_dir_all(&outside).unwrap();
+        let info = snapshot(&d, BackupReason::Manual).unwrap();
+        fs::remove_dir_all(d.join("screens")).unwrap();
+        let linked = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(d.join("screens"))
+                .arg(&outside)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        } else {
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&outside, d.join("screens")).is_ok()
+            }
+            #[cfg(not(unix))]
+            {
+                false
+            }
+        };
+        if !linked {
+            eprintln!("skipped: can't create a directory link here");
+            return;
+        }
+        assert!(matches!(
+            restore(&d, &info.id),
+            Err(BackupError::Invalid(_))
+        ));
+        assert!(!outside.join("main.json").exists());
     }
 
     #[test]
