@@ -13,13 +13,13 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+## Next stable release
+
 Kinetra no longer closes when a data source sends a broken reply: the source shows an error and your graphics stay on air.
 
 Restoring a backup, from the cloud or from the project's own backups, is now more robust.
 
 Updated the built-in updater.
-
-## Next stable release
 
 You can now help improve Kinetra by sharing usage data, such as which features you use and whether the app ran into problems. It is off until you say yes, and never includes your templates, file names, text on your graphics, name or email. Kinetra asks once, and you can change it anytime in Preferences › Privacy.
 
