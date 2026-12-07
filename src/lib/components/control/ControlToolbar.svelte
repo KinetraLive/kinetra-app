@@ -4,7 +4,8 @@
     settings button comes with the studio chunk) · Live edit On take / Immediate (in Studio mode: "Edits go to
     Preview")
     · Clear screen (the selected screen, animated) + menu "Clear every screen" · Automation off (a switch; while on, an amber pill with the
-    text) · PANIC (instant cut, its key Shift+Esc unless rebound, no confirm).
+    text) · PANIC (instant cut, its key Shift+Esc unless rebound, no confirm; outlined while nothing is on
+    air, solid red while anything is).
   Every choice is written to the project's ui-state through the controller.
 
   One line, always: PANIC never wraps. When the bar is too narrow it collapses step by step, the
@@ -269,9 +270,10 @@
     </button>
   </span>
 
+  <!-- Outlined while nothing is on air, solid red while anything is (same size and place). -->
   <Button
     variant="danger"
-    class="panic"
+    class={anyOnAir ? "panic live" : "panic"}
     onclick={ctl.panic}
     aria-keyshortcuts={panicKey ? ariaKeys(panicKey) : undefined}
     title="Cut everything off air at once"
@@ -381,17 +383,22 @@
     opacity: 0.8;
   }
 
-  /* PANIC is an emergency control: a filled --danger button, not the quiet danger outline. */
+  /* PANIC is an emergency control, always on the first line: a full-strength --danger outline while
+     nothing is on air (5.7:1 dark, 5.9:1 light on --surface-1), a filled --danger button while
+     anything is. Only the paint changes, never the size. */
   .bar :global(.btn.panic) {
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  .bar :global(.btn.panic.live) {
     background: var(--danger);
     box-shadow: none;
     color: var(--danger-ink);
   }
-  .bar :global(.btn.panic:hover:not(:disabled)) {
+  .bar :global(.btn.panic.live:hover:not(:disabled)) {
     background: var(--danger-hover);
     box-shadow: none;
   }
-  .bar :global(.btn.panic:active:not(:disabled)) {
+  .bar :global(.btn.panic.live:active:not(:disabled)) {
     background: var(--danger);
   }
 </style>

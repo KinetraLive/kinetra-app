@@ -518,15 +518,19 @@ describe("Control hotkeys", () => {
 
   it("Shift+Esc is PANIC, no confirm, and announces it", async () => {
     await mount([view("s1", [layer("lower", { onAir: true })])]);
+    // Something on air: PANIC is the solid red button.
+    expect(screen.getByRole("button", { name: /Panic/ }).classList.contains("live")).toBe(true);
     expect(await fireEvent.keyDown(window, { key: "Escape", shiftKey: true })).toBe(false);
     expect(api.livePanic).toHaveBeenCalledOnce();
     expect(within(row("lower")).getByRole("img", { name: "Off air" })).toBeTruthy();
     await flush();
     expect(toasts.list.at(-1)?.message).toContain("PANIC");
     const panic = screen.getByRole("button", { name: /Panic/ });
-    // An emergency control: the danger button, filled (the toolbar's .panic rule).
+    // An emergency control: the danger button (the toolbar's .panic rule), outlined now that nothing
+    // is on air, and still there to press.
     expect(panic.classList.contains("danger")).toBe(true);
     expect(panic.classList.contains("panic")).toBe(true);
+    expect(panic.classList.contains("live")).toBe(false);
     await fireEvent.click(panic);
     expect(api.livePanic).toHaveBeenCalledTimes(2);
   });
@@ -602,6 +606,8 @@ describe("Control auto-advance", () => {
     expect(api.setAutoAdvance).toHaveBeenLastCalledWith("guests", AUTO);
     await flush();
     expect(sw.getAttribute("aria-pressed")).toBe("true");
+    // On is a pressed look, never a filled button (only TAKE is filled in Control).
+    expect(sw.classList.contains("primary")).toBe(false);
     expect(strip().textContent).toContain("5 s");
     await fireEvent.click(sw);
     expect(api.setAutoAdvance).toHaveBeenLastCalledWith("guests", null);
@@ -707,6 +713,8 @@ describe("Control cues", () => {
     expect(within(cues()).getByRole("button", { name: "Run Open show" })).toBeTruthy();
     expect(within(cues()).getByRole("button", { name: "Run Guest in" })).toBeTruthy();
     expect(within(cues()).queryByText("Strap on NOW")).toBeNull();
+    // Run is a secondary button: only TAKE is filled in Control.
+    expect(within(cues()).getByRole("button", { name: "Run Open show" }).classList.contains("primary")).toBe(false);
   });
 
   it("Run shows running at once, follows flow-state (last fired, failures), Stop stops", async () => {

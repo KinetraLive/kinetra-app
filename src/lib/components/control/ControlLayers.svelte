@@ -61,7 +61,7 @@
     {#if ctl.studio.on}
       <Button
         size="sm"
-        variant="primary"
+        variant="accent"
         disabled={!ctl.studio.ui?.previews.pending(id)}
         onclick={() => ctl.studio.take(id)}
         aria-label="Take the Preview of {view.screen.name}"
