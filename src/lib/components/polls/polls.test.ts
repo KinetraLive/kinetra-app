@@ -153,6 +153,13 @@ describe("Polls page", () => {
     expect(polls.openPoll).not.toHaveBeenCalled();
   });
 
+  it("Pro with no polls: New poll once, in the empty state (the header doesn't repeat it)", async () => {
+    await mount(true, [], quota(0));
+    expect(screen.getByText("Run a live poll")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New poll" })).toHaveLength(1);
+    expect(document.querySelector("header .actions")).toBeNull();
+  });
+
   it("Show my existing polls asks the server once, on demand", async () => {
     await mount(false, [], null);
     polls.listPolls.mockResolvedValueOnce([poll({ status: "open", totalVotes: 3 })]);

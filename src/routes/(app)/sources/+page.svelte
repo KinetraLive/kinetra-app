@@ -179,7 +179,7 @@
       <h1>Sources</h1>
       <Segmented label="Show" options={TABS} value={tab} onchange={setTab} />
     </span>
-    {#if tab === "data"}
+    {#if tab === "data" && !(list && list.length === 0)}
       <Button variant="primary" onclick={newSource.show}>
         {#snippet icon()}<Plus size={14} />{/snippet}
         New source

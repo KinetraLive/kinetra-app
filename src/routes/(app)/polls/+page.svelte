@@ -24,6 +24,8 @@
   const signedIn = $derived(view?.signedIn ?? false);
   const lines = $derived(quotaLines(polls.quota));
   const blockedNew = $derived(createBlocked(polls.quota));
+  /** No polls yet: the empty state shows "New poll", so the header doesn't repeat it. */
+  const emptyState = $derived(polls.loaded && polls.polls.length === 0 && polls.selection?.kind !== "new");
 
   onMount(() => polls.connect());
 
@@ -52,24 +54,26 @@
         </span>
       {/if}
     </span>
-    <span class="actions">
-      <ProLock feature="polls" label="New poll">
-        <Button
-          variant="primary"
-          disabled={blockedNew !== null}
-          title={blockedNew ?? undefined}
-          onclick={() => polls.select({ kind: "new" })}
-        >
-          {#snippet icon()}<Plus size={14} />{/snippet}
-          New poll
-        </Button>
-      </ProLock>
-    </span>
+    {#if !emptyState}
+      <span class="actions">
+        <ProLock feature="polls" label="New poll">
+          <Button
+            variant="primary"
+            disabled={blockedNew !== null}
+            title={blockedNew ?? undefined}
+            onclick={() => polls.select({ kind: "new" })}
+          >
+            {#snippet icon()}<Plus size={14} />{/snippet}
+            New poll
+          </Button>
+        </ProLock>
+      </span>
+    {/if}
   </header>
 
   {#if !polls.loaded}
     <!-- Loads in a moment; nothing in between. -->
-  {:else if polls.polls.length === 0 && polls.selection?.kind !== "new"}
+  {:else if emptyState}
     <div class="empty">
       <EmptyState
         title="Run a live poll"

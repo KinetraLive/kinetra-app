@@ -173,10 +173,12 @@
 <div class="page">
   <header class="head">
     <h1>Screens</h1>
-    <Button variant="primary" onclick={newScreen.show}>
-      {#snippet icon()}<Plus size={14} />{/snippet}
-      New screen
-    </Button>
+    {#if !(list && list.length === 0)}
+      <Button variant="primary" onclick={newScreen.show}>
+        {#snippet icon()}<Plus size={14} />{/snippet}
+        New screen
+      </Button>
+    {/if}
   </header>
 
   {#if list && list.length === 0}

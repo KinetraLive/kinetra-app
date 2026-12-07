@@ -2,7 +2,8 @@
   CuesStrip: Control's cue buttons, one per flow with a Cue trigger (replaces the Macros strip).
   Flows run server-side; the running state follows `flow-state` (ctl.flows). Scoped to the selected
   screen: only cues with a node aimed at it (aimsAt), unless "Show all cues" is on (kept for the
-  session). None here: "No cues for this screen" with New cue and Show all cues.
+  session). None here: "No cues for this screen" with New cue and Show all cues (the header's pair
+  hides meanwhile).
 
   Each cue: its label (the cue's label, else the flow's name), the mono hotkey badge, its state
   (Running, Failed: …, or when it last fired, mono and relative), the hotkey button and Run (Stop
@@ -44,7 +45,7 @@
 <section class="strip" aria-labelledby="{uid}-title">
   <header class="head">
     <h2 class="section-label" id="{uid}-title">Cues</h2>
-    {#if ctl.flows.cues.length > 0}
+    {#if cues.length > 0}
       <span class="acts">
         <Button size="sm" variant="ghost" aria-pressed={all} onclick={toggleAll}>Show all cues</Button>
         <Button size="sm" variant="ghost" onclick={newCue}>New cue</Button>

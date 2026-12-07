@@ -249,6 +249,8 @@ describe("sources page", () => {
     const create = await vi.waitFor(() => screen.getByRole("button", { name: /Create your first source/ }));
     expect(create).toHaveAttribute("data-selected");
     expect(create.className).toContain("vf");
+    // The header's New source hides while the empty state offers it.
+    expect(screen.queryByRole("button", { name: "New source" })).toBeNull();
     await fireEvent.click(create);
     await vi.waitFor(() => expect(screen.getByRole("heading", { name: "New source" })).toBeTruthy());
   });

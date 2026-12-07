@@ -823,9 +823,11 @@ describe("Control cues, scoped to the selected screen", () => {
     api.listFlows.mockResolvedValue([other]);
     await mount([s1(), view("s2", [])]);
     expect(within(cues()).getByText("No cues for this screen.")).toBeTruthy();
-    expect(within(cues()).getAllByRole("button", { name: "New cue" }).length).toBe(2);
+    // Once each: the header's pair hides while the empty block offers it.
+    expect(within(cues()).getAllByRole("button", { name: "New cue" }).length).toBe(1);
     const show = within(cues()).getAllByRole("button", { name: "Show all cues" });
-    await fireEvent.click(show.at(-1)!);
+    expect(show.length).toBe(1);
+    await fireEvent.click(show[0]!);
     expect(within(cues()).getByRole("button", { name: "Run Other screen cue" })).toBeTruthy();
     // Back off for the next tests (session state).
     await fireEvent.click(within(cues()).getByRole("button", { name: "Show all cues" }));
@@ -867,7 +869,7 @@ describe("Control automation", () => {
     await mount([s1()]);
     const strip = screen.getByRole("region", { name: "Automation" });
     await waitFor(() => expect(within(strip).getByText("Nothing runs on its own here.")).toBeTruthy());
-    expect(within(strip).getAllByRole("button", { name: "Add automation…" }).length).toBe(2);
+    expect(within(strip).getAllByRole("button", { name: "Add automation…" }).length).toBe(1);
     expect(api.listRecipeInstances).toHaveBeenCalledTimes(1);
     const order = [...side().querySelectorAll("section")].map((s) => s.getAttribute("aria-label") ?? s.querySelector("h2")?.textContent);
     expect(order.indexOf("Cues")).toBeGreaterThan(0);

@@ -330,7 +330,8 @@ describe("automation strip", () => {
   it("nothing here: says so and offers Add automation… and New rule", async () => {
     const ctl = await mount([], []);
     expect(screen.getByText("Nothing runs on its own here.")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Add automation…" }).length).toBe(2);
+    // Once: the header's button hides while the empty block offers it.
+    expect(screen.getAllByRole("button", { name: "Add automation…" }).length).toBe(1);
     const show = vi.spyOn(ctl.flowEditor, "show").mockResolvedValue();
     await fireEvent.click(screen.getByRole("button", { name: "New rule" }));
     expect(show).toHaveBeenCalledWith({ mode: "new", kind: "rule" });

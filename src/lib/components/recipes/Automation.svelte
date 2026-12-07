@@ -3,7 +3,7 @@
   LazyStrip loads it). The model is ./automation.ts (scoping, broken detection, summaries,
   aggregated warnings); operator words only: automations (installed recipes) and rules (flows).
 
-    header     "Add automation…" (the gallery, a lazy chunk)
+    header     "Add automation…" (the gallery, a lazy chunk; hidden while the empty block offers it)
     attention  "N automations need attention": one line per broken automation (source, layer or
                screen gone; never rendered in full) with Fix… (FixRecipe, lazy: pick a new source,
                or explain and offer Delete) and Delete… (RemoveRecipe, lazy: keep / delete created)
@@ -311,10 +311,12 @@
 
 <header class="head">
   <h2 class="section-label" id="{uid}-title">Automation</h2>
-  <Button size="sm" variant="ghost" onclick={openGallery}>
-    {#snippet icon()}<Plus size={14} />{/snippet}
-    Add automation…
-  </Button>
+  {#if !empty}
+    <Button size="sm" variant="ghost" onclick={openGallery}>
+      {#snippet icon()}<Plus size={14} />{/snippet}
+      Add automation…
+    </Button>
+  {/if}
 </header>
 
 {#if view.broken.length > 0}
