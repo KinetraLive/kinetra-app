@@ -505,3 +505,30 @@ fn header_tokens() {
     assert!(!is_token("X:Key"));
     assert!(!is_token("Ключ"));
 }
+
+/// RUSTSEC-2026-0650: nested `$serde_json::private::RawValue` keys got past serde_json's depth
+/// limit and overflowed the stack, which aborts the whole app. A response or a cell holding one
+/// must come back as an error, on a stack no bigger than a test thread's.
+#[test]
+fn a_crafted_raw_value_body_is_refused_without_overflowing_the_stack() {
+    fn payload(layers: usize) -> String {
+        let mut nested = "1".to_string();
+        for _ in 0..layers {
+            let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+                .replace('\\', "\\u005c")
+                .replace('"', "\\u0022");
+            nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+        }
+        nested
+    }
+    let body = payload(400);
+    let survived = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || {
+            assert!(parse_json(body.as_bytes()).is_err());
+            assert!(unpack(&body).is_none());
+        })
+        .unwrap()
+        .join();
+    assert!(survived.is_ok());
+}
