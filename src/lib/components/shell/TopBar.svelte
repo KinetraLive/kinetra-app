@@ -1,6 +1,7 @@
 <!--
   App top bar, left to right: Kinetra logo (mark centred over the rail) · divider · project
-  switcher · flexible space · cloud backup's chip (only in builds with cloud backup and while the
+  switcher · flexible space · the on-air chip (what is on air in Program, a link to Control:
+  ./OnAirChip.svelte, a lazy chunk) · cloud backup's chip (only in builds with cloud backup and while the
   open project backs up or restores: a lazy chunk that also hosts the version history; `$cloud`) ·
   remote control's chip (only in builds with remote control and while
   it is on: a lazy chunk with its panel; `$remote`) · output server status · Pop out (this page
@@ -35,6 +36,9 @@
   $effect(() => server.watch());
   $effect(() => remote.watch());
 
+  /** The on-air chip: a lazy chunk, so the shell doesn't carry the live mirror. */
+  const loadOnAir = () => import("./OnAirChip.svelte");
+
   const status = $derived(server.status);
   /** What "Copy output URL" copies: the LAN URL when there is one (it works everywhere). */
   const copyTarget = $derived(
@@ -47,6 +51,7 @@
   <span class="divider" aria-hidden="true"></span>
   <ProjectSwitcher />
   <div class="right">
+    {#await loadOnAir() then OnAir}<OnAir.default />{/await}
     {#if loadChip && remote.view?.on}
       {#await loadChip() then Chip}<Chip />{/await}
     {/if}
