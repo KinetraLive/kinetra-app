@@ -15,9 +15,9 @@ update panel: one paragraph per line, no Markdown.
 
 Kinetra no longer closes when a data source sends a broken reply: the source shows an error and your graphics stay on air.
 
-Restoring a backup, from the cloud or from the project's own backups, now makes sure every file lands inside the project folder, and nowhere else.
+Restoring a backup, from the cloud or from the project's own backups, is now more robust.
 
-Updates are checked more strictly before they install.
+Updated the built-in updater.
 
 ## Next stable release
 
