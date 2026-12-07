@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -41,12 +41,7 @@ pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Atomic write of raw bytes, same guarantees as [`write_json_atomic`].
 pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
-    let mut tmp_name = file_name.to_os_string();
-    tmp_name.push(format!(".tmp-{}", nanoid::nanoid!(10)));
-    let tmp = path.with_file_name(tmp_name);
+    let tmp = tmp_beside(path)?;
 
     let result = (|| {
         let mut f = File::create(&tmp)?;
@@ -59,6 +54,96 @@ pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// The temp file for an atomic write of `path`: `<file>.tmp-<id>` in the target's own folder
+/// (never anywhere else, so the rename stays on one volume and inside the folder the caller
+/// checked). The name is the target's plain file name plus a random suffix, without separators;
+/// a path without a plain file name (`..`, a root) is refused.
+fn tmp_beside(path: &Path) -> io::Result<PathBuf> {
+    let file_name = match path.components().next_back() {
+        Some(Component::Normal(name)) => name,
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path has no file name",
+            ))
+        }
+    };
+    let mut tmp_name = file_name.to_os_string();
+    tmp_name.push(format!(".tmp-{}", nanoid::nanoid!(10)));
+    Ok(path.parent().unwrap_or(Path::new("")).join(tmp_name))
+}
+
+// ---- Paths from outside ----------------------------------------------------------------------
+
+fn unsafe_path(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, format!("unsafe path: {what}"))
+}
+
+/// A relative path that came from outside Kinetra (a backup manifest, a cloud version's file
+/// list) as a native relative path, if it can only name something below its base:
+/// forward-slash separated, every segment non-empty and not `.` or `..`, no `\` (a Windows
+/// separator), no `:` (drive letters, alternate data streams), no control characters, no
+/// segment ending in a dot or a space (Windows drops those, so `...` or `.. ` would become
+/// `..`). Absolute and UNC paths fail these rules. Nothing is decoded: `%2e%2e%2f` stays a
+/// plain file name.
+pub fn safe_rel(rel: &str) -> Option<PathBuf> {
+    if rel.is_empty() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for seg in rel.split('/') {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || seg.ends_with('.')
+            || seg.ends_with(' ')
+            || seg.chars().any(|c| c == '\\' || c == ':' || c.is_control())
+        {
+            return None;
+        }
+        out.push(seg);
+    }
+    // The platform's own reading must agree: plain names only.
+    out.components()
+        .all(|c| matches!(c, Component::Normal(_)))
+        .then_some(out)
+}
+
+/// `base` joined with the outside path `rel`, only if the result stays inside `base` on disk:
+/// [`safe_rel`] first, then [`ensure_inside`], so a link or junction below `base` can't send a
+/// read or a write elsewhere. `base` must exist. Returns `base.join(rel)` (not the canonical
+/// form, so messages show the user's own path).
+pub fn safe_join(base: &Path, rel: &str) -> io::Result<PathBuf> {
+    let r = safe_rel(rel).ok_or_else(|| unsafe_path(rel))?;
+    let path = base.join(r);
+    ensure_inside(base, &path)?;
+    Ok(path)
+}
+
+/// Checks that `path` is inside `base` on disk: both are canonicalized (links and junctions
+/// followed; for a `path` that doesn't exist yet, its deepest existing ancestor) and the first
+/// must start with the second. A link that points nowhere is refused (a write would create its
+/// target, wherever that is). `base` must exist.
+pub fn ensure_inside(base: &Path, path: &Path) -> io::Result<()> {
+    let root = fs::canonicalize(base)?;
+    let mut probe = path;
+    loop {
+        match fs::canonicalize(probe) {
+            Ok(real) if real.starts_with(&root) => return Ok(()),
+            Ok(_) => return Err(unsafe_path("outside its folder")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                if fs::symlink_metadata(probe).is_ok() {
+                    return Err(unsafe_path("a link that points nowhere"));
+                }
+                probe = probe
+                    .parent()
+                    .ok_or_else(|| unsafe_path("outside its folder"))?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 // ---- Own writes ------------------------------------------------------------------------------
@@ -302,6 +387,130 @@ pub fn copy_missing(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Relative paths that don't name something inside their base.
+    const OUTSIDE_PATHS: &[&str] = &[
+        "../outside.json",
+        "../../outside.json",
+        "screens/../../outside.json",
+        "..\\outside.json",
+        "screens\\..\\..\\outside.json",
+        "/etc/passwd",
+        "/outside.json",
+        "C:/Windows/outside.json",
+        "C:\\Windows\\outside.json",
+        "C:outside.json",
+        "\\\\server\\share\\outside.json",
+        "//server/share/outside.json",
+        "\\\\?\\C:\\outside.json",
+        "./outside.json",
+        "screens/./a.json",
+        "screens//a.json",
+        "",
+        "...",
+        ".. ",
+        "screens/.../outside.json",
+        "project.json:stream",
+        "outside\0.json",
+    ];
+
+    #[test]
+    fn safe_rel_accepts_only_plain_relative_paths() {
+        for bad in OUTSIDE_PATHS {
+            assert_eq!(safe_rel(bad), None, "{bad:?}");
+        }
+        assert_eq!(
+            safe_rel("screens/a.json"),
+            Some(PathBuf::from("screens").join("a.json"))
+        );
+        assert_eq!(
+            safe_rel("assets/Æøå logo.png"),
+            Some(PathBuf::from("assets").join("Æøå logo.png"))
+        );
+        // Not decoded: a literal file name, below the base.
+        assert_eq!(safe_rel("%2e%2e%2f"), Some(PathBuf::from("%2e%2e%2f")));
+        assert_eq!(
+            safe_rel("%2e%2e%2foutside.json"),
+            Some(PathBuf::from("%2e%2e%2foutside.json"))
+        );
+    }
+
+    #[test]
+    fn safe_join_stays_inside_the_base() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("project");
+        fs::create_dir_all(base.join("screens")).unwrap();
+        for bad in OUTSIDE_PATHS {
+            assert!(safe_join(&base, bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            safe_join(&base, "screens/a.json").unwrap(),
+            base.join("screens").join("a.json")
+        );
+        // A path that doesn't exist yet, below a folder that doesn't either.
+        assert_eq!(
+            safe_join(&base, "templates/t1/template.json").unwrap(),
+            base.join("templates").join("t1").join("template.json")
+        );
+        let encoded = safe_join(&base, "%2e%2e%2f").unwrap();
+        assert_eq!(encoded.parent().unwrap(), base);
+        // The base itself must exist.
+        assert!(safe_join(&root.path().join("missing"), "a.json").is_err());
+    }
+
+    /// A directory link `link` → `target`: a junction on Windows (no privilege needed), a symlink
+    /// elsewhere. `false` when the system refuses.
+    fn link_dir(target: &Path, link: &Path) -> bool {
+        #[cfg(windows)]
+        {
+            std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(link)
+                .arg(target)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).is_ok()
+        }
+    }
+
+    #[test]
+    fn safe_join_refuses_a_link_out_of_the_base() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("project");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        if !link_dir(&outside, &base.join("assets")) {
+            eprintln!("skipped: can't create a directory link here");
+            return;
+        }
+        assert!(safe_join(&base, "assets/logo.png").is_err());
+        assert!(safe_join(&base, "assets").is_err());
+        // A link that stays inside is fine.
+        fs::create_dir_all(base.join("real")).unwrap();
+        assert!(link_dir(&base.join("real"), &base.join("alias")));
+        assert!(safe_join(&base, "alias/a.png").is_ok());
+        // A link to a folder that doesn't exist: a write would create it out there.
+        assert!(link_dir(&root.path().join("nowhere"), &base.join("gone")));
+        assert!(safe_join(&base, "gone/a.png").is_err());
+    }
+
+    #[test]
+    fn atomic_temp_files_sit_beside_their_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("screens").join("a.json");
+        let tmp = tmp_beside(&target).unwrap();
+        assert_eq!(tmp.parent(), target.parent());
+        let name = tmp.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("a.json.tmp-"), "{name}");
+        assert!(tmp_beside(&dir.path().join("..")).is_err());
+        assert!(tmp_beside(Path::new("/")).is_err());
+    }
 
     #[test]
     fn legacy_config_is_copied_once_and_never_overwrites() {

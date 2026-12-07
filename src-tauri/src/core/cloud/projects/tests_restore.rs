@@ -374,7 +374,7 @@ fn paths_the_server_sends_that_may_not_be_written_are_refused() {
         let v = f.versions.last_mut().unwrap();
         let mut files: Vec<Value> = v["manifest"].as_array().unwrap().clone();
         let a = files[0].clone();
-        for bad in ["../evil.txt", ".git/config"] {
+        for bad in BAD_PATHS.iter().chain(["%2e%2e%2foutside.txt"].iter()) {
             let mut x = a.clone();
             x["path"] = json!(bad);
             files.push(x);
@@ -383,13 +383,71 @@ fn paths_the_server_sends_that_may_not_be_written_are_refused() {
     }
     let to = e.shows().join("copy");
     let r = e.restore(CloudRestoreMode::NewFolder, None, Some(&to));
-    assert_eq!(
-        r.damaged,
-        vec!["../evil.txt".to_string(), ".git/config".to_string()]
-    );
-    assert!(!e.shows().join("evil.txt").exists());
+    let mut expected: Vec<String> = BAD_PATHS.iter().map(|s| s.to_string()).collect();
+    expected.sort();
+    assert_eq!(r.damaged, expected);
+    assert!(!e.shows().join("outside.txt").exists());
     assert!(!to.join(".git").exists());
     assert_eq!(read(&to.join("a.txt")), b"hello");
+    // Percent escapes are never decoded: a plain file name inside the folder.
+    assert!(to.join("%2e%2e%2foutside.txt").is_file());
+}
+
+/// Manifest paths that may not be written: outside the folder (`..` with either
+/// separator, absolute, drive letters, UNC) and a name a backup never holds.
+const BAD_PATHS: &[&str] = &[
+    "../outside.txt",
+    "assets/../../outside.txt",
+    "..\\outside.txt",
+    "assets\\..\\..\\outside.txt",
+    "/outside.txt",
+    "C:/outside.txt",
+    "C:\\outside.txt",
+    "C:outside.txt",
+    "\\\\server\\share\\outside.txt",
+    "//server/share/outside.txt",
+    "assets/.../outside.txt",
+    ".git/config",
+];
+
+/// Replace never writes through a junction or symlink in the project that leads out of it.
+#[test]
+fn replace_refuses_to_write_through_a_link_out_of_the_project() {
+    let e = env();
+    e.write("a.txt", b"hello");
+    e.write("assets/logo.png", &bytes(20_000, 1));
+    e.backup();
+    let v1 = e.head();
+    let outside = e.shows().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::remove_dir_all(e.dir.join("assets")).unwrap();
+    let linked = if cfg!(windows) {
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(e.dir.join("assets"))
+            .arg(&outside)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    } else {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, e.dir.join("assets")).is_ok()
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    };
+    if !linked {
+        eprintln!("skipped: can't create a directory link here");
+        return;
+    }
+    let r = e.restore(CloudRestoreMode::Replace, Some(v1), None);
+    assert!(!r.ok, "{r:?}");
+    assert!(!outside.join("logo.png").exists());
+    assert_eq!(read(&e.dir.join("a.txt")), b"hello");
 }
 
 #[test]
