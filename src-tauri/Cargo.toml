@@ -63,7 +63,7 @@ rosc = { version = "0.11.4", default-features = false }
 midir = { version = "0.11.0", default-features = false }
 # Manual update checks (Help › Check for updates). Our reqwest 0.13 + native-tls (schannel): no
 # rustls, no system proxy, no zip (Windows updates are the signed installer itself).
-tauri-plugin-updater = { version = "2.13.2", default-features = false, features = ["native-tls"] }
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
 # Remote control: one outgoing WebSocket to api.kinetra.live (the version axum already compiles;
 # native-tls like reqwest: schannel / Security.framework, no rustls, no permessage-deflate).
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "native-tls"] }
@@ -126,7 +126,7 @@ windows-numerics = "0.3"
 
 # macOS updates are .app.tar.gz archives: the updater needs its archive support there.
 [target.'cfg(target_os = "macos")'.dependencies]
-tauri-plugin-updater = { version = "2.13.2", default-features = false, features = ["native-tls", "zip"] }
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "zip"] }
 # Secrets in the macOS Keychain (without it keyring falls back to a store that forgets them on
 # quit). Adds security-framework 2.11 and core-foundation 0.9 on macOS only.
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
