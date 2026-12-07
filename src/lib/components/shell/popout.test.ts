@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   getUiState: vi.fn(),
   setUiState: vi.fn(async (v: unknown) => v),
   listRecents: vi.fn(async () => []),
+  listScreens: vi.fn(async () => []),
   openPreferences: vi.fn(),
   openPopout: vi.fn(async () => "pop-1"),
   popIn: vi.fn(async () => {}),
@@ -45,6 +46,7 @@ const asWindow = (label: string) => (g.__TAURI_INTERNALS__ = { metadata: { curre
 
 beforeAll(async () => {
   await import("./PopHeader.svelte");
+  await import("./OnAirChip.svelte"); // the top bar's lazy on-air chip
 });
 beforeEach(() => {
   vi.clearAllMocks();
