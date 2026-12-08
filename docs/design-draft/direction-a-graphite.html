@@ -132,7 +132,10 @@ body:not(.chrome-on) .chrome { display: none; }
 .bug { position: absolute; top: 7%; right: 5%; padding: .3em .6em; background: #101216cc; color: #fff; font: 700 clamp(7px, 1vw, 12px)/1 var(--font); letter-spacing: .1em; border-left: 3px solid #4fd1ff; }
 
 /* ---- Control ---------------------------------------------------------------------------------- */
-.ctl { display: grid; grid-template-columns: 236px 1fr 372px; grid-template-rows: auto 1fr; width: 100%; }
+.ctl { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 22vw, 372px); grid-template-rows: auto 1fr; width: 100%; }
+.studio-top { display: flex; align-items: center; gap: var(--s-2); }
+.picker { gap: var(--s-2); min-width: 220px; justify-content: space-between; font-weight: 500; }
+.picker .n { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font: 500 12px var(--mono); }
 .toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-2); height: 48px; padding: 0 var(--s-3); background: var(--s1); border-bottom: 1px solid var(--line); }
 .screens { border-right: 1px solid var(--line); background: var(--s1); overflow: hidden; }
 .scr { display: grid; grid-template-columns: 64px 1fr; gap: var(--s-2); align-items: center; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
@@ -143,11 +146,40 @@ body:not(.chrome-on) .chrome { display: none; }
 .scr.sel { background: var(--s3); box-shadow: inset 2px 0 0 var(--text); }
 [data-air="off"] .scr .dot.pg { background: var(--faint); }
 .center { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); min-width: 0; overflow: hidden; }
-.mons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 30px auto auto; column-gap: var(--s-4); row-gap: 6px; }
+/* Preview | transition column | Program in one grid: the monitors set the row height (16:9 from
+   their width); the column takes no size of its own (contain: size) and stretches to that row. */
+.mons { --tcol: 152px; display: grid; grid-template-columns: minmax(0, 1fr) var(--tcol) minmax(0, 1fr); grid-template-rows: 30px auto auto; column-gap: var(--s-4); row-gap: 6px; }
+.tcol { contain: size; align-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: var(--s-2); }
+.tctl { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-height: 0; overflow: hidden; }
+.take-col { flex-direction: column; gap: 0; height: 50px; padding: 0 4px; border-radius: var(--r-2); }
+.take-col .tk { font-size: 17px; font-weight: 700; letter-spacing: .08em; line-height: 1.1; }
+.take-col .how { font-size: 11px; font-weight: 600; letter-spacing: 0; line-height: 1.25; }
+.cut-col { width: 100%; height: 28px; font-weight: 600; letter-spacing: .06em; }
+.seg.vseg { display: flex; flex-direction: column; padding: 2px; border-radius: var(--r-2); }
+.vseg button { width: 100%; height: 20px; padding: 0; }
+.ms { width: 100%; height: 28px; justify-content: space-between; font-size: var(--fs-sm); }
+.ms .unit { color: var(--muted); }
+.tb { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; }
+.tbar { --p: 0; position: relative; flex: 1; width: 26px; min-height: 0; border-radius: 4px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--field); cursor: grab; touch-action: none; }
+[data-tbar] .tbar { --p: .4; cursor: grabbing; }
+.tbar .fill { position: absolute; left: 4px; right: 4px; bottom: 4px; height: calc((100% - 8px) * var(--p)); border-radius: 2px; background: var(--brand); }
+[data-theme="light"] .tbar .fill { background: var(--brand-text); }
+.tbar .handle { position: absolute; left: -9px; right: -9px; bottom: calc((100% - 26px) * var(--p)); height: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 4px; background: var(--text); outline: 2px solid var(--s1); }
+.tbar .handle i { width: 22px; height: 2px; border-radius: 1px; background: var(--s1); }
+.pct { font-size: 12px; color: var(--text); }
+.tb-mid { display: none; }
+[data-tbar] .tb-mid { display: inline; }
+[data-tbar] .tb-rest { display: none; }
+.under { font-size: var(--fs-sm); color: var(--muted); }
+.under.keys { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.under.u-end { text-align: right; }
+.under .kbd { padding: 1px 5px; border-radius: 4px; color: var(--text); box-shadow: inset 0 0 0 1px var(--field); }
+.pgm .mix { display: none; }
+[data-tbar] .pgm .mix { display: block; opacity: .4; }
+[data-tbar] .pgm .l3.old { opacity: .6; }
 .mons .monitor { width: 100%; }
-.transport { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
-.take-xl { height: 64px; min-width: 168px; font-size: 18px; letter-spacing: .08em; border-radius: var(--r-3); }
-.cut-xl { height: 64px; min-width: 96px; font-size: 14px; letter-spacing: .08em; border-radius: var(--r-3); }
+.take-xl-unused { height: 64px; min-width: 168px; font-size: 18px; letter-spacing: .08em; border-radius: var(--r-3); }
+.cut-xl-unused { height: 64px; min-width: 96px; font-size: 14px; letter-spacing: .08em; border-radius: var(--r-3); }
 .summary { font-size: var(--fs-md); color: var(--text); }
 .side { border-left: 1px solid var(--line); background: var(--s1); overflow: hidden; display: flex; flex-direction: column; }
 .row { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 6px var(--s-3); border-bottom: 1px solid var(--line); }
@@ -315,7 +347,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
   <span class="sep"></span>
   <button data-theme-set="dark">Dark</button><button data-theme-set="light">Light</button>
   <span class="sep"></span>
-  <button data-air-set="on">On air</button><button data-air-set="off">Nothing on air</button>
+  <button data-air-set="on">On air</button><button data-air-set="off">Nothing on air</button><button data-tbar-set="40">T-bar at 40 %</button>
 </div>
 
 <div class="app">
@@ -361,29 +393,30 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
           <button class="btn panic"><svg class="i"><use href="#alert"/></svg>PANIC <span class="kbd">Shift+Esc</span></button>
         </div>
 
-        <aside class="screens">
-          <div class="panel-h"><span class="label">Screens</span><button class="iconbtn" aria-label="New screen"><svg class="i"><use href="#plus"/></svg></button></div>
-          <div class="scr sel"><div class="thumb"><div class="l3" style="width:60%"><span class="n" style="font-size:5px;border-left-width:2px">Grace Hopper</span><span class="t" style="font-size:4px">Rear Admiral</span></div></div><div><div class="nm">Main program</div><div class="meta"><span class="air-on"><span class="dot pg" style="display:inline-block;margin-right:6px"></span>2 on air</span><span class="air-off">Nothing on air</span></div></div></div>
-          <div class="scr"><div class="thumb"></div><div><div class="nm">Lower thirds</div><div class="meta">Nothing on air</div></div></div>
-          <div class="scr"><div class="thumb dark"></div><div><div class="nm">Opener</div><div class="meta">Nothing on air</div></div></div>
-          <div class="scr"><div class="thumb dark"></div><div><div class="nm">Confidence</div><div class="meta">Nothing on air</div></div></div>
-          <div class="scr"><div class="thumb"></div><div><div class="nm">Sports</div><div class="meta">Nothing on air</div></div></div>
-        </aside>
 
         <div class="center">
+          <div class="studio-top"><span class="input picker" aria-label="Screen">Main program<span class="n air-on" title="2 layers on air"><span class="dot pg"></span>2</span><svg class="i"><use href="#chev"/></svg></span></div>
           <div class="mons">
             <div class="mon-h"><span class="dot pv"></span><b>PREVIEW</b><span class="spacer"></span><button class="btn sm">Play in</button><button class="btn sm">Play out</button></div>
-            <div class="mon-h"><span class="dot pg"></span><b>PROGRAM</b><span class="spacer"></span><span class="mono">1920 × 1080</span></div>
+            <div class="mon-h"></div>
+            <div class="mon-h"><span class="dot pg air-on"></span><span class="dot air-off"></span><b>PROGRAM</b><span class="spacer"></span><span class="mono">1920 × 1080</span></div>
             <div class="monitor pvw"><span class="bug">LIVE</span><div class="l3" style="bottom:16%"><span class="n">Ada Lovelace</span><span class="t">Mathematician, first programmer</span></div><div class="strap"><b>BREAKING</b>Markets close higher</div></div>
-            <div class="monitor pgm"><div class="gfx"><span class="bug">LIVE</span><div class="l3"><span class="n">Grace Hopper</span><span class="t">Rear Admiral, computer scientist</span></div></div></div>
-          <div class="transport">
-            <div class="seg"><button>Cut</button><button class="on">Auto</button><button>Crossfade</button></div>
-            <span class="input mono" style="width:84px;white-space:nowrap">300 ms</span>
-            <span class="summary air-on">1 in · 1 updated</span><span class="summary air-off">3 in</span>
-            <span class="spacer"></span>
-            <button class="btn cut-xl">CUT</button>
-            <button class="btn take take-xl">TAKE <span class="kbd">Ctrl+Enter</span></button>
-          </div>
+            <div class="tcol" role="group" aria-label="Take">
+              <div class="tctl">
+                <button class="btn take take-col" title="Preview to Program (Crossfade 500 ms) · Ctrl+Enter"><span class="tk">TAKE</span><span class="how">Crossfade 500 ms</span></button>
+                <button class="btn cut-col" title="Preview to Program as a cut · Ctrl+Shift+Enter">CUT</button>
+                <div class="seg vseg" role="radiogroup" aria-label="Transition"><button>Cut</button><button>Auto</button><button class="on">Crossfade</button></div>
+                <span class="input ms" aria-label="Crossfade duration"><span class="mono">500</span><span class="mono unit">ms</span></span>
+              </div>
+              <div class="tb">
+                <div class="tbar" role="slider" aria-label="T-bar" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="fill"></span><span class="handle"><i></i><i></i><i></i></span></div>
+                <span class="pct mono"><span class="tb-rest">0 %</span><span class="tb-mid">40 %</span></span>
+              </div>
+            </div>
+            <div class="monitor pgm"><div class="gfx"><span class="bug">LIVE</span><div class="l3 old"><span class="n">Grace Hopper</span><span class="t">Rear Admiral, computer scientist</span></div><div class="mix"><div class="l3" style="bottom:16%"><span class="n">Ada Lovelace</span><span class="t">Mathematician, first programmer</span></div><div class="strap"><b>BREAKING</b>Markets close higher</div></div></div></div>
+            <div class="under"><span class="air-on">Take: 1 in · 1 updated</span><span class="air-off">Take: 3 in</span></div>
+            <div class="under keys"><span><span class="kbd">Ctrl+Enter</span> Take</span><span><span class="kbd">Ctrl+Shift+Enter</span> Cut</span></div>
+            <div class="under u-end"><span class="air-on"><span class="tb-rest">2 on air</span><span class="tb-mid">Transition 40 %</span></span><span class="air-off">Nothing on air</span></div>
           </div>
           <div class="fields-card">
             <div class="panel-h"><span class="label">Guest lower third</span><span class="note-s air-on">Changes on next take</span><span class="note-s air-off"></span><div class="seg"><button class="on">On take</button><button>Immediate</button></div></div>
@@ -556,26 +589,34 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
 <script>
   const q = new URLSearchParams(location.search);
   const root = document.documentElement;
-  const state = { screen: q.get("screen") || "control", theme: q.get("theme") || "dark", air: q.get("air") || "on" };
+  const state = { screen: q.get("screen") || "control", theme: q.get("theme") || "dark", air: q.get("air") || "on", tbar: q.get("tbar") === "40" };
   if (q.get("chrome") === "0") document.body.classList.remove("chrome-on");
   function apply() {
     const section = state.screen === "rundown" ? "control" : state.screen;
     root.dataset.theme = state.theme;
     root.dataset.air = state.air;
+    if (state.tbar) root.dataset.tbar = "40"; else delete root.dataset.tbar;
     root.dataset.panel = state.screen === "rundown" ? "auto" : "layers";
     document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === section));
     document.querySelectorAll("[data-screen]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.screen === state.screen));
     document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeSet === state.theme));
-    document.querySelectorAll("[data-air-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.airSet === state.air));
+    document.querySelectorAll("[data-air-set]").forEach((b) => b.setAttribute("aria-pressed", !state.tbar && b.dataset.airSet === state.air));
+    document.querySelectorAll("[data-tbar-set]").forEach((b) => b.setAttribute("aria-pressed", state.tbar));
     document.querySelectorAll(".rail [data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === section));
   }
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-screen],[data-theme-set],[data-air-set],[data-nav]");
+    const b = e.target.closest("[data-screen],[data-theme-set],[data-air-set],[data-tbar-set],[data-nav]");
     if (!b) return;
     if (b.dataset.screen) state.screen = b.dataset.screen;
     if (b.dataset.nav) state.screen = b.dataset.nav;
     if (b.dataset.themeSet) state.theme = b.dataset.themeSet;
+    if (b.dataset.tbarSet) {
+      state.air = "on";
+      state.tbar = true;
+      if (state.screen !== "control" && state.screen !== "rundown") state.screen = "control";
+    }
     if (b.dataset.airSet) {
+      state.tbar = false;
       state.air = b.dataset.airSet;
       if (state.screen !== "control" && state.screen !== "rundown") state.screen = "control";
     }

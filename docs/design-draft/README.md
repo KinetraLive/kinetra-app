@@ -11,13 +11,14 @@ the app does. Both start from [`docs/UI_DIRECTION.md`](../UI_DIRECTION.md) and i
 | [`direction-b-air.html`](direction-b-air.html) | Direction B, "Air" |
 | [`contrast.mjs`](contrast.mjs) | WCAG 2.1 contrast of every text and UI pair in both directions and both themes (`node docs/design-draft/contrast.mjs`; exits 1 if a pair misses its target) |
 | [`states.html`](states.html) | Control with nothing on air and on air, side by side (`?dir=a` or `b`, `&theme=dark` or `light`) |
-| [`shoot.mjs`](shoot.mjs) | Takes the screenshots (headless installed Edge) and checks the monitor alignment at 1280, 1440 and 1920 px: `node docs/design-draft/shoot.mjs <folder>` |
+| [`shoot.mjs`](shoot.mjs) | Takes the screenshots (headless installed Edge) and checks the monitors and the transition column at 1280, 1440 and 1920 px (exits 1 if anything is off): `node docs/design-draft/shoot.mjs <folder>` |
 | `fonts/` | The woff2 files the mockups use, with their licenses (SIL OFL 1.1) |
 
 Open a file in a browser. The black bar at the top switches between the screens (Control, Template
 editor, Rundown, Preferences), the theme (dark, light) and the on-air state (On air, Nothing on
-air; it always shows Control, since that is what the state is about). The same views open from the URL, for example
-`direction-b-air.html?screen=rundown&theme=light&air=off&chrome=0` (`chrome=0` hides the bar).
+air, T-bar at 40 %; they always show Control, since that is what the state is about). The same views open from the URL, for example
+`direction-b-air.html?screen=rundown&theme=light&air=off&chrome=0` (`chrome=0` hides the bar;
+`tbar=40` shows the T-bar mid-transition).
 
 The mockups use realistic content from the app: the "Evening News" project, its screens (Main
 program, Lower thirds, Opener, Confidence, Sports), layers, the Guests source and cues. The
@@ -49,12 +50,38 @@ These follow from UI_DIRECTION.md section 4 and the owner's decisions.
   they all read 0 on air, 3 cued, "3 in".
 - **Screen markers:** a screen (B's tabs, A's list) shows a red dot and a count only when it has
   layers on air ("Main program ● 2", read out as "2 layers on air"); otherwise nothing.
-- **Monitors:** Preview and Program sit in one grid: a fixed-height header row (Play in / Play out
-  on Preview, the size on Program, vertically centered), then both monitors in one row, exactly
-  16:9 with the same width and height and the same top and bottom edges, then the transition row
-  spanning both: its left edge under Preview, TAKE's right edge under Program. The tally line is
-  drawn inside the monitor so it doesn't move the edges. `shoot.mjs` measures this at 1280, 1440
-  and 1920 px wide.
+- **Monitors and the transition column:** one row, Preview | transition column | Program, as in
+  the app's Studio mode (`control/studio/StudioStage.svelte`). A fixed-height header row (Play in /
+  Play out on Preview, the size on Program), then the two monitors, exactly 16:9 with the same
+  width, height and top and bottom edges, and between them a 152 px column centered with equal
+  gaps that spans exactly the monitors' height (it takes no height of its own, so the monitors set
+  the row). The tally line is drawn inside the monitor so it doesn't move the edges.
+- **The column** holds the same controls as the app, in the same order: **TAKE** (brand fill, the
+  current transition under the label: "Crossfade 500 ms", "Auto", or "Cut · instant"), **CUT**
+  (neutral), the transition type **Cut / Auto / Crossfade** (stacked), the **duration** in ms (the
+  app's 100 to 5000 ms field, used by Crossfade), and the **T-bar** beside them at full height: a
+  visible track with a border, a fill from the bottom showing how far Preview has gone to Program,
+  a large neutral handle with grip lines (wider than the track, 26 px tall), and the percentage
+  under it. Bottom is Program (0 %), top is the take done (100 %), as `TBar.svelte` works today:
+  releasing at the top commits, anywhere else goes back. The T-bar 40 % state shows Program
+  mid-mix: the new graphics at 40 %, the old ones fading out.
+- **Under the monitors:** the take summary under Preview ("Take: 1 in · 1 updated", with nothing on
+  air "Take: 3 in"), the keys under the column (Ctrl+Enter Take, Ctrl+Shift+Enter Cut; keys in
+  full-strength text with a border, labels in secondary text, both AA), and Program's state under
+  Program ("2 on air", "Transition 40 %", "Nothing on air"). There is no separate transition row
+  any more.
+- **Fit**, measured by `shoot.mjs` (Control, dark, both monitors identical in every case):
+
+  | Width | A · Graphite monitor | B · Air monitor |
+  |---|---|---|
+  | 1280 px | 365 × 205 px | 342 × 192 px |
+  | 1440 px | 428 × 240 px | 405 × 228 px |
+  | 1920 px | 640 × 360 px | 545 × 307 px |
+
+  To keep the monitors this size, the side panel narrows with the window (280 to 372 / 380 px),
+  A hides the screens column in Studio mode in favor of a screen picker above the monitors (the
+  app does the same), and B's sidebar folds to icons below 1600 px wide. The column's contents fit
+  at every width (22 px spare at 1280 in B, the tightest case).
 - **Sidebar sections** are the app's sections today (`NAV_ITEMS` in
   `src/lib/components/shell/nav.ts`): Dashboard (`routes/(app)/dashboard`), Control, Templates,
   Sources, Screens, Flows (`routes/(app)/flows`, shown in Advanced mode only) and Polls, with
@@ -92,9 +119,9 @@ knows today's app recognizes every panel. It's also the cheaper path to build: m
 CSS changes.
 
 - **Layout:** icon rail on the left (as today, with Control second), panels flush with 1 px
-  dividers, a bottom status bar. Control keeps the screens column on the left, Preview / Program in
-  the middle with the transport under them and the selected layer's fields below, and layers,
-  sources and cues on the right.
+  dividers, a bottom status bar. Control (Studio mode) has a screen picker above Preview / transition column / Program,
+  the selected layer's fields below, and layers, sources and cues on the right; outside Studio
+  mode the screens column comes back on the left, as today.
 - **Fonts:** IBM Plex Sans 400 / 500 / 600 (UI) and IBM Plex Mono 400 / 500 (technical values),
   the fonts the app ships today. SIL OFL 1.1.
 - **Type scale:** 11 (uppercase section labels, 0.06em) · 12 · 13 (body) · 15 · 18 · 22 (page
@@ -125,7 +152,8 @@ long show and friendlier for new users who start in Simple mode, while keeping t
 broadcast-tool rules (tally colors, one TAKE, PANIC always visible). It changes more: the shell,
 Control's layout and the type.
 
-- **Layout:** a labeled sidebar (icon and name) with the status card at its foot;
+- **Layout:** a labeled sidebar (icon and name) with the status card at its foot, folded to icons
+  below 1600 px wide so Control's monitors keep their size;
   every panel is a card with a 10 px gap on the canvas. Control puts the screens in a tab strip at
   the top (replacing the screens column), gives Preview / Program the full width, shows cues as a
   grid of buttons and the bound source's rows below, and the layers with the selected layer's
@@ -135,7 +163,7 @@ Control's layout and the type.
   IBM Plex Sans in the UI only; template fonts don't change.)
 - **Type scale:** 12 (labels, sentence case) · 12.5 · 14 (body) · 16 · 20 · 26 (page titles) px.
 - **Spacing:** 4 · 8 · 12 · 16 · 20 · 28 · 40 px. Rows 36 px, controls 32 px (small 26 px), top bar
-  52 px, sidebar 208 px, card gap 10 px.
+  52 px, sidebar 208 px (72 px folded), card gap 10 px.
 - **Radius:** 6 (small) · 8 (controls, rows, inputs) · 14 (cards) px · pill (buttons, chips,
   segmented controls).
 
@@ -169,7 +197,7 @@ for large text and UI parts.
 | 12 px muted text on canvas | 9.42 | 7.05 | 4.5 |
 | Secondary text in layer and cue rows (surface 2) | 8.37 | 7.71 | 4.5 |
 | Link / focus text (brand text) on panel | 8.59 | 5.11 | 4.5 |
-| TAKE label and its Ctrl+Enter hint on brand fill | 5.85 | 5.85 | 4.5 |
+| TAKE label and its transition caption (Crossfade 500 ms) on brand fill | 5.85 | 5.85 | 4.5 |
 | TAKE fill against its panel | 5.55 | 3.20 | 3 |
 | On-air chip text on program fill | 5.72 | 4.85 | 4.5 |
 | On-air chip fill against the top bar | 5.23 | 4.85 | 3 |
@@ -178,6 +206,10 @@ for large text and UI parts.
 | Preview tally against panel | 8.98 | 4.80 | 3 |
 | Warning text on panel | 9.98 | 5.10 | 4.5 |
 | Input border (field line) against panel | 3.57 | 3.37 | 3 |
+| T-bar track and key-hint borders against panel | 3.57 | 3.37 | 3 |
+| T-bar fill against its track (dark: brand, light: brand text) | 4.68 | 4.27 | 3 |
+| T-bar handle against its track | 12.64 | 15.01 | 3 |
+| T-bar % and key-hint keys on panel | 15.00 | 17.92 | 4.5 |
 
 #### B · Air
 
@@ -190,7 +222,7 @@ for large text and UI parts.
 | 12 px muted text on canvas | 10.16 | 6.83 | 4.5 |
 | Secondary text in layer and cue rows (surface 2) | 8.60 | 7.42 | 4.5 |
 | Link / focus text (brand text) on panel | 9.28 | 5.11 | 4.5 |
-| TAKE label and its Ctrl+Enter hint on brand fill | 5.85 | 5.85 | 4.5 |
+| TAKE label and its transition caption (Crossfade 500 ms) on brand fill | 5.85 | 5.85 | 4.5 |
 | TAKE fill against its panel | 5.48 | 3.20 | 3 |
 | On-air chip text on program fill | 5.94 | 5.04 | 4.5 |
 | On-air chip fill against the top bar | 5.36 | 5.04 | 3 |
@@ -199,6 +231,10 @@ for large text and UI parts.
 | Preview tally against panel | 9.18 | 4.98 | 3 |
 | Warning text on panel | 10.27 | 5.34 | 4.5 |
 | Input border (field line) against panel | 3.56 | 3.15 | 3 |
+| T-bar track and key-hint borders against panel | 3.56 | 3.15 | 3 |
+| T-bar fill against its track (dark: brand, light: brand text) | 4.55 | 4.37 | 3 |
+| T-bar handle against its track | 12.92 | 15.88 | 3 |
+| T-bar % and key-hint keys on panel | 15.58 | 18.57 | 4.5 |
 
 The brand fill as text: `#0A9CC4` on white is 3.20:1 (fails), `#06779A` on white 5.11:1.
 
@@ -213,6 +249,11 @@ These are estimates, to be measured when a direction is built:
 |---|---|---|---|
 | A · Graphite | Token swap; the layer fields panel already exists; status bar is in the shell, not Control (it waits for the shell trim, per section 7) | +0.0 to +0.3 KB | ≤ 27.0 KB (93 %) |
 | B · Air | Screen tab strip replacing the screens column (about even); cue button grid; the bound source's rows list (can be a lazy chunk); sidebar labels and status card are in the shell | +0.3 to +0.8 KB (rows list lazy: +0.3) | ≤ 27.5 KB (95 %) |
+
+**The T-bar and the transition column add nothing.** Both already exist in the app (`TBar.svelte`,
+`StudioStage.svelte`, in Control's lazy Studio chunk); the redesign is CSS (track, fill, handle,
+layout), so Control's static size doesn't change and the Studio chunk changes by a few bytes of
+markup at most (the grip lines).
 
 Both fit under 29 KB with headroom: about 2.0 KB with A, 1.5 to 2.0 KB with B. Both stay over the
 90 % flag line, where `/control` already is after the trim. B's sidebar labels and the shell's

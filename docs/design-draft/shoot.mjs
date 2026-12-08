@@ -1,6 +1,8 @@
 // Screenshots of both design directions: every screen in dark and light, Control with nothing on
-// air, both states side by side, and a close-up of the monitors with their edges marked. Also
-// checks the monitor alignment at 1280, 1440 and 1920 px wide (exits 1 if it is off).
+// air and with the T-bar at 40 %, both states side by side, a close-up of the monitors with their
+// edges marked and a close-up of the transition column. Also checks at 1280, 1440 and 1920 px wide
+// that Preview and Program are identical 16:9 boxes on one line, that the column between them is
+// centered, spans their height and fits its contents (exits 1 if anything is off).
 // Headless installed Edge, one page, one shot at a time.
 //   node docs/design-draft/shoot.mjs <output folder>
 import { chromium } from "@playwright/test";
@@ -18,30 +20,36 @@ const THEMES = ["dark", "light"];
 const url = (file, q) => `${pathToFileURL(join(here, file)).href}?${q}`;
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+let page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 let n = 0;
 let failed = 0;
 
-/** The monitors' and the transport row's edges, in CSS px. */
+/** The monitors' and the transition column's edges, in CSS px, and whether its contents fit. */
 const measure = () =>
   page.evaluate(() => {
-    const r = (sel) => document.querySelector(`#control ${sel}`).getBoundingClientRect();
-    const pv = r(".monitor.pvw");
-    const pg = r(".monitor.pgm");
-    const row = document.querySelector("#control .deck, #control .transport");
-    const first = row.firstElementChild.getBoundingClientRect();
-    const take = r(".btn.take");
-    return { pv, pg, rowLeft: first.left, takeRight: take.right };
+    const q = (sel) => document.querySelector(`#control ${sel}`);
+    const box = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
+    const ctl = q(".tctl");
+    const kids = [...ctl.children].map((el) => el.getBoundingClientRect());
+    return {
+      pv: box(q(".monitor.pvw")),
+      pg: box(q(".monitor.pgm")),
+      col: box(q(".tcol")),
+      fits: ctl.scrollHeight <= ctl.clientHeight + 0.5 && kids.every((k) => k.top >= ctl.getBoundingClientRect().top - 0.5 && k.bottom <= ctl.getBoundingClientRect().bottom + 0.5),
+      spare: ctl.clientHeight - kids.reduce((a, k) => a + k.height, 0),
+    };
   });
 
 for (const [key, file] of Object.entries(DIRECTIONS)) {
   const shots = [];
   for (const screen of SCREENS) for (const theme of THEMES) shots.push({ screen, theme, air: "on" });
   for (const theme of THEMES) shots.push({ screen: "control", theme, air: "off" });
-  for (const { screen, theme, air } of shots) {
-    await page.goto(url(file, `screen=${screen}&theme=${theme}&air=${air}&chrome=0`));
+  for (const theme of THEMES) shots.push({ screen: "control", theme, air: "on", tbar: true });
+  for (const { screen, theme, air, tbar } of shots) {
+    await page.goto(url(file, `screen=${screen}&theme=${theme}&air=${air}${tbar ? "&tbar=40" : ""}&chrome=0`));
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(out, `${key}-${screen}-${theme}${air === "off" ? "-idle" : ""}.png`) });
+    const suffix = air === "off" ? "-idle" : tbar ? "-tbar" : "";
+    await page.screenshot({ path: join(out, `${key}-${screen}-${theme}${suffix}.png`) });
     n++;
   }
 
@@ -52,17 +60,18 @@ for (const [key, file] of Object.entries(DIRECTIONS)) {
     await page.evaluate(() => document.fonts.ready);
     const m = await measure();
     const near = (x, y) => Math.abs(x - y) < 0.5;
+    const gapL = m.col.left - m.pv.right;
+    const gapR = m.pg.left - m.col.right;
     const ok =
       near(m.pv.top, m.pg.top) && near(m.pv.bottom, m.pg.bottom) && near(m.pv.width, m.pg.width) &&
       near(m.pv.height, m.pg.height) && near(m.pv.width / m.pv.height, 16 / 9) &&
-      near(m.rowLeft, m.pv.left) && near(m.takeRight, m.pg.right);
+      near(m.col.top, m.pv.top) && near(m.col.bottom, m.pv.bottom) && near(gapL, gapR) && m.fits;
     if (!ok) failed++;
     const f = (x) => x.toFixed(1);
     console.log(
-      `${key} ${width}px: Preview ${f(m.pv.width)}×${f(m.pv.height)} at y ${f(m.pv.top)}..${f(m.pv.bottom)}, ` +
-        `Program ${f(m.pg.width)}×${f(m.pg.height)} at y ${f(m.pg.top)}..${f(m.pg.bottom)}, ` +
-        `row left ${f(m.rowLeft)} / Preview left ${f(m.pv.left)}, TAKE right ${f(m.takeRight)} / Program right ${f(m.pg.right)} ` +
-        (ok ? "OK" : "OFF"),
+      `${key} ${width}px: monitors ${f(m.pv.width)}×${f(m.pv.height)} (both), y ${f(m.pv.top)}..${f(m.pv.bottom)} / ${f(m.pg.top)}..${f(m.pg.bottom)}; ` +
+        `column ${f(m.col.width)} wide, y ${f(m.col.top)}..${f(m.col.bottom)}, gaps ${f(gapL)} / ${f(gapR)}, ` +
+        `contents ${m.fits ? "fit" : "OVERFLOW"} (${f(m.spare)} px spare) ` + (ok ? "OK" : "OFF"),
     );
   }
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -90,6 +99,22 @@ for (const [key, file] of Object.entries(DIRECTIONS)) {
     await page.screenshot({ path: join(out, `${key}-monitors-${theme}.png`), clip });
     n++;
   }
+
+  // Close-up of the transition column at rest and mid-transition, at 2x.
+  await page.close();
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  for (const theme of THEMES) {
+    for (const tbar of [false, true]) {
+      await page.goto(url(file, `screen=control&theme=${theme}&air=on${tbar ? "&tbar=40" : ""}&chrome=0`));
+      await page.evaluate(() => document.fonts.ready);
+      const m = await measure();
+      const clip = { x: m.col.left - 90, y: m.col.top - 44, width: m.col.width + 180, height: m.col.height + 44 + 64 };
+      await page.screenshot({ path: join(out, `${key}-column-${theme}${tbar ? "-tbar" : ""}.png`), clip });
+      n++;
+    }
+  }
+  await page.close();
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 
   // Both states side by side.
   await page.setViewportSize({ width: 1500, height: 520 });
