@@ -220,7 +220,7 @@ for large text and UI parts.
 | T-bar handle against its track | 12.64 | 15.01 | 3 |
 | T-bar % on panel | 15.00 | 17.92 | 4.5 |
 | Tooltip text (panel color on body-text fill) | 15.00 | 17.92 | 4.5 |
-| Transition control and popover borders against panel | 3.57 | 3.37 | 3 |
+| Transition popover border against panel | 3.57 | 3.37 | 3 |
 
 #### B · Air
 
@@ -247,7 +247,7 @@ for large text and UI parts.
 | T-bar handle against its track | 12.92 | 15.88 | 3 |
 | T-bar % on panel | 15.58 | 18.57 | 4.5 |
 | Tooltip text (panel color on body-text fill) | 15.58 | 18.57 | 4.5 |
-| Transition control and popover borders against panel | 3.56 | 3.15 | 3 |
+| Transition popover border against panel | 3.56 | 3.15 | 3 |
 
 The brand fill as text: `#0A9CC4` on white is 3.20:1 (fails), `#06779A` on white 5.11:1.
 

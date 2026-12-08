@@ -63,7 +63,7 @@ const PAIRS = [
   ["T-bar handle against its track", "text", "s3", 3],
   ["T-bar % on panel", "text", "s1", 4.5],
   ["Tooltip text (panel color on body-text fill)", "s1", "text", 4.5],
-  ["Transition control and popover borders against panel", "lineStrong", "s1", 3],
+  ["Transition popover border against panel", "lineStrong", "s1", 3],
 ];
 
 let failed = 0;
