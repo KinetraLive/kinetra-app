@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tick } from "svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Project, RecentProject, ServerStatus, UiState } from "$lib/types";
+import type { LiveLayerView, LiveScreenView, Project, RecentProject, ServerStatus, UiState } from "$lib/types";
 
 const api = vi.hoisted(() => ({
   listRecents: vi.fn(),
@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   getPrefs: vi.fn(),
   setPrefs: vi.fn(),
   serverStatus: vi.fn(),
+  listScreens: vi.fn(async (): Promise<LiveScreenView[]> => []),
   on: vi.fn(),
   openPreferences: vi.fn(async (_section?: string) => {}),
 }));
@@ -51,6 +52,7 @@ import { server } from "$lib/stores/server.svelte";
 import { project } from "$lib/stores/project.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
+import { live } from "$lib/stores/live.svelte";
 
 const current: Project = {
   path: "C:\\shows\\current",
@@ -707,6 +709,63 @@ describe("TopBar server status", () => {
     await renderWith(running);
     cleanup();
     expect(unsubscribe).toHaveBeenCalled();
+  });
+});
+
+describe("TopBar on-air chip", () => {
+  const layer = (id: string, onAir: boolean): LiveLayerView => ({
+    id,
+    name: id,
+    onAir,
+    fields: {},
+    fieldDefs: [],
+    pending: false,
+  });
+  const view = (id: string, layers: LiveLayerView[]): LiveScreenView => ({
+    screen: { id, name: id, width: 1920, height: 1080, background: "transparent" },
+    layers,
+  });
+  const text = (el: Element) => el.textContent?.replace(/\s+/g, " ").trim();
+
+  // The chip is a lazy chunk of the top bar: loaded once here, so no test waits on the import.
+  beforeAll(async () => {
+    await import("./OnAirChip.svelte");
+  });
+
+  beforeEach(() => {
+    live.reset();
+  });
+
+  async function renderWith(screens: LiveScreenView[]) {
+    api.listScreens.mockResolvedValue(screens);
+    render(TopBar);
+    return await screen.findByRole("link", { name: /Open Control/ });
+  }
+
+  it("says Nothing on air, neutral, when no layer is on air", async () => {
+    const chip = await renderWith([view("s1", [layer("a", false)])]);
+    expect(text(chip)).toBe("Nothing on air");
+    expect(chip.classList.contains("live")).toBe(false);
+    expect(chip.getAttribute("href")).toBe("/control");
+  });
+
+  it("counts layers on air across screens in red, leaving the hidden test screen out", async () => {
+    const chip = await renderWith([
+      view("s1", [layer("a", true), layer("b", false)]),
+      view("s2", [layer("c", true)]),
+      view("test", [layer("t", true)]),
+    ]);
+    expect(text(chip)).toBe("ON AIR · 2 layers");
+    expect(chip.classList.contains("live")).toBe(true);
+    expect(chip.getAttribute("aria-label")).toBe("On air: 2 layers on 2 screens. Open Control");
+  });
+
+  it("follows live changes and adds no second status region", async () => {
+    const chip = await renderWith([view("s1", [layer("a", false)])]);
+    live.put(view("s1", [layer("a", true)]));
+    await tick();
+    expect(text(chip)).toBe("ON AIR · 1 layer");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 });
 
