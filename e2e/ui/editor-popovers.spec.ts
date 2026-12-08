@@ -13,16 +13,19 @@ import { EVENT_SCREEN, m7Scenario, mirrorScreens, open, screensScenario } from "
 const OUT = join(process.cwd(), "review", "popovers");
 mkdirSync(OUT, { recursive: true });
 
-/** Sample points (a 5 × 5 grid) inside the panel's box, and whether each one hits the panel. */
+/** Sample points (a 5 × 5 grid) inside the panel's box, and whether each one hits the panel. The grid
+ * keeps clear of rounded corners: a point d px in from both edges is inside a corner of radius r when
+ * d ≥ 0.29 r (r(1 − 1/√2)), so the inset grows with the panel's radius (14 px cards: 6 px). */
 async function onTop(panel: Locator): Promise<{ hits: number; points: number }> {
   return panel.evaluate((el) => {
     const r = el.getBoundingClientRect();
+    const inset = Math.max(4, Math.ceil(parseFloat(getComputedStyle(el).borderTopLeftRadius) * 0.3) + 1);
     let hits = 0;
     let points = 0;
     for (let i = 0; i < 5; i++) {
       for (let j = 0; j < 5; j++) {
-        const x = r.left + 4 + ((r.width - 8) * i) / 4;
-        const y = r.top + 4 + ((r.height - 8) * j) / 4;
+        const x = r.left + inset + ((r.width - 2 * inset) * i) / 4;
+        const y = r.top + inset + ((r.height - 2 * inset) * j) / 4;
         points++;
         const hit = document.elementFromPoint(x, y);
         if (hit && el.contains(hit)) hits++;
