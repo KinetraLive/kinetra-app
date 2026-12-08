@@ -75,7 +75,7 @@ body:not(.chrome-on) .chrome { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 7px; height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; color: var(--muted); background: var(--s1); }
 .chip.onair { background: var(--program); color: var(--program-ink); font-weight: 700; letter-spacing: .03em; padding: 0 var(--s-4); }
 .chip.onair .pulse { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-[data-air="off"] .chip.onair, [data-air="off"] .air-on, [data-air="on"] .air-off { display: none; }
+[data-air="off"] .chip.onair, [data-air="off"] .air-on, [data-air="on"] .air-off { display: none !important; }
 [data-air="on"] .chip.idle { display: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
 .dot.pv { background: var(--preview); } .dot.pg { background: var(--program); } .dot.warn { background: var(--warning); }
@@ -276,6 +276,27 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
 .callout { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4) var(--s-5); border-radius: var(--r-3); background: color-mix(in srgb, var(--warning) 12%, transparent); margin-top: var(--s-3); }
 .callout svg { color: var(--warning); margin-top: 1px; }
 [data-air="off"] .tabs-s .dot.pg, [data-air="off"] .mon-h .dot.pg { background: var(--faint); }
+[data-panel="auto"] .layers-card, [data-panel="layers"] .auto-card, [data-panel="layers"] .layers-mini { display: none; }
+.auto-card { flex: 1; display: flex; flex-direction: column; }
+.auto-row { display: flex; align-items: center; gap: var(--s-3); margin: 0 var(--s-2); padding: 10px var(--s-3); border-radius: var(--r-2); background: var(--s2); font-size: var(--fs-sm); }
+.auto-row .t { font-weight: 600; font-size: var(--fs-md); }
+.sched { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) var(--s-4) var(--s-4); }
+.sched-h { display: flex; align-items: center; gap: var(--s-3); }
+.big-s { font-size: 22px; font-weight: 500; }
+.late-s { color: var(--warning); font-weight: 600; font-size: var(--fs-sm); }
+.nextcard { display: flex; flex-direction: column; gap: 2px; padding: var(--s-3) var(--s-4); border-radius: var(--r-2); background: var(--s2); box-shadow: inset 0 0 0 1.5px var(--field); }
+.ttl-s { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.01em; }
+.nc-acts { display: flex; gap: var(--s-2); margin-top: var(--s-2); }
+.nc-acts .btn { background: var(--s1); }
+.nowline { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s-3); padding: 10px var(--s-3); border-radius: var(--r-2); background: var(--s2); font-size: var(--fs-sm); }
+.nowline .t { font-weight: 600; font-size: var(--fs-md); }
+.ros { display: flex; flex-direction: column; }
+.ros-r { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: var(--s-2); height: 34px; padding: 0 var(--s-2); border-radius: var(--r-1); font-size: var(--fs-sm); }
+.ros-r.now { background: var(--s3); font-weight: 600; }
+.ros-r.prev { color: var(--muted); }
+.ros-r s { color: var(--muted); }
+.ros-r .st { display: inline-flex; align-items: center; gap: 6px; }
+.warn-t { color: var(--warning); }
 </style>
 </head>
 <body class="chrome-on">
@@ -333,7 +354,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
     <button><svg class="i"><use href="#home"/></svg>Dashboard</button>
     <button data-nav="control"><svg class="i"><use href="#radio"/></svg>Control</button>
     <button data-nav="editor"><svg class="i"><use href="#tpl"/></svg>Templates</button>
-    <button data-nav="rundown"><svg class="i"><use href="#db"/></svg>Sources</button>
+    <button><svg class="i"><use href="#db"/></svg>Sources</button>
     <button><svg class="i"><use href="#mon"/></svg>Screens</button>
     <button><svg class="i"><use href="#flow"/></svg>Flows</button>
     <button><svg class="i"><use href="#poll"/></svg>Polls</button>
@@ -362,7 +383,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
           <span class="spacer"></span>
           <span class="switch on"><i></i>Studio</span>
           <span class="vsep"></span>
-          <span class="switch"><i></i>Automation off</span>
+          <span class="switch on"><i></i>Automation</span>
           <button class="btn line"><svg class="i"><use href="#erase"/></svg>Clear</button>
           <button class="btn panic">PANIC <span class="kbd">Shift+Esc</span></button>
         </div>
@@ -409,7 +430,31 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
         </div>
 
         <div class="right">
-          <div class="card" style="flex:1">
+          <div class="card layers-mini"><div class="card-h"><h3>Layers</h3><span class="muted air-on" style="font-size:var(--fs-sm)">2 on air · 1 cued</span><span class="muted air-off" style="font-size:var(--fs-sm)">0 on air · 3 cued</span><svg class="i muted" style="transform:rotate(-90deg)"><use href="#chev"/></svg></div></div>
+          <div class="card auto-card">
+            <div class="card-h"><h3>Automation</h3><button class="btn sm ghost"><svg class="i" style="width:15px;height:15px"><use href="#plus"/></svg>Add automation</button></div>
+            <div class="auto-row"><svg class="i" style="width:16px;height:16px"><use href="#chev"/></svg><div><div class="t">Evening run of show</div><div class="muted">Schedule · 3 rules · 3 armed</div></div></div>
+            <div class="sched">
+              <div class="sched-h"><span class="big-s mono">19:42:07</span><span class="late-s">4 min late</span><span class="spacer"></span><button class="btn sm">Undo</button></div>
+              <div class="nextcard">
+                <div class="label">Up next · starts in 7:53</div>
+                <div class="ttl-s">Weather</div>
+                <div class="muted" style="font-size:var(--fs-sm)">Weather wall · 19:50</div>
+                <div class="nc-acts"><button class="btn">Start now</button><button class="btn">+5 min</button></div>
+              </div>
+              <div class="nowline"><span class="dot pg"></span><div><div class="t">Interview: Grace Hopper</div><div class="muted">Now · Studio B · ends 19:50</div></div><button class="btn sm">End</button></div>
+              <div class="ros">
+                <div class="ros-r prev"><span class="mono">19:00</span><span class="t">Opening and headlines</span><span class="st">Previous</span></div>
+                <div class="ros-r prev"><span class="mono">19:10</span><span class="t">News block</span><span class="st">Previous</span></div>
+                <div class="ros-r now"><span class="mono">19:39</span><span class="t">Interview: Grace Hopper</span><span class="st"><span class="dot pg"></span>Now</span></div>
+                <div class="ros-r"><span class="mono">19:50</span><span class="t">Weather</span><span class="st"><span class="dot pv"></span>Up next</span></div>
+                <div class="ros-r"><span class="mono"><s>19:55</s> 19:59</span><span class="t">Sports</span><span class="st warn-t"><span class="dot warn"></span>Delayed +4</span></div>
+                <div class="ros-r"><span class="mono"><s>20:10</s> 20:14</span><span class="t">Closing</span><span class="st"></span></div>
+              </div>
+              <div class="muted" style="font-size:var(--fs-sm);padding:4px 4px 0">Edit the items in Sources › Evening run of show</div>
+            </div>
+          </div>
+          <div class="card layers-card" style="flex:1">
             <div class="card-h"><h3>Layers</h3><span class="muted air-on" style="font-size:var(--fs-sm)">2 on air · 1 cued</span><span class="muted air-off" style="font-size:var(--fs-sm)">0 on air · 3 cued</span></div>
             <div class="layer onair"><span class="dot pg"></span><div class="nm"><div>LIVE bug</div><div><span class="air-on">On air</span><span class="air-off">Cued in Preview</span></div></div><div class="acts"><span class="hk">F1</span><button class="btn sm"><span class="air-on">Clear</span><span class="air-off">Uncue</span></button></div></div>
             <div class="layer onair"><span class="dot pg"></span><div class="nm"><div>Guest lower third</div><div><span class="note air-on">On air · changes on next take</span><span class="air-off">Cued in Preview</span></div></div><div class="acts"><span class="hk">F2</span><button class="btn sm"><span class="air-on">Clear</span><span class="air-off">Uncue</span></button></div></div>
@@ -489,45 +534,6 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
       </div>
     </section>
 
-    <!-- ======================= RUNDOWN ======================= -->
-    <section class="screen" id="rundown">
-      <div class="rd">
-        <div class="bar">
-          <button class="btn ghost">Sources</button><span class="muted">/</span><b style="font-weight:600;padding-left:4px">Evening run of show</b>
-          <span class="spacer"></span>
-          <span class="switch on"><i></i>Ripple delays</span>
-          <button class="btn line">Undo</button>
-          <button class="btn"><svg class="i"><use href="#plus"/></svg>Add item</button>
-        </div>
-        <div class="hero">
-          <div class="tile"><div class="label">Time of day</div><div class="big">19:42:07</div></div>
-          <div class="tile now"><div class="label">Now · ends 19:50</div><div class="ttl">Interview: Grace Hopper</div><div class="muted mono">7:53 left</div></div>
-          <div class="tile"><div class="label">Up next</div><div class="ttl" style="font-weight:500">Weather</div></div>
-          <div class="tile" style="display:flex;align-items:center"><span class="late">4 min late</span></div>
-        </div>
-        <div class="card items">
-          <div class="item done"><svg class="i grip"><use href="#grip"/></svg><span class="time"><span class="mono">19:00</span><span class="mono">10 min</span></span><div class="t"><div>Opening and headlines</div><div>Anchor desk</div></div><span>Studio A</span><span class="pill">DONE</span><span></span></div>
-          <div class="item done"><svg class="i grip"><use href="#grip"/></svg><span class="time"><span class="mono">19:10</span><span class="mono">25 min</span></span><div class="t"><div>News block</div><div>Four packages</div></div><span>Studio A</span><span class="pill">DONE</span><span></span></div>
-          <div class="item now"><svg class="i grip"><use href="#grip"/></svg><span class="time"><span class="mono">19:39</span><span class="mono">11 min</span></span><div class="t"><div>Interview: Grace Hopper</div><div>Rear Admiral, computer scientist</div></div><span>Studio B</span><span class="pill now">NOW</span><div class="acts"><button class="btn sm">End</button><button class="btn sm">Delay +5</button></div></div>
-          <div class="item next"><svg class="i grip"><use href="#grip"/></svg><span class="time"><span class="mono">19:50</span><span class="mono">5 min</span></span><div class="t"><div>Weather</div><div>Weekend outlook</div></div><span>Weather wall</span><span class="pill next">UP NEXT</span><div class="acts"><button class="btn sm">Start now</button></div></div>
-          <div class="item"><svg class="i grip"><use href="#grip"/></svg><span class="time"><span class="mono">19:55</span><span class="mono">15 min</span></span><div class="t"><div>Sports</div><div>Derby highlights</div></div><span>Studio A</span><span class="pill delayed">DELAYED +4</span><div class="acts"><button class="btn sm ghost">Set next</button></div></div>
-          <div class="item"><svg class="i grip"><use href="#grip"/></svg><span class="time"><span class="mono">20:10</span><span class="mono">5 min</span></span><div class="t"><div>Closing</div><div>Credits and promo</div></div><span>Studio A</span><span class="pill">20:14</span><div class="acts"><button class="btn sm ghost">Set next</button></div></div>
-        </div>
-        <div class="card detail">
-          <div class="card-h"><h3>Item</h3><button class="iconbtn" aria-label="More"><svg class="i"><use href="#more"/></svg></button></div>
-          <div class="form">
-            <label>Title<span class="input">Interview: Grace Hopper</span></label>
-            <label>Subtitle<span class="input">Rear Admiral, computer scientist</span></label>
-            <label>Location<span class="input">Studio B</span></label>
-            <div class="two"><label>Start<span class="input mono">19:39</span></label><label>End<span class="input mono">19:50</span></label></div>
-            <label>Delay<span class="input mono">+4 min</span></label>
-            <div class="label" style="margin-top:4px">Used by</div>
-            <div class="muted" style="font-size:var(--fs-sm)">Now &amp; Next on Main program · Schedule board on Confidence</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- ======================= PREFERENCES ======================= -->
     <section class="screen" id="settings">
       <div class="prefs">
@@ -571,13 +577,15 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
   const state = { screen: q.get("screen") || "control", theme: q.get("theme") || "dark", air: q.get("air") || "on" };
   if (q.get("chrome") === "0") document.body.classList.remove("chrome-on");
   function apply() {
+    const section = state.screen === "rundown" ? "control" : state.screen;
     root.dataset.theme = state.theme;
     root.dataset.air = state.air;
-    document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === state.screen));
+    root.dataset.panel = state.screen === "rundown" ? "auto" : "layers";
+    document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === section));
     document.querySelectorAll("[data-screen]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.screen === state.screen));
     document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeSet === state.theme));
     document.querySelectorAll("[data-air-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.airSet === state.air));
-    document.querySelectorAll(".side [data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === state.screen));
+    document.querySelectorAll(".side [data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === section));
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-screen],[data-theme-set],[data-air-set],[data-nav]");
@@ -585,7 +593,10 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
     if (b.dataset.screen) state.screen = b.dataset.screen;
     if (b.dataset.nav) state.screen = b.dataset.nav;
     if (b.dataset.themeSet) state.theme = b.dataset.themeSet;
-    if (b.dataset.airSet) state.air = b.dataset.airSet;
+    if (b.dataset.airSet) {
+      state.air = b.dataset.airSet;
+      if (state.screen !== "control" && state.screen !== "rundown") state.screen = "control";
+    }
     apply();
   });
   apply();

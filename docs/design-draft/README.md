@@ -16,7 +16,7 @@ the app does. Both start from [`docs/UI_DIRECTION.md`](../UI_DIRECTION.md) and i
 
 Open a file in a browser. The black bar at the top switches between the screens (Control, Template
 editor, Rundown, Preferences), the theme (dark, light) and the on-air state (On air, Nothing on
-air). The same views open from the URL, for example
+air; it always shows Control, since that is what the state is about). The same views open from the URL, for example
 `direction-b-air.html?screen=rundown&theme=light&air=off&chrome=0` (`chrome=0` hides the bar).
 
 The mockups use realistic content from the app: the "Evening News" project, its screens (Main
@@ -55,9 +55,11 @@ These follow from UI_DIRECTION.md section 4 and the owner's decisions.
   spanning both: its left edge under Preview, TAKE's right edge under Program. The tally line is
   drawn inside the monitor so it doesn't move the edges. `shoot.mjs` measures this at 1280, 1440
   and 1920 px wide.
-- **Sidebar sections** are the app's sections today: Dashboard, Control, Templates, Sources,
-  Screens, Flows (Advanced mode only) and Polls, with Preferences at the bottom. Control is second,
-  per the owner's decision in UI_DIRECTION section 7 (today it's last).
+- **Sidebar sections** are the app's sections today (`NAV_ITEMS` in
+  `src/lib/components/shell/nav.ts`): Dashboard (`routes/(app)/dashboard`), Control, Templates,
+  Sources, Screens, Flows (`routes/(app)/flows`, shown in Advanced mode only) and Polls, with
+  Preferences at the bottom. Control is second, per the owner's decision in UI_DIRECTION section 7
+  (today it's last).
 - **Status is a dot with text**, never color alone. No decoration in red or green.
 - **Small text meets AA with margin:** secondary text is at least 6.8:1 on every surface, key hints
   (Ctrl+Enter, Shift+Esc, F1…) are at full strength and 11–11.5 px, and the take summary uses the
@@ -68,9 +70,18 @@ These follow from UI_DIRECTION.md section 4 and the owner's decisions.
   preview checkerboard stays the one functional pattern.
 - **Server, outputs, automation and backup status** move out of the toolbars: into a bottom status
   bar in A (UI_DIRECTION 4.3), into a status card under the sidebar in B.
-- **"Rundown"** is the run-of-show view of a schedule source (Sources page): times, length,
-  NOW / UP NEXT / DONE / DELAYED, the operator's actions (End, Delay, Start now, Set next, Undo,
-  Ripple delays), the item form, and where the source is used. Cues stay on Control.
+- **"Rundown"** is where the run of show is operated in the app today: Kinetra has no rundown
+  section or route. A schedule automation's live panel sits in **Control's side panel, under
+  Automation** (`recipes/Automation.svelte` expands the automation into
+  `recipes/SchedulePanel.svelte`): the clock, Undo, the Up next card with Start now and +5 min,
+  what is Now with End, and the run of show with each item's status. The items themselves are
+  edited on **Sources** (the schedule source, `sources/schedule/ScheduleEditor.svelte`). So the
+  Rundown mockup is Control with Layers collapsed and the Automation section open, and Control
+  marked in the sidebar.
+- **Automation** reads the same everywhere: the switch is named for what it controls
+  ("Automation", on = running), and the status says "Automation on" (green, healthy). Switched off,
+  both say "Automation off" in the warning style. (The app's switch today is labeled "Automation
+  off" and is off while automation runs, a double negative this replaces.)
 
 ## Direction A · Graphite
 
