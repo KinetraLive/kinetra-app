@@ -14,7 +14,9 @@ import type {
 } from "../types";
 import { call } from "./index";
 
-export const listTemplates = () => call<TemplateSummary[]>("list_templates");
+// Control's commands live in ./control-calls.ts (so /control loads only those); re-exported here.
+export { listTemplates } from "./control-calls";
+
 export const getTemplate = (id: string) => call<TemplateDoc>("get_template", { id });
 
 /** The core's limit per batched call (`templates::INFO_IDS_MAX`). */

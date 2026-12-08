@@ -49,6 +49,7 @@ vi.mock("$lib/api", () => ({
 // Domain modules share the same mock functions (the split only changes where they are imported from).
 vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/templates", () => api);
+vi.mock("$lib/api/control-calls", () => api);
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));

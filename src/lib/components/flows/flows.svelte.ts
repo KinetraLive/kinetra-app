@@ -11,7 +11,7 @@
 // (Automation strip, editor) do (arm, create, save, duplicate, delete) is in ./ops.ts.
 
 import { on, toAppError } from "$lib/api";
-import { getFlow, listFlows, runFlow, stopFlow } from "$lib/api/flows";
+import { getFlow, listFlows, runFlow, stopFlow } from "$lib/api/control-calls";
 import { toasts } from "$lib/stores/toasts.svelte";
 import type { Flow, FlowInfo, FlowState } from "$lib/types";
 

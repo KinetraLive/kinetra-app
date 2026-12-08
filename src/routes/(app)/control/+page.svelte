@@ -47,7 +47,6 @@
   import Monitor from "lucide-svelte/icons/monitor";
   import Plus from "lucide-svelte/icons/plus";
   import Button from "$lib/components/Button.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
   import LivePreview from "$lib/components/LivePreview.svelte";
   import ControlGrid from "$lib/components/control/ControlGrid.svelte";
   import ControlLayers from "$lib/components/control/ControlLayers.svelte";
@@ -60,6 +59,8 @@
   import { loadAutomation } from "$lib/components/control/strips";
   import { cueLabel } from "$lib/components/flows/flows.svelte";
   import { NewScreenLauncher } from "$lib/components/screens/new/launcher.svelte";
+  /** The empty states (no screens, every screen hidden): a lazy chunk, rarely shown. */
+  const loadEmpty = () => import("$lib/components/EmptyState.svelte");
   import { provideContext, registerCommands } from "$lib/commands/registry.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
@@ -164,6 +165,7 @@
 
   {#if live.loaded && ctl.screens.length === 0}
     <div class="center">
+      {#await loadEmpty() then { default: EmptyState }}
       <EmptyState
         title="Create your first screen"
         description="One browser source in OBS or vMix."
@@ -176,15 +178,18 @@
           </Button>
         {/snippet}
       </EmptyState>
+      {/await}
     </div>
   {:else if live.loaded && ctl.visible.length === 0}
     <div class="center">
+      {#await loadEmpty() then { default: EmptyState }}
       <EmptyState title="Every screen is hidden" description="Hidden screens stay on air.">
         {#snippet icon()}<Monitor size={20} />{/snippet}
         {#snippet actions()}
           <Button variant="primary" onclick={ctl.showAll}>Show screens</Button>
         {/snippet}
       </EmptyState>
+      {/await}
     </div>
   {:else if ctl.visible.length > 0}
     <div

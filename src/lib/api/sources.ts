@@ -1,11 +1,12 @@
 // Sources: CRUD and stepping (Next/Prev). A change re-applies every screen bound to the source.
 // Split out of the core `$lib/api` so only the routes that use these commands load them.
 
-import type { ScheduleDoc, SourceDoc, SourceStep, SourceSummary } from "../types";
+import type { ScheduleDoc, SourceDoc, SourceSummary } from "../types";
 import { call } from "./index";
 
-/** Sorted by name, with `usedBy` (screen ids). */
-export const listSources = () => call<SourceSummary[]>("list_sources");
+// Control's commands live in ./control-calls.ts (so /control loads only those); re-exported here.
+export { listSources, stepSource } from "./control-calls";
+
 /** A text source (check `SourceSummary.kind` first); schedules: `getSchedule`. */
 export const getSource = (id: string) => call<SourceDoc>("get_source", { id });
 /** A schedule source (same command, schedule shape). */
@@ -21,8 +22,5 @@ export const renameSource = (id: string, name: string) =>
 export const duplicateSource = (id: string, name: string) =>
   call<SourceDoc>("duplicate_source", { id, name });
 export const deleteSource = (id: string) => call<void>("delete_source", { id });
-/** Next/Prev (`{ to: "by", delta }`) or go to a row (`{ to: "index", index }`). */
-export const stepSource = (id: string, step: SourceStep) =>
-  call<SourceSummary>("step_source", { id, step });
 
 // API sources: ./api-sources.ts (kept out of this module, which Control and the flow editor load).

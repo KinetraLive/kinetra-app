@@ -13,8 +13,9 @@ import type {
 } from "../types";
 import { call } from "./index";
 
-export const listFlows = () => call<FlowInfo[]>("list_flows");
-export const getFlow = (id: string) => call<FlowInfo>("get_flow", { id });
+// Control's commands live in ./control-calls.ts (so /control loads only those); re-exported here.
+export { getFlow, listFlows, runFlow, stopFlow } from "./control-calls";
+
 /** Validated, written and deployed at once. */
 export const createFlow = (flow: NewFlow) => call<FlowInfo>("create_flow", { flow });
 /** Replaces the deployed graph (deployed at once; drops the draft). */
@@ -28,10 +29,6 @@ export const duplicateFlow = (id: string) => call<FlowInfo>("duplicate_flow", { 
 export const deleteFlow = (id: string) => call<void>("delete_flow", { id });
 export const setFlowArmed = (id: string, armed: boolean) =>
   call<FlowInfo>("set_flow_armed", { id, armed });
-/** Runs a flow from its Cue trigger; progress via the `flow-state` event. */
-export const runFlow = (id: string, value?: string) =>
-  call<void>("run_flow", { id, value: value ?? null });
-export const stopFlow = (id: string) => call<void>("stop_flow", { id });
 /** Validation without saving: errors block deploy, warnings don't. With `id`, a Run flow of the
  * flow itself is reported too ("A flow can't run itself; use Repeat"). */
 export const checkFlow = (nodes: FlowNode[], edges: FlowEdge[], id?: string) =>

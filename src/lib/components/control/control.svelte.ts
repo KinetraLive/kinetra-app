@@ -41,9 +41,7 @@ import {
   liveShow,
   setLayerFields,
 } from "$lib/api/live";
-import { getScreen } from "$lib/api/screens";
-import { listSources, stepSource } from "$lib/api/sources";
-import { listTemplates } from "$lib/api/templates";
+import { getScreen, listSources, listTemplates, stepSource } from "$lib/api/control-calls";
 import { live } from "$lib/stores/live.svelte";
 import { project } from "$lib/stores/project.svelte";
 import { server } from "$lib/stores/server.svelte";
