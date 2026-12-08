@@ -211,7 +211,6 @@
         <span class="auto">
           <Button
             size="sm"
-            variant={s.auto ? "primary" : "secondary"}
             aria-pressed={s.auto !== null}
             aria-label="Auto-advance {s.name}"
             onclick={() => onauto(s.id, s.auto === null)}
@@ -399,6 +398,11 @@
   .pos {
     padding: 0 var(--s-2);
     font-variant-numeric: tabular-nums;
+  }
+  /* Auto on: a neutral pressed look (a --text outline), never a filled button: in Control only TAKE
+     is filled. */
+  .auto :global(.btn[aria-pressed="true"]) {
+    box-shadow: inset 0 0 0 1px var(--text);
   }
   .auto {
     display: inline-flex;

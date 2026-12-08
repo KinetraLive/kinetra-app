@@ -107,7 +107,7 @@
           {#if f.running}
             <Button size="sm" onclick={() => ctl.flows.stop(f.id)} aria-label="Stop {label}">Stop</Button>
           {:else}
-            <Button size="sm" variant="primary" disabled={!f.armed} onclick={() => ctl.flows.run(f.id)} aria-label="Run {label}">
+            <Button size="sm" disabled={!f.armed} onclick={() => ctl.flows.run(f.id)} aria-label="Run {label}">
               Run
             </Button>
           {/if}
