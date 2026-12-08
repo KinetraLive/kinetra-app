@@ -1,11 +1,19 @@
 //! Update checks with `tauri-plugin-updater`: by hand (Help › Check for updates, Preferences ›
-//! About) and automatically (`start_auto_check`: about a minute after start, then every 12 hours,
+//! About) and automatically (`start_auto_check`: 1–2 minutes after start, then about every 30 minutes,
 //! while `prefs.updates.autoCheck` is on; release builds, or debug builds with
-//! `KINETRA_UPDATE_CHECK=1`). An update found automatically is offered to the main window's popup
-//! by `core::update_offer` (never while on air; a closed version never again); installing saves
-//! its notes for What's new on the new version's first start. Never blocking the
-//! UI. The feed follows the build channel; the public key is in tauri.conf.json
-//! (`plugins.updater.pubkey`).
+//! `KINETRA_UPDATE_CHECK=1`). An update found automatically is offered to the main window's
+//! "New update available" dialog by `core::update_offer` (never while on air or during a
+//! transition; a version the user chose to stay on never again, a newer one does). The dialog
+//! lists the notes of every version newer than the running one: the feed's latest plus its
+//! `history` (`{version, notes, pub_date}`, newest first, written by the release scripts;
+//! `releases_of`). Nothing installs or restarts without the user's Update now. Installing saves
+//! the version's notes for Preferences › About. Never blocking the UI. The feed follows the build
+//! channel; the public key is in tauri.conf.json (`plugins.updater.pubkey`).
+//!
+//! Debug builds only: `KINETRA_UPDATE_FAKE=<file.json>` replaces the automatic check with that
+//! file (the feed's shape; missing = up to date), read 5 s after start and then every 15 s, so
+//! `scripts/fake-release.mjs` can make a release appear at any moment (also while on air).
+//! Update now refuses a fake release.
 //!
 //! Errors reach the UI as `updateCheck` ("Couldn't check for updates. Try again later.", the real
 //! error at debug in the log) or, from Install, `updateDownload` ("Couldn't download the update.
@@ -21,8 +29,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::commands::app::build_info;
 use crate::core::events::names;
 use crate::core::live_hub::LiveHub;
-use crate::core::model::{BuildChannel, InstalledUpdate, UpdateCheck, UpdatePhase, UpdateProgress};
+use crate::core::model::{
+    BuildChannel, InstalledUpdate, ReleaseNotes, UpdateCheck, UpdatePhase, UpdateProgress,
+};
 use crate::core::state::AppState;
+use crate::core::version;
 use crate::error::{AppError, AppResult};
 
 const STABLE_FEED: &str = "https://download.kinetra.live/updates/latest.json";
@@ -33,11 +44,15 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// `update-progress` at most every 100 ms (≤ 10/s).
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
-/// The automatic check: the first after start (never during startup), then every 12 hours; an
-/// hour after a failed one.
-const AUTO_FIRST: Duration = Duration::from_secs(60);
-const AUTO_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
-const AUTO_RETRY: Duration = Duration::from_secs(60 * 60);
+/// The automatic check: the first 1–2 minutes after start (never during startup), then every
+/// 25–35 minutes (owner 2026-12-08: 30 minutes with jitter, so installs that start together don't
+/// all ask the feed at once); a failed check simply waits for the next round.
+const AUTO_FIRST: Duration = Duration::from_secs(90);
+const AUTO_FIRST_SPREAD: Duration = Duration::from_secs(30);
+const AUTO_EVERY: Duration = Duration::from_secs(30 * 60);
+const AUTO_EVERY_SPREAD: Duration = Duration::from_secs(5 * 60);
+/// At most this many versions' notes in the dialog.
+const RELEASES_MAX: usize = 20;
 
 /// The update found by the last check, kept for `install_update`.
 #[derive(Default)]
@@ -122,27 +137,138 @@ async fn check(app: &AppHandle) -> AppResult<Option<Update>> {
     }
 }
 
+fn text(v: Option<&str>) -> Option<String> {
+    v.map(str::trim).filter(|t| !t.is_empty()).map(String::from)
+}
+
+/// The notes of every version newer than `current`, newest first: the latest (always first),
+/// then the feed's `history` entries newer than `current` and older than the latest (anything
+/// malformed skipped), at most `RELEASES_MAX`.
+fn releases_from(
+    latest: ReleaseNotes,
+    history: Option<&serde_json::Value>,
+    current: &str,
+) -> Vec<ReleaseNotes> {
+    let mut out = vec![latest];
+    let mut older: Vec<ReleaseNotes> = history
+        .and_then(|h| h.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let v = text(e.get("version")?.as_str())?;
+            Some(ReleaseNotes {
+                notes: text(e.get("notes").and_then(|n| n.as_str())),
+                date: text(e.get("pub_date").and_then(|n| n.as_str())),
+                version: v,
+            })
+        })
+        .filter(|r| {
+            version::newer(&r.version, current) && version::newer(&out[0].version, &r.version)
+        })
+        .collect();
+    older.sort_by(|a, b| {
+        version::compare(&b.version, &a.version).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    older.dedup_by(|a, b| a.version == b.version);
+    out.extend(older);
+    out.truncate(RELEASES_MAX);
+    out
+}
+
+/// The dialog's versions for a found update.
+fn releases_of(u: &Update, date: Option<String>) -> Vec<ReleaseNotes> {
+    let latest = ReleaseNotes {
+        version: u.version.clone(),
+        notes: text(u.body.as_deref()),
+        date,
+    };
+    releases_from(latest, u.raw_json.get("history"), &u.current_version)
+}
+
 /// What the UI is told about a check's result.
 fn check_result(found: Option<&Update>, state: &AppState) -> UpdateCheck {
     match found {
-        Some(u) => UpdateCheck {
-            available: true,
-            version: Some(u.version.clone()),
-            notes: u.body.clone().filter(|b| !b.trim().is_empty()),
-            date: u.date.and_then(|d| {
+        Some(u) => {
+            let date = u.date.and_then(|d| {
                 d.format(&time::format_description::well_known::Rfc3339)
                     .ok()
-            }),
-            blocked: install_blocked(state.live(), state.any_output_showing()),
-        },
+            });
+            UpdateCheck {
+                available: true,
+                version: Some(u.version.clone()),
+                notes: text(u.body.as_deref()),
+                releases: releases_of(u, date.clone()),
+                date,
+                blocked: install_blocked(state.live(), state.any_output_showing()),
+                current_version: Some(u.current_version.clone()),
+            }
+        }
         None => UpdateCheck {
             available: false,
             version: None,
             notes: None,
             date: None,
             blocked: None,
+            current_version: None,
+            releases: vec![],
         },
     }
+}
+
+/// A feed document (`{version, notes, pub_date, history}`) as the check would read it, for a
+/// build running `current`: `None` when it isn't newer (or isn't a feed).
+fn check_from_feed(doc: &serde_json::Value, current: &str) -> Option<UpdateCheck> {
+    let v = text(doc.get("version")?.as_str())?;
+    let v = v.trim_start_matches('v').to_string();
+    if !version::newer(&v, current) {
+        return None;
+    }
+    let latest = ReleaseNotes {
+        version: v.clone(),
+        notes: text(doc.get("notes").and_then(|n| n.as_str())),
+        date: text(doc.get("pub_date").and_then(|n| n.as_str())),
+    };
+    Some(UpdateCheck {
+        available: true,
+        version: Some(v),
+        notes: latest.notes.clone(),
+        date: latest.date.clone(),
+        blocked: None,
+        current_version: Some(current.to_string()),
+        releases: releases_from(latest, doc.get("history"), current),
+    })
+}
+
+/// Debug builds: the fake release file (`KINETRA_UPDATE_FAKE`).
+#[cfg(debug_assertions)]
+fn fake_feed() -> Option<std::path::PathBuf> {
+    crate::core::update_offer::update_test_fake()
+}
+#[cfg(not(debug_assertions))]
+fn fake_feed() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Debug builds: checks the fake release file every 15 s and offers what it holds (ONE task).
+fn start_fake_check(app: AppHandle, file: std::path::PathBuf) {
+    tracing::info!("update checks read a fake release: {}", file.display());
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn(async move {
+        let mut wait = Duration::from_secs(5);
+        loop {
+            tokio::time::sleep(wait).await;
+            wait = Duration::from_secs(15);
+            let Some(state) = app.try_state::<AppState>() else {
+                continue;
+            };
+            let doc = std::fs::read(&file)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            if let Some(c) = doc.and_then(|d| check_from_feed(&d, &current)) {
+                state.update_offer(c);
+            }
+        }
+    });
 }
 
 /// Whether this build checks by itself: release builds; debug builds only with
@@ -151,70 +277,85 @@ fn auto_check_allowed() -> bool {
     !cfg!(debug_assertions) || std::env::var("KINETRA_UPDATE_CHECK").is_ok_and(|v| v == "1")
 }
 
-/// Starts the automatic check: ONE sleeping tokio task for the app's lifetime (a minute after
-/// start, then every 12 hours; an hour after a failure, which stays silent). Each round reads
+/// `base` moved by up to `spread` either way; `j` in 0..=1 (0.5 = `base`, clamped).
+fn jittered(base: Duration, spread: Duration, j: f64) -> Duration {
+    let j = if j.is_finite() {
+        j.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    (base + spread.mul_f64(2.0 * j)).saturating_sub(spread)
+}
+
+/// A value in 0..=1 from the OS RNG (0.5 if it fails).
+fn jitter() -> f64 {
+    let mut b = [0u8; 4];
+    match getrandom::fill(&mut b) {
+        Ok(()) => f64::from(u32::from_le_bytes(b)) / f64::from(u32::MAX),
+        Err(_) => 0.5,
+    }
+}
+
+/// Starts the automatic check: ONE sleeping tokio task for the app's lifetime (1–2 minutes after
+/// start, then every 25–35 minutes; a failure stays silent). Each round reads
 /// `prefs.updates.autoCheck`, so switching it off skips the next check.
 pub fn start_auto_check(app: AppHandle) {
+    if let Some(file) = fake_feed() {
+        return start_fake_check(app, file);
+    }
     if !auto_check_allowed() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let mut wait = AUTO_FIRST;
+        let mut wait = jittered(AUTO_FIRST, AUTO_FIRST_SPREAD, jitter());
         loop {
             tokio::time::sleep(wait).await;
-            wait = AUTO_EVERY;
+            wait = jittered(AUTO_EVERY, AUTO_EVERY_SPREAD, jitter());
             let Some(state) = app.try_state::<AppState>() else {
                 continue;
             };
             if !state.prefs().updates.auto_check {
                 continue;
             }
-            match check(&app).await {
-                Ok(found) => {
-                    let result = check_result(found.as_ref(), &state);
-                    tracing::info!(
-                        "automatic update check: {}",
-                        result.version.as_deref().unwrap_or("up to date")
-                    );
-                    if found.is_some() {
-                        // Install and restart uses it, from the popup or Preferences.
-                        if let Some(p) = app.try_state::<PendingUpdate>() {
-                            p.set(found);
-                        }
-                        state.update_offer(result);
+            // A failure is logged at debug by `check_failed`, never shown; the next round tries
+            // again.
+            if let Ok(found) = check(&app).await {
+                let result = check_result(found.as_ref(), &state);
+                tracing::info!(
+                    "automatic update check: {}",
+                    result.version.as_deref().unwrap_or("up to date")
+                );
+                if found.is_some() {
+                    // Install and restart uses it, from the dialog or Preferences.
+                    if let Some(p) = app.try_state::<PendingUpdate>() {
+                        p.set(found);
                     }
+                    state.update_offer(result);
                 }
-                // Logged at debug by `check_failed`; never shown.
-                Err(_) => wait = AUTO_RETRY,
             }
         }
     });
 }
 
-/// The update to show in the popup now (found by the automatic check, nothing on air, not
-/// closed), for a window that mounts after `update-available`.
+/// The update to show in the dialog now (found by the automatic check, nothing on air, no
+/// transition, newer than the version the user stays on), for a window that mounts after
+/// `update-available`.
 #[tauri::command]
 pub fn update_offer(state: State<'_, AppState>) -> Option<UpdateCheck> {
     state.update_offer_current()
 }
 
-/// The popup of `version` was closed: it never shows again on this computer (a newer one does).
+/// "Stay on this version" for `version`: the dialog shows again only for a newer one.
 #[tauri::command]
 pub fn dismiss_update(state: State<'_, AppState>, version: String) {
     state.update_dismiss(&version);
 }
 
-/// What's new to show now: the notes of the update installed from Kinetra, on its first start,
-/// nothing on air (a window that mounts after `whats-new`).
+/// The notes of the version running now, when it was installed from Kinetra (Preferences ›
+/// About).
 #[tauri::command]
-pub fn whats_new(state: State<'_, AppState>) -> Option<InstalledUpdate> {
-    state.whats_new_current()
-}
-
-/// What's new was dismissed: it doesn't show again until the next installed update.
-#[tauri::command]
-pub fn dismiss_whats_new(state: State<'_, AppState>) {
-    state.whats_new_dismiss();
+pub fn installed_notes(app: AppHandle, state: State<'_, AppState>) -> Option<InstalledUpdate> {
+    state.installed_notes(&app.package_info().version.to_string())
 }
 
 /// Checks this build's channel feed.
@@ -244,6 +385,11 @@ pub async fn install_update(
 ) -> AppResult<()> {
     if let Some(e) = install_error(state.live(), state.any_output_showing()) {
         return Err(e);
+    }
+    if fake_feed().is_some() && pending.get().is_none() {
+        return Err(AppError::Invalid(
+            "This is a test release (KINETRA_UPDATE_FAKE). Nothing to install.".into(),
+        ));
     }
     let update = match pending.get() {
         Some(u) => u,
@@ -290,7 +436,7 @@ pub async fn install_update(
         UpdatePhase::Install,
     );
     tracing::info!("installing update {}", update.version);
-    // Its notes, for What's new on the new version's first start.
+    // Its notes, for Preferences › About on the new version.
     state.update_installing(&update.version, update.body.as_deref());
     // Windows: the installer starts and the process exits right after the updater's
     // on_before_exit hook (lib.rs flushes everything there). macOS: restart below.
@@ -313,6 +459,73 @@ mod tests {
         for f in [STABLE_FEED, CANARY_FEED] {
             assert!(Url::parse(f).unwrap().scheme() == "https");
         }
+    }
+
+    #[test]
+    fn the_automatic_check_runs_every_25_to_35_minutes_after_1_to_2_at_start() {
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let every = |j| jittered(AUTO_EVERY, AUTO_EVERY_SPREAD, j);
+        assert_eq!(every(0.0), min(25));
+        assert_eq!(every(0.5), min(30));
+        assert_eq!(every(1.0), min(35));
+        let first = |j| jittered(AUTO_FIRST, AUTO_FIRST_SPREAD, j);
+        assert_eq!(first(0.0), min(1));
+        assert_eq!(first(1.0), min(2));
+        // Out of range or not a number: clamped, never below 25 minutes or above 35.
+        assert_eq!(every(-3.0), min(25));
+        assert_eq!(every(7.0), min(35));
+        assert_eq!(every(f64::NAN), min(30));
+        for _ in 0..100 {
+            let w = every(jitter());
+            assert!(w >= min(25) && w <= min(35), "{w:?}");
+        }
+    }
+
+    fn entry(v: &str, notes: &str) -> serde_json::Value {
+        serde_json::json!({"version": v, "notes": notes, "pub_date": "2026-12-01T10:00:00Z"})
+    }
+
+    #[test]
+    fn every_newer_version_is_listed_newest_first_from_the_feed_history() {
+        let feed = serde_json::json!({
+            "version": "0.4.0",
+            "notes": "Timelines.\nBetter previews.",
+            "pub_date": "2026-12-08T10:00:00Z",
+            "history": [
+                entry("0.2.0", "Old"),
+                entry("0.3.1", "Fix B"),
+                entry("0.4.0", "Duplicate of the latest"),
+                entry("0.3.0", "Polls"),
+                entry("0.1.0", "Running already"),
+                {"notes": "no version"},
+                entry("0.3.0", "Twice"),
+            ],
+        });
+        let c = check_from_feed(&feed, "0.2.0").unwrap();
+        assert_eq!(c.version.as_deref(), Some("0.4.0"));
+        assert_eq!(c.current_version.as_deref(), Some("0.2.0"));
+        let vs: Vec<_> = c.releases.iter().map(|r| r.version.as_str()).collect();
+        assert_eq!(vs, ["0.4.0", "0.3.1", "0.3.0"]);
+        assert_eq!(
+            c.releases[0].notes.as_deref(),
+            Some("Timelines.\nBetter previews.")
+        );
+        assert_eq!(c.releases[1].date.as_deref(), Some("2026-12-01T10:00:00Z"));
+        // An old feed without history: the latest only.
+        let old = serde_json::json!({"version": "0.4.0", "notes": "Only this"});
+        assert_eq!(check_from_feed(&old, "0.2.0").unwrap().releases.len(), 1);
+        // On the latest, or newer: nothing.
+        assert_eq!(check_from_feed(&old, "0.4.0"), None);
+        assert_eq!(check_from_feed(&old, "0.5.0"), None);
+    }
+
+    #[test]
+    fn the_dialog_lists_at_most_twenty_versions() {
+        let history: Vec<_> = (1..40).map(|i| entry(&format!("0.3.{i}"), "n")).collect();
+        let feed = serde_json::json!({"version": "0.4.0", "history": history});
+        let c = check_from_feed(&feed, "0.2.0").unwrap();
+        assert_eq!(c.releases.len(), RELEASES_MAX);
+        assert_eq!(c.releases[1].version, "0.3.39");
     }
 
     #[test]

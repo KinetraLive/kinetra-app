@@ -26,11 +26,10 @@ export const checkForUpdate = () => call<UpdateCheck>("check_for_update");
 /** Downloads and installs the update found by the last check, then restarts. Fails with code
  * "onAir" while anything is on air (nothing is downloaded then). */
 export const installUpdate = () => call<void>("install_update");
-/** The update the popup shows now (found automatically, nothing on air, not closed), or null. */
+/** The update the dialog shows now (found automatically, nothing on air, no transition, newer
+ * than the version the user stays on), or null. */
 export const updateOffer = () => call<UpdateCheck | null>("update_offer");
-/** The popup of `version` was closed: it never shows again on this computer. */
+/** "Stay on this version": the dialog shows again on this computer only for a newer version. */
 export const dismissUpdate = (version: string) => call<void>("dismiss_update", { version });
-/** What's new after an update installed from Kinetra (its first start, nothing on air), or null. */
-export const whatsNew = () => call<InstalledUpdate | null>("whats_new");
-/** What's new was dismissed: it doesn't show again until the next installed update. */
-export const dismissWhatsNew = () => call<void>("dismiss_whats_new");
+/** The running version's notes, when it was installed from Kinetra (Preferences › About). */
+export const installedNotes = () => call<InstalledUpdate | null>("installed_notes");

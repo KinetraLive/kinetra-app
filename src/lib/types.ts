@@ -326,21 +326,20 @@ export interface Prefs {
   remote?: RemotePrefs;
   /** Saved views (main window + pop-outs with their places) on this machine. Absent = none. */
   views?: ViewsPrefs;
-  /** Automatic update checks and the update popup on this machine. Absent = defaults. */
+  /** Automatic update checks and the update dialog on this machine. Absent = defaults. */
   updates?: UpdatePrefs;
 }
 
 /** `Prefs.updates`. */
 export interface UpdatePrefs {
-  /** Check about a minute after start, then every 12 hours (default true). */
+  /** Check 1–2 minutes after start, then about every 30 minutes (default true). */
   autoCheck: boolean;
-  /** The version whose popup was closed: never shown again (a newer one is). */
+  /** "Stay on this version": the update dialog shows again only for a newer version. */
   dismissed?: string;
-  /** An update installed from Kinetra, shown once in What's new on its first start. */
+  /** An update installed from Kinetra: its notes, shown in Preferences › About while it runs. */
   installed?: InstalledUpdate;
 }
 
-/** `UpdatePrefs.installed`, and the What's new dialog's contents (`whats-new`). */
 /** Usage data (`telemetry_view`, `telemetry-changed`). */
 export interface TelemetryView {
   /** The user said yes ("Share usage data"). */
@@ -349,6 +348,7 @@ export interface TelemetryView {
   ask: boolean;
 }
 
+/** `UpdatePrefs.installed` (`installed_notes`: Preferences › About). */
 export interface InstalledUpdate {
   version: string;
   /** Plain text, one paragraph per line. */
@@ -1032,6 +1032,20 @@ export interface UpdateCheck {
   date: string | null;
   /** Why Install is disabled right now (anything on air), or null. Rechecked by install_update. */
   blocked: string | null;
+  /** The version running now (null when nothing was found). */
+  currentVersion: string | null;
+  /** The notes of every version newer than the running one, newest first (the offered one
+   * first); empty when nothing is newer. */
+  releases: ReleaseNotes[];
+}
+
+/** One version's notes in `UpdateCheck.releases`. */
+export interface ReleaseNotes {
+  version: string;
+  /** Plain text, one item per line. */
+  notes: string | null;
+  /** RFC 3339. */
+  date: string | null;
 }
 
 /** `update-progress` events while installing (≤ 10/s). */

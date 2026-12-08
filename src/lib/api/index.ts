@@ -136,9 +136,11 @@ export interface EventPayloads {
   "update-progress": import("../types").UpdateProgress;
   "popouts-changed": import("../types").PopoutInfo[];
   navigate: { route: string };
-  /** An update the automatic check found, offered once nothing is on air (main window popup). */
+  /** An update the automatic check found, offered once nothing is on air and no transition runs
+   * (main window: the update dialog). */
   "update-available": import("../types").UpdateCheck;
-  "whats-new": import("../types").InstalledUpdate;
+  /** The update dialog must close: something went on air (offered again once it is calm). */
+  "update-withdrawn": null;
   /** Usage data sharing changed, or the prompt is due (main window). */
   "telemetry-changed": import("../types").TelemetryView;
   // Display outputs (wrappers: $lib/api/outputs).

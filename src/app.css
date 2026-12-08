@@ -72,10 +72,6 @@
   --tally-pulse: 1.2s;
   --delay-tooltip: 400ms;
   --period-spin: 800ms;
-
-  /* Room the update popup takes at the bottom-right corner while it shows (set by
-     components/updates/UpdatePopup.svelte): toasts stack above it. */
-  --toast-offset: 0px;
   --period-indeterminate: 1400ms;
 
   /* ---- Focus ring and tally lines (outside the element) ---- */

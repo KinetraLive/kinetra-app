@@ -19,6 +19,8 @@ Restoring a backup, from the cloud or from the project's own backups, is now mor
 
 Updated the built-in updater.
 
+When a new version is out, Kinetra tells you in a dialog with what's new in every version since yours. Choose Update now, or stay on your version and hear about it again only when a newer one comes out. It never appears while anything is on air. The notes of the version you run are in Preferences › About.
+
 ## Next stable release
 
 You can now help improve Kinetra by sharing usage data, such as which features you use and whether the app ran into problems. It is off until you say yes, and never includes your templates, file names, text on your graphics, name or email. Kinetra asks once, and you can change it anytime in Preferences › Privacy.
@@ -31,7 +33,7 @@ Animate your templates on a timeline: open Motion in the template editor and pic
 
 Kinetra tells you when a browser source runs on a browser too old for its graphics: Control and the dashboard name the screen, so you know to update OBS (version 31 or newer) or pick the newest browser engine in vMix's Web Browser input. Older browsers can show graphics wrong.
 
-Kinetra tells you when an update is out: a small note in the corner offers Update now, or View changes to see what's new. It never appears while anything is on air, and once you close it, that version won't ask again. Turn it off in Preferences › About › Check for updates automatically. After you update from Kinetra, it shows what's new in the version you installed, once, until you dismiss it.
+Kinetra tells you when an update is out, in a dialog with what's new in every version since yours. Choose Update now, or stay on your version and hear about it again only when a newer one comes out. It never appears while anything is on air. Turn it off in Preferences › About › Check for updates automatically. The notes of the version you run are in Preferences › About.
 
 New accounts start with a Pro trial, and Kinetra tells you when it begins, shortly before it ends, and when it has ended, with a way to upgrade. These messages never appear while anything is on air. Preferences › License shows how many days of the trial are left, and a second computer on the same account says where the trial is in use. AI templates count what is left of the trial, and cloud backup says when the trial's one project or its newest-backup-only history is the limit.
 

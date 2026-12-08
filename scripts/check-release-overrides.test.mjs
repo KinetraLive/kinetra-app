@@ -14,7 +14,8 @@ describe("release overrides check", () => {
       err("E0425", "cannot find function `extra_trusted_keys` in module `config`"),
       err("E0425", "cannot find function `corrupt_downloads` in module `restore`"),
       err("E0425", "cannot find function `update_test_feed` in module `update_offer`"),
-      err(null, "aborting due to 8 previous errors"),
+      err("E0425", "cannot find function `update_test_fake` in module `update_offer`"),
+      err(null, "aborting due to 9 previous errors"),
     ];
     expect(verdict(missing)).toEqual([]);
   });
@@ -31,6 +32,7 @@ describe("release overrides check", () => {
       "extra_trusted_keys exists in release builds",
       "corrupt_downloads exists in release builds",
       "update_test_feed exists in release builds",
+      "update_test_fake exists in release builds",
     ]);
   });
 
@@ -44,6 +46,7 @@ describe("release overrides check", () => {
       err("E0425", "cannot find function `extra_trusted_keys`"),
       err("E0425", "cannot find function `corrupt_downloads`"),
       err("E0425", "cannot find function `update_test_feed`"),
+      err("E0425", "cannot find function `update_test_fake`"),
       err("E0432", "unresolved import `kinetra_lib::core::gone`"),
     ];
     expect(verdict(other)).toHaveLength(1);

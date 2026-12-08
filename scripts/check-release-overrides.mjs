@@ -21,6 +21,7 @@ export const OVERRIDES = [
   "extra_trusted_keys",
   "corrupt_downloads",
   "update_test_feed",
+  "update_test_fake",
 ];
 
 /**

@@ -61,8 +61,9 @@ pub fn reset(state: &AppState, scope: ResetScope) -> AppResult<()> {
     Ok(())
 }
 
-/// Default prefs, keeping Simple / Advanced (a reset never hides or reveals features) and the
-/// closed update popup (it stays closed for that version).
+/// Default prefs, keeping Simple / Advanced (a reset never hides or reveals features), the version
+/// the user chose to stay on (the update dialog stays quiet for it) and the installed version's
+/// notes.
 fn defaults_keeping_mode(state: &AppState) -> Prefs {
     let now = state.prefs();
     let mut p = Prefs {

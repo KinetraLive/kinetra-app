@@ -23,6 +23,7 @@ const events = vi.hoisted(() => ({
 
 const api = vi.hoisted(() => ({
   appInfo: vi.fn(),
+  installedNotes: vi.fn(async () => null as { version: string; notes: string } | null),
   currentProject: vi.fn(),
   updateProjectSettings: vi.fn(),
   getPrefs: vi.fn(),
@@ -280,6 +281,17 @@ describe("AboutSection", () => {
     expect(screen.getByText("fa23a08").classList.contains("mono")).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Open log folder" }));
     expect(flow.revealInExplorer).toHaveBeenCalledWith("C:\\Users\\me\\AppData\\Local\\kinetra\\logs");
+  });
+
+  it("shows the running version's notes when it was installed from Kinetra, one item per line", async () => {
+    api.appInfo.mockResolvedValue({ version: "0.4.0", tauriVersion: "2", webviewVersion: "1", configDir: "c", logDir: "l" });
+    api.installedNotes.mockResolvedValueOnce({ version: "0.4.0", notes: ["Timelines.", "Better previews."].join("\n") });
+    render(AboutSection);
+    expect(screen.queryByText("What's new in this version")).toBeNull();
+    intersectAll();
+    await screen.findByText("What's new in this version");
+    expect(screen.getByText("Timelines.").tagName).toBe("LI");
+    expect(screen.getByText("Better previews.").tagName).toBe("LI");
   });
 
   it("opens Third-party licenses lazily and returns focus to the button on close", async () => {

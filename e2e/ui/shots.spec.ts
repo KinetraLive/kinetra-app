@@ -99,6 +99,33 @@ async function lowerThirdIn(page: Page, frameTitle: string) {
   await expect(frame.locator("[data-state]").first()).toBeAttached({ timeout: 15_000 });
 }
 
+/** Three versions newer than the running 0.2.0, newest first. */
+const UPDATE_OFFER = {
+  available: true,
+  version: "0.4.0",
+  notes: null,
+  date: "2026-12-08T10:00:00Z",
+  blocked: null,
+  currentVersion: "0.2.0",
+  releases: [
+    {
+      version: "0.4.0",
+      date: "2026-12-08T10:00:00Z",
+      notes: [
+        "Animate your templates on a timeline: open Motion in the template editor and pick any part of the graphic.",
+        "Kinetra tells you when a browser source runs on a browser too old for its graphics.",
+        "Restoring a backup is more robust.",
+      ].join("\n"),
+    },
+    { version: "0.3.1", date: "2026-11-20T10:00:00Z", notes: "Kinetra no longer closes when a data source sends a broken reply." },
+    {
+      version: "0.3.0",
+      date: "2026-11-02T10:00:00Z",
+      notes: ["Pop out any page into its own window.", "Save the whole desk as a view and bring it back in one click."].join("\n"),
+    },
+  ],
+};
+
 for (const theme of ["dark", "light"] as const) {
   test.describe(`${theme}`, () => {
     test.beforeEach(async ({ server }) => {
@@ -120,7 +147,7 @@ for (const theme of ["dark", "light"] as const) {
       await shot(page, `${theme}-1-dashboard-empty`);
     });
 
-    test("whats new", async ({ page, context, server }) => {
+    test("update dialog", async ({ page, context, server }) => {
       await routeOutput(context, server, new Set());
       await open(page, "/dashboard", {
         theme,
@@ -128,36 +155,16 @@ for (const theme of ["dark", "light"] as const) {
         lanAccess: false,
         selectedScreenId: null,
         testOnAir: false,
-        whatsNew: {
-          version: "0.2.0",
-          notes:
-            "Animate your templates on a timeline: open Motion in the template editor and pick any part of the graphic in the preview.\n" +
-            "Kinetra tells you when a browser source runs on a browser too old for its graphics.\n" +
-            "Kinetra tells you when an update is out, and shows what's new once you've installed it.",
-        },
+        updateOffer: UPDATE_OFFER,
       });
-      await expect(page.getByRole("dialog", { name: "What's new" })).toBeVisible();
+      const dialog = page.getByRole("dialog", { name: "New update available" });
+      await expect(dialog).toBeVisible();
       await page.mouse.move(2, 2);
-      await shot(page, `${theme}-1-whats-new`);
-    });
-
-    test("update popup", async ({ page, context, server }) => {
-      await routeOutput(context, server, new Set());
-      await open(page, "/dashboard", {
-        theme,
-        screens: [],
-        lanAccess: false,
-        selectedScreenId: null,
-        testOnAir: false,
-        updateOffer: { available: true, version: "0.2.0", notes: "Calmer page switches.", date: null, blocked: null },
-      });
-      await expect(page.getByText("is available")).toBeVisible();
-      await page.mouse.move(2, 2);
-      await shot(page, `${theme}-1-update-popup`);
-      await page.getByRole("button", { name: "Update now" }).click();
+      await shot(page, `${theme}-1-update-dialog`);
+      await dialog.getByRole("button", { name: "Update now" }).click();
       await expect(page.getByRole("progressbar", { name: "Installing the update" })).toHaveAttribute("aria-valuenow", "7340032");
       await page.mouse.move(2, 2);
-      await shot(page, `${theme}-1-update-popup-installing`);
+      await shot(page, `${theme}-1-update-dialog-installing`);
     });
 
     test("dashboard with screens", async ({ page, context, server }) => {
@@ -246,6 +253,10 @@ for (const theme of ["dark", "light"] as const) {
           notes: "Native menus and a Preferences window.\nCheck for updates from Help or About.",
           date: "2026-10-09T10:00:00Z",
           blocked: "Take everything off air before installing.",
+        },
+        installedNotes: {
+          version: "0.1.0",
+          notes: "Pop out any page into its own window.\nSave the whole desk as a view and bring it back in one click.",
         },
       });
       const sections = page.getByRole("navigation", { name: "Preferences sections" });

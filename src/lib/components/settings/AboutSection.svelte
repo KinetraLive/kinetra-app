@@ -1,9 +1,10 @@
 <!--
   Preferences > About (D3): version, build channel and commit, "Check for updates automatically"
-  (prefs.updates.autoCheck, on by default; the main window's popup offers what it finds), Check
-  for updates (./updates.svelte:
-  up to date / "Version X is available" with its notes and Install and restart, disabled with the
-  reason while anything is on air; install progress), links to kinetra.live, the docs and the Discord community (opened
+  (prefs.updates.autoCheck, on by default; the main window's "New update available" dialog offers
+  what it finds), Check for updates (./updates.svelte: up to date / "Version X is available" with
+  the notes of every newer version and Install and restart, disabled with the reason while
+  anything is on air; install progress), "What's new in this version" (the running version's
+  notes when it was installed from Kinetra, `installedNotes`), links to kinetra.live, the docs and the Discord community (opened
   in the browser), the runtime versions and folders (mono values; long paths ellipsize with the
   full path in the tooltip; the Log folder row carries "Open log folder") and Third-party licenses
   (LicensesDialog, a lazy chunk; focus returns to the button on close).
@@ -18,7 +19,7 @@
   import RefreshCw from "lucide-svelte/icons/refresh-cw";
   import ScrollText from "lucide-svelte/icons/scroll-text";
   import { toAppError } from "$lib/api";
-  import { appInfo } from "$lib/api/app";
+  import { appInfo, installedNotes } from "$lib/api/app";
   import BrandLogo from "$lib/components/brand/BrandLogo.svelte";
   import Button from "$lib/components/Button.svelte";
   import ProgressBar from "$lib/components/ProgressBar.svelte";
@@ -28,7 +29,8 @@
   import { revealInExplorer } from "$lib/projectFlow";
   import { prefs } from "$lib/stores/prefs.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
-  import type { AppInfo } from "$lib/types";
+  import ReleaseList from "$lib/components/updates/ReleaseList.svelte";
+  import type { AppInfo, InstalledUpdate } from "$lib/types";
   import { formatBytePair } from "./format";
   // NDI's licensing asks for the trademark notice in the About box.
   import { NDI_TRADEMARK } from "$lib/components/outputs/ndi-links";
@@ -42,6 +44,7 @@
   const CHANNELS = { stable: "Stable", canary: "Canary" } as const;
 
   let info = $state.raw<AppInfo | null>(null);
+  let installed = $state.raw<InstalledUpdate | null>(null);
   let error = $state<string | null>(null);
 
   const build = $derived([
@@ -81,6 +84,10 @@
   });
 
   async function load() {
+    installedNotes().then(
+      (n) => (installed = n),
+      () => {},
+    );
     try {
       info = await appInfo();
     } catch (e) {
@@ -167,7 +174,16 @@
           </p>
         </div>
         {#if st.kind === "available" || st.kind === "installing"}
-          {#if st.check.notes}<p class="notes">{st.check.notes}</p>{/if}
+          {#if st.check.releases?.length || st.check.notes}
+            <div class="notes">
+              <ReleaseList
+                headingLevel={4}
+                releases={st.check.releases?.length
+                  ? st.check.releases
+                  : [{ version: st.check.version ?? "", notes: st.check.notes, date: null }]}
+              />
+            </div>
+          {/if}
           {#if st.kind === "installing"}
             <div class="progress">
               <ProgressBar
@@ -200,6 +216,14 @@
         {/if}
       </div>
     </SettingsRow>
+
+    {#if installed}
+      <SettingsRow label="What's new in this version">
+        <div class="notes installed">
+          <ReleaseList headingLevel={4} releases={[{ version: installed.version, notes: installed.notes, date: null }]} />
+        </div>
+      </SettingsRow>
+    {/if}
 
     <SettingsRow label="Check for updates automatically" for="pref-auto-updates">
       <Switch
@@ -321,13 +345,18 @@
     font-weight: 600;
   }
   .notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
     max-width: 70ch;
     margin: 0;
     color: var(--text-muted);
     font-size: var(--fs-sm);
     line-height: 1.45;
-    white-space: pre-wrap;
     user-select: text;
+  }
+  .notes.installed {
+    padding: var(--s-1) 0;
   }
   .progress {
     display: flex;

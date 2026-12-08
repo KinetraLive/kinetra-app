@@ -782,25 +782,26 @@ pub struct DisplayRef {
     pub h: u32,
 }
 
-/// `Prefs.updates`: automatic update checks (`src-tauri/src/updates.rs`) and the update popup.
+/// `Prefs.updates`: automatic update checks (`src-tauri/src/updates.rs`) and the update dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdatePrefs {
-    /// Check about a minute after start, then every 12 hours (on by default).
+    /// Check 1–2 minutes after start, then about every 30 minutes (on by default).
     pub auto_check: bool,
-    /// The version whose popup was closed: it never shows again, a newer one does.
+    /// The version the user chose to stay on ("Stay on this version" in the update dialog): the
+    /// dialog shows again only for a version newer than this one (`core::version::newer`).
     /// `clamp_prefs` caps it at [`UPDATE_VERSION_MAX`] characters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<String>,
     /// An update installed from Kinetra: its version and release notes, saved just before the
-    /// installer runs. That version's first start shows them once in the What's new dialog
-    /// (`core::update_offer`); Dismiss clears it, and so does starting any other version.
+    /// installer runs. While that version runs, Preferences › About shows them ("What's new in
+    /// this version", `installed_notes`); starting any other version clears them.
     /// `clamp_prefs` caps it ([`UPDATE_VERSION_MAX`], [`UPDATE_NOTES_MAX`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed: Option<InstalledUpdate>,
 }
 
-/// `UpdatePrefs.installed`, and the What's new dialog's contents.
+/// `UpdatePrefs.installed`: the notes of the version running now, for Preferences › About.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledUpdate {
@@ -1968,6 +1969,22 @@ pub struct UpdateCheck {
     pub date: Option<String>,
     /// Why Install is disabled right now (anything on air), or `None`.
     pub blocked: Option<String>,
+    /// The version running now.
+    pub current_version: Option<String>,
+    /// The notes of every version newer than the running one, newest first: the offered
+    /// version, then the feed's `history` (`updates::releases_of`). Empty when nothing is newer.
+    pub releases: Vec<ReleaseNotes>,
+}
+
+/// One version's release notes in [`UpdateCheck::releases`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseNotes {
+    pub version: String,
+    /// Plain text, one item per line; `None` when the feed has none for this version.
+    pub notes: Option<String>,
+    /// RFC 3339.
+    pub date: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
