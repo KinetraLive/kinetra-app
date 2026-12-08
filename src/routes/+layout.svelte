@@ -70,7 +70,7 @@
     // loaded lazily (~8 KB gz, by stores/windows.ts) but requested now. Errors (e.g. a plain
     // browser) are ignored. The main window also loads the native menu then.
     const fontsReady = Promise.race([
-      document.fonts.load('400 13px "IBM Plex Sans"').catch(() => {}),
+      document.fonts.load('400 14px "Instrument Sans"').catch(() => {}),
       new Promise((r) => setTimeout(r, 300)),
     ]);
     let raf = 0;

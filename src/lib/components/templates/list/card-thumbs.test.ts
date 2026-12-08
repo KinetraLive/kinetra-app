@@ -166,14 +166,14 @@ describe("card thumbnails", () => {
     const load = vi.fn(async () => []);
     Object.defineProperty(document, "fonts", { value: { load }, configurable: true });
     api.getTemplateLook.mockImplementation(async (id: string) =>
-      look(id, `.n{font-family:"Barlow"} .t{font:600 20px "IBM Plex Sans"}`),
+      look(id, `.n{font-family:"Barlow"} .t{font:600 20px "Instrument Sans"}`),
     );
     const a = card("f");
     stop = startCardThumbs(grid, { fontBase: () => "http://127.0.0.1:7770" });
     a.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
     await vi.advanceTimersByTimeAsync(0);
     const links = [...document.head.querySelectorAll<HTMLLinkElement>("link[data-template-font]")];
-    // Barlow from the server; IBM Plex Sans is the app's own font and never redeclared.
+    // Barlow from the server; Instrument Sans is the app's own font and never redeclared.
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["http://127.0.0.1:7770/fonts/barlow.css"]);
     // The stylesheet never loads here: it plays anyway once the font wait is over.
     await vi.advanceTimersByTimeAsync(HOVER_DELAY_MS);

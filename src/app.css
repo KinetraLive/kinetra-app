@@ -5,21 +5,23 @@
  * dark, or whenever <html data-theme="light"> is set (an explicit choice always wins). The two
  * light blocks below must stay identical.
  *
- * Colour rules
- * - --tally-program (on air) and --tally-preview (preview/ready/connected) are reserved for
- *   status. Never decorative, never for success messages or buttons.
- * - --accent is used sparingly: selection, active state and key actions (TAKE). Text ON an accent
- *   fill uses --accent-ink; accent used AS text uses --accent-text (light: 4.5:1 on bg/surface-1/2,
- *   not on surface-3). Primary buttons are neutral (--primary: light on dark, dark on light).
- * - --focus draws the focus ring; --accent the selection border of list items and cards.
- * - Screen tiles and cards: --selected-line (neutral, 3:1 on its surfaces) when selected,
- *   --program-line (solid) on air, --preview-line (dashed) with a Studio Preview pending.
- * - --danger is only for destructive actions and errors: a softer red than tally red, and never a
- *   dot or a status fill (status is always a TallyDot with text). Tally red stays on air only.
- * - No shadows, no gradients. Depth comes from the surfaces (bg < surface-1 < 2 < 3) and 1px lines.
- * - Type: every heading and label uses --font-heading (IBM Plex Sans, semibold); the logo is
- *   an outlined SVG (src/assets/brand/), no display font. Mono (IBM Plex Mono) only for technical values.
- *   Every font is bundled (fonts.css); nothing loads from a CDN.
+ * Design B "Air" (owner 2026-12-08; docs/design-draft/README.md in PR #31). One meaning per colour:
+ * - --accent is the brand fill (#0A9CC4): TAKE and the logo's short bar, nothing else; text on it
+ *   uses --accent-ink. Brand used AS text or a focus ring is --accent-text (AA on bg/surface-1/2).
+ *   Primary buttons are neutral (--primary: light on dark, dark on light).
+ * - --tally-program (on air) and --tally-preview (Preview / cued, healthy status) are reserved for
+ *   status, per theme. Never decorative, never for buttons. Text on a tally fill: --tally-ink.
+ * - --warning (amber): a problem that needs attention. --danger: destructive actions, errors and
+ *   PANIC; a softer red than the tally red, never a dot or a status fill.
+ * - Selection is neutral: a raised surface (--selected-bg) and a neutral line (--selected-line),
+ *   never cyan. --focus draws the focus ring.
+ * - Screen tiles and cards: --selected-line when selected, --program-line (solid) on air,
+ *   --preview-line (dashed) with a Studio Preview pending.
+ * - No shadows, no gradients. Depth comes from the surfaces (bg < surface-1 < 2 < 3) and 1px lines;
+ *   --line-strong is the field line (input borders, 3:1 on cards).
+ * - Type: Instrument Sans for the UI (headings semibold), IBM Plex Mono only for technical values;
+ *   the logo is an outlined SVG (src/assets/brand/), no display font. Every font is bundled
+ *   (fonts.css); nothing loads from a CDN.
  * src/lib/styles/tokens.test.ts checks every contrast pair this file relies on.
  */
 
@@ -27,17 +29,18 @@
 
 :root {
   /* ---- Type ---- */
-  --font-body: "IBM Plex Sans", system-ui, "Segoe UI", sans-serif;
+  --font-body: "Instrument Sans", system-ui, "Segoe UI", sans-serif;
   /* Page titles, section labels, dialog and panel headings. */
   --font-heading: var(--font-body);
   --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --fs-label: 11px;
+  --fs-label: 12px;
+  /* Key hints and small badges (Ctrl+Enter, F1, Shift+Esc). */
   --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
-  --fs-xl: 18px;
-  --fs-title: 22px;
+  --fs-sm: 12.5px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-title: 26px;
   --lh: 1.45;
   --tracking-label: 0.06em;
 
@@ -60,8 +63,10 @@
   --sidebar-w: 208px;
 
   /* ---- Shape ---- */
-  --r-control: 6px;
-  --r-panel: 10px;
+  /* Small parts (chips, keys), controls / rows / inputs, cards. */
+  --r-sm: 6px;
+  --r-control: 8px;
+  --r-panel: 14px;
   --r-full: 999px;
 
   /* ---- Motion: 120–220 ms, transform/opacity only ---- */
@@ -84,10 +89,10 @@
   /* Room a grid leaves around tiles: the tally line, then the focus ring outside it. */
   --vf-room: calc(2 * var(--vf-gap) + var(--vf-stroke));
 
-  /* ---- Tally (both themes; reserved for status) ---- */
-  --tally-program: #ff4545;
-  --tally-preview: #2fd27a;
-  --tally-ink: #0c0d11; /* text on a tally fill (5.7:1 on program) */
+  /* ---- Tally (reserved for status; the light theme has its own, below) ---- */
+  --tally-program: #ff4d4d;
+  --tally-preview: #34d583;
+  --tally-ink: #0c0f12; /* text on a tally fill (5.9:1 on program) */
 
   /* ---- Dark checkerboard (both themes) ----
      Static output thumbnails (the New template gallery) are judged as they will air: over dark
@@ -99,109 +104,115 @@
 
   /* ---- Dark (default) ---- */
   color-scheme: dark;
-  --bg: #141518;
-  --surface-1: #1a1b1f;
-  --surface-2: #202125;
-  --surface-3: #292a2f;
-  --line: #33353b;
-  --line-strong: #474950;
+  --bg: #0c0f12;
+  --surface-1: #141a1f;
+  --surface-2: #1a2127;
+  --surface-3: #222a31;
+  --line: #28313a;
+  --line-strong: #66727c;
   /* Scrollbar thumbs: 3:1 on every surface, so a scrollable area reads as one. */
-  --scrollbar: #74777e;
-  --text: #ededea;
-  --text-muted: #a2a4aa;
-  --accent: #3d9fbd;
-  --accent-hover: #52adc8;
-  --accent-ink: #111214;
-  --accent-text: #5db6d1;
+  --scrollbar: #6e7a84;
+  --text: #eef2f5;
+  --text-muted: #9ca8b1;
+  --accent: #0a9cc4;
+  --accent-hover: #2bb0d6;
+  --accent-ink: #06141a;
+  --accent-text: #4fcbee;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --focus: var(--accent-text);
   --selected-bg: var(--surface-3);
-  --primary: #e6e6e3;
-  --primary-hover: #f4f4f2;
-  --primary-ink: #111214;
+  --primary: #eef2f5;
+  --primary-hover: #f8fafb;
+  --primary-ink: #0c0f12;
   --tally-program-ring: transparent;
   --tally-preview-ring: transparent;
-  --selected-line: #7a7c84;
+  --selected-line: #6e7a84;
   --program-line: var(--tally-program);
   --preview-line: var(--tally-preview);
-  --danger: #f2676d;
-  --danger-hover: #f57e83;
-  --danger-ink: #111214;
+  --danger: #f47076;
+  --danger-hover: #f6858a;
+  --danger-ink: #0c0f12;
   --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
-  --warning: #f5b83d;
-  --overlay: rgb(5 6 8 / 0.6);
+  --warning: #f6bd4a;
+  --overlay: rgb(4 6 8 / 0.6);
   --tint: 14%;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #ededeb;
+    --bg: #e8edf0;
     --surface-1: #ffffff;
-    --surface-2: #f7f7f5;
-    --surface-3: #e5e5e2;
-    --line: #d5d5d1;
-    --line-strong: #b3b3ae;
-    --scrollbar: #7f7f7a;
-    --text: #141518;
-    --text-muted: #585a60;
-    --accent: #1b7490;
-    --accent-hover: #16677f;
-    --accent-ink: #ffffff;
-    --accent-text: #17708b;
+    --surface-2: #f3f6f8;
+    --surface-3: #e9eef1;
+    --line: #d4dce1;
+    --line-strong: #86939b;
+    --scrollbar: #76838b;
+    --text: #0e1417;
+    --text-muted: #53616a;
+    --accent: #0a9cc4;
+    --accent-hover: #0893b9;
+    --accent-ink: #06141a;
+    --accent-text: #067294;
     --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
     --focus: var(--accent-text);
-    --selected-bg: var(--surface-2);
-    --primary: #1d1e22;
-    --primary-hover: #34353b;
+    --selected-bg: var(--surface-3);
+    --primary: #0e1417;
+    --primary-hover: #1f262b;
     --primary-ink: #ffffff;
-    --tally-program-ring: #c42b2b;
-    --tally-preview-ring: #178a4c;
-    --selected-line: #7d7d78;
-    --program-line: var(--tally-program-ring);
-    --preview-line: var(--tally-preview-ring);
-    --danger: #bd2a33;
-    --danger-hover: #a5222a;
+    --tally-program: #d42a2a;
+    --tally-preview: #13804a;
+    --tally-ink: #ffffff;
+    --tally-program-ring: transparent;
+    --tally-preview-ring: transparent;
+    --selected-line: #76838b;
+    --program-line: var(--tally-program);
+    --preview-line: var(--tally-preview);
+    --danger: #bf2a30;
+    --danger-hover: #a82429;
     --danger-ink: #ffffff;
     --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
-    --warning: #8a5800;
-    --overlay: rgb(16 17 22 / 0.35);
+    --warning: #965f00;
+    --overlay: rgb(14 20 23 / 0.35);
     --tint: 12%;
   }
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #ededeb;
+  --bg: #e8edf0;
   --surface-1: #ffffff;
-  --surface-2: #f7f7f5;
-  --surface-3: #e5e5e2;
-  --line: #d5d5d1;
-  --line-strong: #b3b3ae;
-  --scrollbar: #7f7f7a;
-  --text: #141518;
-  --text-muted: #585a60;
-  --accent: #1b7490;
-  --accent-hover: #16677f;
-  --accent-ink: #ffffff;
-  --accent-text: #17708b;
+  --surface-2: #f3f6f8;
+  --surface-3: #e9eef1;
+  --line: #d4dce1;
+  --line-strong: #86939b;
+  --scrollbar: #76838b;
+  --text: #0e1417;
+  --text-muted: #53616a;
+  --accent: #0a9cc4;
+  --accent-hover: #0893b9;
+  --accent-ink: #06141a;
+  --accent-text: #067294;
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --focus: var(--accent-text);
-  --selected-bg: var(--surface-2);
-  --primary: #1d1e22;
-  --primary-hover: #34353b;
+  --selected-bg: var(--surface-3);
+  --primary: #0e1417;
+  --primary-hover: #1f262b;
   --primary-ink: #ffffff;
-  --tally-program-ring: #c42b2b;
-  --tally-preview-ring: #178a4c;
-  --selected-line: #7d7d78;
-  --program-line: var(--tally-program-ring);
-  --preview-line: var(--tally-preview-ring);
-  --danger: #bd2a33;
-  --danger-hover: #a5222a;
+  --tally-program: #d42a2a;
+  --tally-preview: #13804a;
+  --tally-ink: #ffffff;
+  --tally-program-ring: transparent;
+  --tally-preview-ring: transparent;
+  --selected-line: #76838b;
+  --program-line: var(--tally-program);
+  --preview-line: var(--tally-preview);
+  --danger: #bf2a30;
+  --danger-hover: #a82429;
   --danger-ink: #ffffff;
   --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
-  --warning: #8a5800;
-  --overlay: rgb(16 17 22 / 0.35);
+  --warning: #965f00;
+  --overlay: rgb(14 20 23 / 0.35);
   --tint: 12%;
 }
 
@@ -290,11 +301,11 @@ h4 {
   overflow-wrap: break-word;
 }
 
-/* Page titles: the heading face (IBM Plex Sans semibold). */
+/* Page titles: the heading face (Instrument Sans semibold). */
 h1 {
   font-family: var(--font-heading);
   font-size: var(--fs-title);
-  letter-spacing: -0.005em;
+  letter-spacing: -0.01em;
 }
 h2 {
   font-size: var(--fs-xl);
@@ -350,8 +361,8 @@ pre {
 /* ---- Focus ring, selection border, viewfinder brackets ----------------------------------------
  * Add class "vf" to anything that can be focused or selected.
  * - Keyboard focus: a 2px --focus ring just outside the element.
- * - Selected cards and list items ([aria-selected=true], [data-selected]): a subtle surface
- *   (--selected-bg) and a 1px accent border on the element's edge.
+ * - Selected cards and list items ([aria-selected=true], [data-selected]): a raised surface
+ *   (--selected-bg) and a 1px neutral --selected-line border on the element's edge.
  * - "vf vf-live": live previews / outputs (and Control's screen tiles): no accent mark when
  *   selected (no viewfinder brackets); screen tiles and cards mark
  *   selection with --selected-line and their tally with data-tally (below); keyboard focus: the ring.
@@ -367,7 +378,7 @@ pre {
   content: "";
   position: absolute;
   inset: 0;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--selected-line);
   border-radius: var(--vf-radius, var(--r-control));
   pointer-events: none;
   opacity: 0;
@@ -436,14 +447,12 @@ pre {
 
 /* ---- Utilities ------------------------------------------------------------------------------- */
 
-/* Section label: heading face, 11px semibold, uppercase, lightly tracked, muted. */
+/* Section label: heading face, 12px semibold, sentence case (as written), muted. */
 .section-label {
   font-family: var(--font-heading);
   font-size: var(--fs-label);
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 

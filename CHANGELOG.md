@@ -13,6 +13,8 @@ update panel: one paragraph per line, no Markdown.
 
 ## Unreleased
 
+Kinetra has a new look, starting with its type and colors: a clearer typeface, larger text and a calmer palette in both the dark and the light theme. On air is still red and Preview still green.
+
 Kinetra no longer closes when a data source sends a broken reply: the source shows an error and your graphics stay on air.
 
 Restoring a backup, from the cloud or from the project's own backups, is now more robust.
