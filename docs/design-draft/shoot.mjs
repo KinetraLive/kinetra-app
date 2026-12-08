@@ -1,6 +1,6 @@
 // Screenshots of both design directions: every screen in dark and light, Control with nothing on
 // air and with the T-bar at 40 %, both states side by side, a close-up of the monitors with their
-// edges marked and a close-up of the transition column. Also checks at 1280, 1440 and 1920 px wide
+// edges marked and close-ups of the transition column (TAKE's tooltip, the transition popover, 40 %). Also checks at 1280, 1440 and 1920 px wide
 // that Preview and Program are identical 16:9 boxes on one line, that the column between them is
 // centered, spans their height and fits its contents (exits 1 if anything is off).
 // Headless installed Edge, one page, one shot at a time.
@@ -103,13 +103,16 @@ for (const [key, file] of Object.entries(DIRECTIONS)) {
   // Close-up of the transition column at rest and mid-transition, at 2x.
   await page.close();
   page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  // At rest with the pointer on TAKE (its tooltip), with the transition popover open, and at 40 %.
+  const VARIANTS = [{ suffix: "", q: "", hover: ".take-col" }, { suffix: "-pop", q: "&pop=1" }, { suffix: "-tbar", q: "&tbar=40" }];
   for (const theme of THEMES) {
-    for (const tbar of [false, true]) {
-      await page.goto(url(file, `screen=control&theme=${theme}&air=on${tbar ? "&tbar=40" : ""}&chrome=0`));
+    for (const v of VARIANTS) {
+      await page.goto(url(file, `screen=control&theme=${theme}&air=on${v.q}&chrome=0`));
       await page.evaluate(() => document.fonts.ready);
+      if (v.hover) await page.hover(`#control ${v.hover}`);
       const m = await measure();
-      const clip = { x: m.col.left - 90, y: m.col.top - 44, width: m.col.width + 180, height: m.col.height + 44 + 64 };
-      await page.screenshot({ path: join(out, `${key}-column-${theme}${tbar ? "-tbar" : ""}.png`), clip });
+      const clip = { x: m.col.left - 100, y: m.col.top - 60, width: m.col.width + 200, height: m.col.height + 60 + 72 };
+      await page.screenshot({ path: join(out, `${key}-column-${theme}${v.suffix}.png`), clip });
       n++;
     }
   }

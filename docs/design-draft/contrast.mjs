@@ -49,7 +49,7 @@ const PAIRS = [
   ["12 px muted text on canvas", "muted", "bg", 4.5],
   ["Secondary text in layer and cue rows (surface 2)", "muted", "s2", 4.5],
   ["Link / focus text (brand text) on panel", "brandText", "s1", 4.5],
-  ["TAKE label and its transition caption (Crossfade 500 ms) on brand fill", "brandInk", "brand", 4.5],
+  ["TAKE label and its Ctrl+Enter hint on brand fill", "brandInk", "brand", 4.5],
   ["TAKE fill against its panel", "brand", "s1", 3],
   ["On-air chip text on program fill", "programInk", "program", 4.5],
   ["On-air chip fill against the top bar", "program", "s1", 3],
@@ -58,10 +58,12 @@ const PAIRS = [
   ["Preview tally against panel", "preview", "s1", 3],
   ["Warning text on panel", "warning", "s1", 4.5],
   ["Input border (field line) against panel", "lineStrong", "s1", 3],
-  ["T-bar track and key-hint borders against panel", "lineStrong", "s1", 3],
+  ["T-bar track border against panel", "lineStrong", "s1", 3],
   ["T-bar fill against its track (dark: brand, light: brand text)", "tbarFill", "s3", 3],
   ["T-bar handle against its track", "text", "s3", 3],
-  ["T-bar % and key-hint keys on panel", "text", "s1", 4.5],
+  ["T-bar % on panel", "text", "s1", 4.5],
+  ["Tooltip text (panel color on body-text fill)", "s1", "text", 4.5],
+  ["Transition control and popover borders against panel", "lineStrong", "s1", 3],
 ];
 
 let failed = 0;
