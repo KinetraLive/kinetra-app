@@ -10,7 +10,8 @@ the app does. Both start from [`docs/UI_DIRECTION.md`](../UI_DIRECTION.md) and i
 | [`direction-a-graphite.html`](direction-a-graphite.html) | Direction A, "Graphite" |
 | [`direction-b-air.html`](direction-b-air.html) | Direction B, "Air" |
 | [`contrast.mjs`](contrast.mjs) | WCAG 2.1 contrast of every text and UI pair in both directions and both themes (`node docs/design-draft/contrast.mjs`; exits 1 if a pair misses its target) |
-| [`shoot.mjs`](shoot.mjs) | Takes the screenshots (headless installed Edge): `node docs/design-draft/shoot.mjs <folder>` |
+| [`states.html`](states.html) | Control with nothing on air and on air, side by side (`?dir=a` or `b`, `&theme=dark` or `light`) |
+| [`shoot.mjs`](shoot.mjs) | Takes the screenshots (headless installed Edge) and checks the monitor alignment at 1280, 1440 and 1920 px: `node docs/design-draft/shoot.mjs <folder>` |
 | `fonts/` | The woff2 files the mockups use, with their licenses (SIL OFL 1.1) |
 
 Open a file in a browser. The black bar at the top switches between the screens (Control, Template
@@ -26,18 +27,41 @@ program, Lower thirds, Opener, Confidence, Sports), layers, the Guests source an
 
 These follow from UI_DIRECTION.md section 4 and the owner's decisions.
 
-- **Brand color `#0A9CC4`** fills exactly one thing: **TAKE** (with dark ink `#06141A` on it,
-  5.85:1). The logo mark uses it for its short top bar. As text or focus color on light
-  backgrounds it fails AA (3.20:1 on white), so text and links use **`#06779A`** in the light
-  theme (5.11:1 on white) and a lighter cyan in the dark theme (`#3CC3E8` / `#4FCBEE`).
+- **One meaning per color.** Brand blue `#0A9CC4` = the primary action: it fills **TAKE** (with
+  dark ink `#06141A` on it, 5.85:1) and the logo's short top bar, nothing else. Red = on air and
+  PANIC. Green = Preview / cued and healthy status (server running, outputs, automation on).
+  Amber = a problem that needs attention (an item running late or delayed, the firewall notice);
+  when Automation off is switched on it uses that same warning style. Everything else (selection,
+  "Next" markers, "changes on next take", the design box, timeline clips) is neutral.
+- **Brand as text or focus ring** (no longer used as text in the mockups): `#0A9CC4` fails AA on
+  light backgrounds (3.20:1 on white), so a focus ring uses **`#06779A`** in the light theme
+  (5.11:1 on white) and a lighter cyan in the dark theme (`#3CC3E8` / `#4FCBEE`).
 - **TAKE is the only filled button.** CUT is a neutral button next to it.
-- **PANIC** is outlined in the danger red while nothing is on air and becomes solid once anything
-  is on air (switch with "On air" / "Nothing on air" in the mockup bar).
-- **The on-air chip** sits in the top bar: a red "ON AIR · 5 layers" while something is in
-  Program, a quiet "Nothing on air" otherwise. Clicking it goes to Control.
-- **Tally colors stay reserved for status:** red = Program / on air, green = Preview / cued /
-  running. Always a dot with text next to it. No success green; no decoration in red or green.
-- **Amber** only for problems and "Automation off".
+- **PANIC** follows #28: a full-strength danger-red outline while nothing is on air, a filled
+  danger-red button (dark label in the dark theme, white in the light theme) once anything is on
+  air. Only the paint changes, never the size. [`states.html`](states.html) shows both states side
+  by side.
+- **The on-air chip** sits in the top bar: a red "ON AIR · 2 layers" while something is in
+  Program, a quiet "Nothing on air" otherwise. Clicking it goes to Control. It counts Program
+  layers on every screen, so the mock data keeps everything on air on Main program: the chip, the
+  screen tab or list, the Layers panel ("2 on air · 1 cued"), Preview / Program and the take
+  summary ("1 in · 1 updated") all show the same 2 layers on air and 1 cued. With nothing on air
+  they all read 0 on air, 3 cued, "3 in".
+- **Screen markers:** a screen (B's tabs, A's list) shows a red dot and a count only when it has
+  layers on air ("Main program ● 2", read out as "2 layers on air"); otherwise nothing.
+- **Monitors:** Preview and Program sit in one grid: a fixed-height header row (Play in / Play out
+  on Preview, the size on Program, vertically centered), then both monitors in one row, exactly
+  16:9 with the same width and height and the same top and bottom edges, then the transition row
+  spanning both: its left edge under Preview, TAKE's right edge under Program. The tally line is
+  drawn inside the monitor so it doesn't move the edges. `shoot.mjs` measures this at 1280, 1440
+  and 1920 px wide.
+- **Sidebar sections** are the app's sections today: Dashboard, Control, Templates, Sources,
+  Screens, Flows (Advanced mode only) and Polls, with Preferences at the bottom. Control is second,
+  per the owner's decision in UI_DIRECTION section 7 (today it's last).
+- **Status is a dot with text**, never color alone. No decoration in red or green.
+- **Small text meets AA with margin:** secondary text is at least 6.8:1 on every surface, key hints
+  (Ctrl+Enter, Shift+Esc, F1…) are at full strength and 11–11.5 px, and the take summary uses the
+  body text color.
 - **Neutral selection.** Selected items get a raised surface and a neutral marker, never cyan.
 - **Mono only for technical values:** addresses, ports, sizes, timecode, keys, hex colors.
 - **No shadows, no gradients.** Depth comes from surface steps; borders are `inset` lines. The
@@ -90,7 +114,7 @@ long show and friendlier for new users who start in Simple mode, while keeping t
 broadcast-tool rules (tally colors, one TAKE, PANIC always visible). It changes more: the shell,
 Control's layout and the type.
 
-- **Layout:** a labeled sidebar (icon and name, item counts) with the status card at its foot;
+- **Layout:** a labeled sidebar (icon and name) with the status card at its foot;
   every panel is a card with a 10 px gap on the canvas. Control puts the screens in a tab strip at
   the top (replacing the screens column), gives Preview / Program the full width, shows cues as a
   grid of buttons and the bound source's rows below, and the layers with the selected layer's
@@ -129,16 +153,17 @@ for large text and UI parts.
 |---|---|---|---|
 | Body text on panel | 15.00 | 17.92 | 4.5 |
 | Body text on canvas | 15.83 | 15.15 | 4.5 |
-| 12 px muted text on panel | 7.28 | 6.70 | 4.5 |
-| 12 px muted text on raised | 6.13 | 5.61 | 4.5 |
-| 12 px muted text on canvas | 7.68 | 5.67 | 4.5 |
+| 12 px muted text on panel | 8.92 | 8.34 | 4.5 |
+| 12 px muted text on raised | 7.52 | 6.99 | 4.5 |
+| 12 px muted text on canvas | 9.42 | 7.05 | 4.5 |
+| Secondary text in layer and cue rows (surface 2) | 8.37 | 7.71 | 4.5 |
 | Link / focus text (brand text) on panel | 8.59 | 5.11 | 4.5 |
-| TAKE label on brand fill | 5.85 | 5.85 | 4.5 |
+| TAKE label and its Ctrl+Enter hint on brand fill | 5.85 | 5.85 | 4.5 |
 | TAKE fill against its panel | 5.55 | 3.20 | 3 |
 | On-air chip text on program fill | 5.72 | 4.85 | 4.5 |
 | On-air chip fill against the top bar | 5.23 | 4.85 | 3 |
-| Outlined PANIC text and border on panel | 5.86 | 5.62 | 4.5 |
-| Filled PANIC label (on air) on danger fill | 6.41 | 5.62 | 4.5 |
+| Outlined PANIC text, Shift+Esc hint and border on panel | 5.86 | 5.62 | 4.5 |
+| Filled PANIC label and hint (on air) on danger fill | 6.41 | 5.62 | 4.5 |
 | Preview tally against panel | 8.98 | 4.80 | 3 |
 | Warning text on panel | 9.98 | 5.10 | 4.5 |
 | Input border (field line) against panel | 3.57 | 3.37 | 3 |
@@ -149,16 +174,17 @@ for large text and UI parts.
 |---|---|---|---|
 | Body text on panel | 15.58 | 18.57 | 4.5 |
 | Body text on canvas | 17.07 | 15.74 | 4.5 |
-| 12 px muted text on panel | 7.22 | 6.39 | 4.5 |
-| 12 px muted text on raised | 5.99 | 5.47 | 4.5 |
-| 12 px muted text on canvas | 7.92 | 5.42 | 4.5 |
+| 12 px muted text on panel | 9.27 | 8.05 | 4.5 |
+| 12 px muted text on raised | 7.69 | 6.89 | 4.5 |
+| 12 px muted text on canvas | 10.16 | 6.83 | 4.5 |
+| Secondary text in layer and cue rows (surface 2) | 8.60 | 7.42 | 4.5 |
 | Link / focus text (brand text) on panel | 9.28 | 5.11 | 4.5 |
-| TAKE label on brand fill | 5.85 | 5.85 | 4.5 |
+| TAKE label and its Ctrl+Enter hint on brand fill | 5.85 | 5.85 | 4.5 |
 | TAKE fill against its panel | 5.48 | 3.20 | 3 |
 | On-air chip text on program fill | 5.94 | 5.04 | 4.5 |
 | On-air chip fill against the top bar | 5.36 | 5.04 | 3 |
-| Outlined PANIC text and border on panel | 6.20 | 5.85 | 4.5 |
-| Filled PANIC label (on air) on danger fill | 6.87 | 5.85 | 4.5 |
+| Outlined PANIC text, Shift+Esc hint and border on panel | 6.20 | 5.85 | 4.5 |
+| Filled PANIC label and hint (on air) on danger fill | 6.87 | 5.85 | 4.5 |
 | Preview tally against panel | 9.18 | 4.98 | 3 |
 | Warning text on panel | 10.27 | 5.34 | 4.5 |
 | Input border (field line) against panel | 3.56 | 3.15 | 3 |

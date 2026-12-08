@@ -30,13 +30,13 @@
 }
 [data-theme="dark"] {
   --bg: #0c0f12; --s1: #141a1f; --s2: #1a2127; --s3: #222a31; --line: #28313a; --field: #66727c;
-  --text: #eef2f5; --muted: #9ca8b1; --faint: #66727c; --brand-text: #4fcbee;
+  --text: #eef2f5; --muted: #b3bec6; --faint: #66727c; --brand-text: #4fcbee;
   --program: #ff4d4d; --program-ink: #0c0d11; --preview: #34d583; --warning: #f6bd4a; --danger: #f47076;
   --checker-a: #11171c; --checker-b: #1f272e; --hover: #ffffff0f; --brand-soft: #0a9cc426;
 }
 [data-theme="light"] {
   --bg: #e8edf0; --s1: #ffffff; --s2: #f3f6f8; --s3: #e9eef1; --line: #d4dce1; --field: #86939b;
-  --text: #0e1417; --muted: #53616a; --faint: #86939b; --brand-text: #06779a;
+  --text: #0e1417; --muted: #45525a; --faint: #86939b; --brand-text: #06779a;
   --program: #d42a2a; --program-ink: #ffffff; --preview: #13804a; --warning: #965f00; --danger: #bf2a30;
   --checker-a: #eef2f4; --checker-b: #dbe2e6; --hover: #0e14170a; --brand-soft: #0a9cc41f;
 }
@@ -75,7 +75,7 @@ body:not(.chrome-on) .chrome { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 7px; height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; color: var(--muted); background: var(--s1); }
 .chip.onair { background: var(--program); color: var(--program-ink); font-weight: 700; letter-spacing: .03em; padding: 0 var(--s-4); }
 .chip.onair .pulse { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-[data-air="off"] .chip.onair { display: none; }
+[data-air="off"] .chip.onair, [data-air="off"] .air-on, [data-air="on"] .air-off { display: none; }
 [data-air="on"] .chip.idle { display: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
 .dot.pv { background: var(--preview); } .dot.pg { background: var(--program); } .dot.warn { background: var(--warning); }
@@ -90,7 +90,6 @@ body:not(.chrome-on) .chrome { display: none; }
 .side .grow { flex: 1; }
 .side .status { display: flex; flex-direction: column; gap: 6px; padding: var(--s-3); border-radius: var(--r-3); background: var(--s1); font-size: var(--fs-sm); color: var(--muted); }
 .side .status span { display: flex; align-items: center; gap: 8px; }
-.side .status .amber { color: var(--warning); }
 
 .main { min-width: 0; min-height: 0; overflow: hidden; padding: 0 var(--s-4) var(--s-4) 0; }
 .screen { display: none; height: 100%; }
@@ -110,13 +109,12 @@ body:not(.chrome-on) .chrome { display: none; }
 .btn.panic { color: var(--danger); background: none; box-shadow: inset 0 0 0 1.5px var(--danger); font-weight: 700; letter-spacing: .03em; }
 [data-air="on"] .btn.panic { background: var(--danger); color: #0c0d11; box-shadow: none; }
 [data-theme="light"][data-air="on"] .btn.panic { color: #fff; }
-.kbd { font: 500 10.5px var(--mono); opacity: .7; }
+.kbd { font: 500 11.5px var(--mono); }
 .switch { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--muted); font-weight: 500; }
 .switch i { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--field); }
 .switch i::after { content: ""; position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
 .switch.on i { background: var(--text); box-shadow: none; }
 .switch.on i::after { left: 18px; background: var(--s1); }
-.switch.amber { color: var(--warning); }
 .seg { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--s2); }
 .seg button { height: calc(var(--ctl) - 6px); padding: 0 var(--s-3); border-radius: var(--r-pill); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
 .seg button.on { background: var(--s1); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
@@ -126,11 +124,11 @@ body:not(.chrome-on) .chrome { display: none; }
 /* ---- Monitors / graphics ---------------------------------------------------------------------- */
 .monitor { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-2); overflow: hidden;
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 18px 18px; }
-.monitor.pgm { box-shadow: 0 0 0 2px var(--program); }
-.monitor.pvw { box-shadow: 0 0 0 2px var(--preview); }
-[data-air="off"] .monitor.pgm { box-shadow: 0 0 0 1px var(--line); }
+.monitor.pgm { outline: 2px solid var(--program); outline-offset: -2px; }
+.monitor.pvw { outline: 2px solid var(--preview); outline-offset: -2px; }
+[data-air="off"] .monitor.pgm { outline: 1px solid var(--line); outline-offset: -1px; }
 [data-air="off"] .monitor.pgm .gfx { display: none; }
-.mon-h { display: flex; align-items: center; gap: var(--s-2); padding: 0 2px 8px; font-size: var(--fs-sm); }
+.mon-h { display: flex; align-items: center; gap: var(--s-2); height: 36px; font-size: var(--fs-sm); }
 .mon-h b { font-weight: 700; letter-spacing: .05em; font-size: var(--fs-label); }
 .l3 { position: absolute; left: 7%; bottom: 14%; display: flex; flex-direction: column; container-type: inline-size; width: 42%; }
 .l3 .n { align-self: flex-start; padding: .45em .8em .3em; background: #101216; color: #fff; font: 600 clamp(9px, 2.2cqw + 4px, 20px)/1.1 var(--font); border-left: 4px solid #f5b83d; }
@@ -143,33 +141,37 @@ body:not(.chrome-on) .chrome { display: none; }
 .tabs-s { display: flex; gap: 4px; }
 .tabs-s button { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-pill); color: var(--muted); font-weight: 500; }
 .tabs-s button.on { background: var(--s3); color: var(--text); font-weight: 600; }
+.tabs-s .n { display: inline-flex; align-items: center; gap: 5px; font: 500 12px var(--mono); color: var(--text); }
 .vsep { width: 1px; height: 20px; background: var(--line); margin: 0 var(--s-1); }
 .stagecard { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-4) var(--s-5); }
-.mons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); }
-.deck { display: flex; align-items: center; gap: var(--s-3); padding-top: var(--s-2); }
+.mons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 36px auto auto; column-gap: var(--s-5); row-gap: var(--s-2); }
+.mons .monitor { width: 100%; }
+.deck { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-3); }
 .take-xl { height: 60px; min-width: 180px; font-size: 18px; letter-spacing: .08em; }
 .cut-xl { height: 60px; min-width: 100px; font-size: 14px; letter-spacing: .08em; }
-.summary { display: inline-flex; gap: 6px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
+.summary { display: inline-flex; gap: 6px; align-items: center; font-size: var(--fs-md); color: var(--text); }
 .summary b { color: var(--text); font-weight: 600; }
 .right { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; grid-row: 2 / 4; grid-column: 2; }
 .layer { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s-3); margin: 0 var(--s-2) 4px; padding: 10px var(--s-3); border-radius: var(--r-2); background: var(--s2); }
 .layer.onair { box-shadow: inset 3px 0 0 var(--program); }
 .layer.cued { box-shadow: inset 3px 0 0 var(--preview); }
-[data-air="off"] .layer.onair { box-shadow: none; }
-[data-air="off"] .layer.onair .dot { background: var(--faint); }
+[data-air="off"] .layer.onair { box-shadow: inset 3px 0 0 var(--preview); }
+[data-air="off"] .layer.onair .dot { background: var(--preview); }
+.strap { position: absolute; left: 2px; right: 2px; bottom: 3%; display: flex; align-items: center; gap: .6em; height: 7%; padding: 0 3%; background: #101216e6; color: #fff; font: 600 clamp(6px, .8vw, 11px)/1 var(--font); }
+.strap b { padding: .25em .5em; background: #f5b83d; color: #111; letter-spacing: .08em; }
 .layer .nm div:first-child { font-weight: 600; }
 .layer .nm div:last-child { font-size: var(--fs-sm); color: var(--muted); }
-.layer .note { color: var(--brand-text) !important; }
+.layer .note { color: var(--text) !important; font-weight: 500; }
 .layer .acts { display: flex; gap: 6px; align-items: center; }
-.hk { font: 500 10.5px var(--mono); padding: 2px 6px; border-radius: 5px; background: var(--s3); color: var(--muted); }
+.hk { font: 500 11.5px var(--mono); padding: 2px 6px; border-radius: 5px; background: var(--s3); color: var(--muted); }
 .strip { grid-column: 1; display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--gap); }
 .cuegrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-2); padding: 0 var(--s-4) var(--s-4); }
 .cuebtn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--s-3); border-radius: var(--r-2); background: var(--s2); text-align: left; min-height: 74px; }
 .cuebtn b { font-weight: 600; }
 .cuebtn span { font-size: var(--fs-sm); color: var(--muted); }
-.cuebtn.next { box-shadow: inset 0 0 0 1.5px var(--brand-text); }
+.cuebtn.next { box-shadow: inset 0 0 0 1.5px var(--field); }
 .cuebtn .top { display: flex; width: 100%; align-items: center; gap: 6px; }
-.badge { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; padding: 2px 7px; border-radius: var(--r-pill); color: var(--brand-text); background: var(--brand-soft); }
+.badge { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; padding: 2px 7px; border-radius: var(--r-pill); color: var(--text); background: var(--s3); }
 .srcrow { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4) var(--s-4); }
 .srcrow .val { flex: 1; min-width: 0; padding: var(--s-3); border-radius: var(--r-2); background: var(--s2); }
 .srcrow .val div:first-child { font-weight: 600; }
@@ -196,7 +198,7 @@ body:not(.chrome-on) .chrome { display: none; }
 .fchip .k { font: 400 11px var(--mono); color: var(--muted); }
 .canvas { display: grid; place-items: center; position: relative; padding: var(--s-5); grid-column: 2; grid-row: 2; }
 .canvas .monitor { width: min(100%, 640px); box-shadow: 0 0 0 1px var(--line); }
-.design-box { position: absolute; left: 6%; bottom: 10%; width: 46%; height: 26%; outline: 1.5px dashed var(--brand-text); outline-offset: 4px; border-radius: 3px; }
+.design-box { position: absolute; left: 6%; bottom: 10%; width: 46%; height: 26%; outline: 1.5px dashed var(--muted); outline-offset: 4px; border-radius: 3px; }
 .floatbar { position: absolute; top: var(--s-4); left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--s2); }
 .lower { grid-column: 2; grid-row: 3; display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
 .tabs { display: flex; gap: 4px; padding: var(--s-2) var(--s-3) 0; }
@@ -211,7 +213,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
 .tl .tracks { position: relative; display: flex; flex-direction: column; gap: 0; border-radius: var(--r-2); background: var(--s2); }
 .tl .tracks div { position: relative; height: 26px; }
 .clip { position: absolute; top: 5px; height: 16px; border-radius: var(--r-pill); background: var(--s3); box-shadow: inset 0 0 0 1px var(--field); }
-.clip.in { background: var(--brand-soft); box-shadow: inset 0 0 0 1.5px var(--brand-text); }
+.clip.in { background: color-mix(in srgb, var(--text) 22%, var(--s2)); box-shadow: inset 0 0 0 1.5px var(--muted); }
 .playhead { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--text); }
 .prop { display: grid; grid-template-columns: 1fr 140px; align-items: center; gap: var(--s-2); padding: 6px var(--s-4); }
 .prop .input { width: 100%; height: 32px; }
@@ -237,14 +239,14 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
 .item.done .t div:first-child { text-decoration: line-through; text-decoration-color: var(--faint); }
 .item.now { background: var(--s3); }
 .item.now .btn { background: var(--s1); }
-.item.next { box-shadow: inset 0 0 0 1.5px var(--brand-text); }
+.item.next { box-shadow: inset 0 0 0 1.5px var(--field); }
 .item .t div:first-child { font-weight: 600; }
 .item .t div:last-child { font-size: var(--fs-sm); color: var(--muted); }
 .item .time { display: flex; flex-direction: column; }
 .item .time span:last-child { font-size: 11px; color: var(--muted); }
 .pill { justify-self: start; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 9px; border-radius: var(--r-pill); background: var(--s3); color: var(--muted); }
 .pill.now { background: var(--text); color: var(--s1); }
-.pill.next { background: var(--brand-soft); color: var(--brand-text); }
+.pill.next { background: var(--s1); color: var(--text); box-shadow: inset 0 0 0 1px var(--field); }
 .pill.delayed { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
 .grip { color: var(--faint); }
 .acts { display: flex; gap: 6px; justify-content: flex-end; }
@@ -320,7 +322,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
     <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="word">kinetra</span></span>
     <button class="project"><span class="av">EN</span>Evening News <svg class="i" style="width:16px;height:16px"><use href="#chev"/></svg></button>
     <span class="spacer"></span>
-    <span class="chip onair"><span class="pulse"></span>ON AIR · 5 layers</span>
+    <span class="chip onair"><span class="pulse"></span>ON AIR · 2 layers</span>
     <span class="chip idle"><span class="dot"></span>Nothing on air</span>
     <span class="chip"><span class="dot pv"></span><span class="mono">192.168.1.42:7770</span></span>
     <button class="iconbtn" aria-label="Copy output URL"><svg class="i"><use href="#copy"/></svg></button>
@@ -330,9 +332,9 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
   <nav class="side" aria-label="Pages">
     <button><svg class="i"><use href="#home"/></svg>Dashboard</button>
     <button data-nav="control"><svg class="i"><use href="#radio"/></svg>Control</button>
-    <button data-nav="editor"><svg class="i"><use href="#tpl"/></svg>Templates<span class="n">14</span></button>
-    <button data-nav="rundown"><svg class="i"><use href="#db"/></svg>Sources<span class="n">6</span></button>
-    <button><svg class="i"><use href="#mon"/></svg>Screens<span class="n">5</span></button>
+    <button data-nav="editor"><svg class="i"><use href="#tpl"/></svg>Templates</button>
+    <button data-nav="rundown"><svg class="i"><use href="#db"/></svg>Sources</button>
+    <button><svg class="i"><use href="#mon"/></svg>Screens</button>
     <button><svg class="i"><use href="#flow"/></svg>Flows</button>
     <button><svg class="i"><use href="#poll"/></svg>Polls</button>
     <span class="grow"></span>
@@ -340,7 +342,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
     <div class="status">
       <span><span class="dot pv"></span>Server running</span>
       <span><span class="dot pv"></span>Outputs 2 of 2</span>
-      <span class="amber"><span class="dot warn"></span>Automation off</span>
+      <span><span class="dot pv"></span>Automation on</span>
       <span><svg class="i" style="width:14px;height:14px"><use href="#cloud"/></svg>Backed up 2:02 PM</span>
     </div>
   </nav>
@@ -351,37 +353,33 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
       <div class="ctl">
         <div class="bar">
           <div class="tabs-s">
-            <button class="on"><span class="dot pg"></span>Main program</button>
-            <button><span class="dot"></span>Lower thirds</button>
-            <button><span class="dot pg"></span>Opener</button>
-            <button><span class="dot"></span>Confidence</button>
-            <button><span class="dot pg"></span>Sports</button>
+            <button class="on" aria-label="Main program, 2 layers on air">Main program<span class="n air-on" title="2 layers on air"><span class="dot pg"></span>2</span></button>
+            <button>Lower thirds</button>
+            <button>Opener</button>
+            <button>Confidence</button>
+            <button>Sports</button>
           </div>
           <span class="spacer"></span>
           <span class="switch on"><i></i>Studio</span>
           <span class="vsep"></span>
-          <span class="switch amber"><i></i>Automation off</span>
+          <span class="switch"><i></i>Automation off</span>
           <button class="btn line"><svg class="i"><use href="#erase"/></svg>Clear</button>
           <button class="btn panic">PANIC <span class="kbd">Shift+Esc</span></button>
         </div>
 
         <div class="card stagecard">
           <div class="mons">
-            <div>
-              <div class="mon-h"><span class="dot pv"></span><b>PREVIEW</b><span class="spacer"></span><button class="btn sm ghost">Play in</button><button class="btn sm ghost">Play out</button></div>
-              <div class="monitor pvw"><span class="bug">LIVE</span><div class="l3"><span class="n">Ada Lovelace</span><span class="t">Mathematician, first programmer</span></div></div>
-            </div>
-            <div>
-              <div class="mon-h"><span class="dot pg"></span><b>PROGRAM</b><span class="spacer"></span><span class="muted mono">1920 × 1080</span></div>
-              <div class="monitor pgm"><div class="gfx"><span class="bug">LIVE</span><div class="l3"><span class="n">Grace Hopper</span><span class="t">Rear Admiral, computer scientist</span></div></div></div>
-            </div>
-          </div>
+            <div class="mon-h"><span class="dot pv"></span><b>PREVIEW</b><span class="spacer"></span><button class="btn sm">Play in</button><button class="btn sm">Play out</button></div>
+            <div class="mon-h"><span class="dot pg air-on"></span><span class="dot air-off"></span><b>PROGRAM</b><span class="spacer"></span><span class="mono">1920 × 1080</span></div>
+            <div class="monitor pvw"><span class="bug">LIVE</span><div class="l3" style="bottom:16%"><span class="n">Ada Lovelace</span><span class="t">Mathematician, first programmer</span></div><div class="strap"><b>BREAKING</b>Markets close higher</div></div>
+            <div class="monitor pgm"><div class="gfx"><span class="bug">LIVE</span><div class="l3"><span class="n">Grace Hopper</span><span class="t">Rear Admiral, computer scientist</span></div></div></div>
           <div class="deck">
             <div class="seg"><button>Cut</button><button class="on">Auto</button><button>Crossfade</button></div>
-            <span class="summary"><b>1</b> in · <b>1</b> out · <b>1</b> updated</span>
+            <span class="summary air-on">1 in · 1 updated</span><span class="summary air-off">3 in</span>
             <span class="spacer"></span>
             <button class="btn line cut-xl">CUT</button>
             <button class="btn take take-xl">TAKE <span class="kbd">Ctrl+Enter</span></button>
+          </div>
           </div>
         </div>
 
@@ -412,9 +410,9 @@ pre .ln { color: var(--faint); display: inline-block; width: 22px; }
 
         <div class="right">
           <div class="card" style="flex:1">
-            <div class="card-h"><h3>Layers</h3><span class="muted" style="font-size:var(--fs-sm)">2 on air · 1 cued</span></div>
-            <div class="layer onair"><span class="dot pg"></span><div class="nm"><div>LIVE bug</div><div>LIVE corner bug</div></div><div class="acts"><span class="hk">F1</span><button class="btn sm">Clear</button></div></div>
-            <div class="layer onair"><span class="dot pg"></span><div class="nm"><div>Guest lower third</div><div class="note">Changes on next take</div></div><div class="acts"><span class="hk">F2</span><button class="btn sm">Clear</button></div></div>
+            <div class="card-h"><h3>Layers</h3><span class="muted air-on" style="font-size:var(--fs-sm)">2 on air · 1 cued</span><span class="muted air-off" style="font-size:var(--fs-sm)">0 on air · 3 cued</span></div>
+            <div class="layer onair"><span class="dot pg"></span><div class="nm"><div>LIVE bug</div><div><span class="air-on">On air</span><span class="air-off">Cued in Preview</span></div></div><div class="acts"><span class="hk">F1</span><button class="btn sm"><span class="air-on">Clear</span><span class="air-off">Uncue</span></button></div></div>
+            <div class="layer onair"><span class="dot pg"></span><div class="nm"><div>Guest lower third</div><div><span class="note air-on">On air · changes on next take</span><span class="air-off">Cued in Preview</span></div></div><div class="acts"><span class="hk">F2</span><button class="btn sm"><span class="air-on">Clear</span><span class="air-off">Uncue</span></button></div></div>
             <div class="layer cued"><span class="dot pv"></span><div class="nm"><div>Breaking strap</div><div>Cued in Preview</div></div><div class="acts"><span class="hk">F3</span><button class="btn sm">Uncue</button></div></div>
             <div class="sect">Guest lower third</div>
             <div class="prop"><span>Name</span><span class="input">Grace Hopper</span></div>

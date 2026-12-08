@@ -29,13 +29,13 @@
 }
 [data-theme="dark"] {
   --bg: #111214; --s1: #17181b; --s2: #1d1e22; --s3: #25272b; --line: #2d2f34; --field: #6c7077;
-  --text: #ecece9; --muted: #a3a6ac; --faint: #6f7278; --brand-text: #3cc3e8;
+  --text: #ecece9; --muted: #b5b8bd; --faint: #6f7278; --brand-text: #3cc3e8;
   --program: #ff4545; --program-ink: #0c0d11; --preview: #2fd27a; --warning: #f5b83d; --danger: #f2676d;
   --checker-a: #15161a; --checker-b: #24262c; --hover: #ffffff0d;
 }
 [data-theme="light"] {
   --bg: #ececea; --s1: #ffffff; --s2: #f6f6f4; --s3: #ebebe8; --line: #dadad6; --field: #8a8c90;
-  --text: #16171a; --muted: #595c62; --faint: #8b8e93; --brand-text: #06779a;
+  --text: #16171a; --muted: #4b4e54; --faint: #8b8e93; --brand-text: #06779a;
   --program: #d92b2b; --program-ink: #ffffff; --preview: #16834a; --warning: #9a6200; --danger: #c42b31;
   --checker-a: #e6e6e3; --checker-b: #d2d2ce; --hover: #0000000a;
 }
@@ -72,7 +72,7 @@ body:not(.chrome-on) .chrome { display: none; }
 .spacer { flex: 1; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: var(--ctl-sm); padding: 0 var(--s-2); border-radius: var(--r-1); font-size: var(--fs-sm); white-space: nowrap; color: var(--muted); }
 .chip.onair { background: var(--program); color: var(--program-ink); font-weight: 600; letter-spacing: .02em; }
-[data-air="off"] .chip.onair { display: none; }
+[data-air="off"] .chip.onair, [data-air="off"] .air-on, [data-air="on"] .air-off { display: none; }
 [data-air="on"] .chip.idle { display: none; }
 .chip.idle { box-shadow: inset 0 0 0 1px var(--line); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
@@ -91,7 +91,6 @@ body:not(.chrome-on) .chrome { display: none; }
 .main { min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 .statusbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-4); padding: 0 var(--s-3); background: var(--s1); border-top: 1px solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
 .statusbar span { display: inline-flex; align-items: center; gap: 6px; }
-.statusbar .amber { color: var(--warning); }
 
 /* ---- Controls --------------------------------------------------------------------------------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-2); background: var(--s3); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; white-space: nowrap; }
@@ -103,13 +102,12 @@ body:not(.chrome-on) .chrome { display: none; }
 .btn.panic { color: var(--danger); background: none; box-shadow: inset 0 0 0 1px var(--danger); font-weight: 600; }
 [data-air="on"] .btn.panic { background: var(--danger); color: #0c0d11; box-shadow: none; }
 [data-theme="light"][data-air="on"] .btn.panic { color: #fff; }
-.kbd { font: 500 10px var(--mono); opacity: .75; }
+.kbd { font: 500 11px var(--mono); }
 .switch { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-md); color: var(--muted); }
 .switch i { position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--field); }
 .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
 .switch.on i { background: var(--text); box-shadow: none; }
 .switch.on i::after { left: 15px; background: var(--s1); }
-.switch.amber { color: var(--warning); }
 .seg { display: inline-flex; padding: 2px; border-radius: var(--r-2); background: var(--s2); box-shadow: inset 0 0 0 1px var(--line); }
 .seg button { height: calc(var(--ctl) - 4px); padding: 0 var(--s-3); border-radius: var(--r-1); color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
 .seg button.on { background: var(--s3); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
@@ -122,11 +120,11 @@ body:not(.chrome-on) .chrome { display: none; }
 /* ---- Monitors / graphics ---------------------------------------------------------------------- */
 .monitor { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-2); overflow: hidden;
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 16px 16px; }
-.monitor.pgm { box-shadow: 0 0 0 2px var(--program); }
-.monitor.pvw { box-shadow: 0 0 0 2px var(--preview); }
-[data-air="off"] .monitor.pgm { box-shadow: 0 0 0 1px var(--line); }
+.monitor.pgm { outline: 2px solid var(--program); outline-offset: -2px; }
+.monitor.pvw { outline: 2px solid var(--preview); outline-offset: -2px; }
+[data-air="off"] .monitor.pgm { outline: 1px solid var(--line); outline-offset: -1px; }
 [data-air="off"] .monitor.pgm .gfx { display: none; }
-.mon-h { display: flex; align-items: center; gap: var(--s-2); margin-bottom: 6px; font-size: var(--fs-sm); }
+.mon-h { display: flex; align-items: center; gap: var(--s-2); height: 30px; font-size: var(--fs-sm); }
 .mon-h b { font-weight: 600; letter-spacing: .06em; font-size: var(--fs-label); }
 .l3 { position: absolute; left: 7%; bottom: 14%; display: flex; flex-direction: column; container-type: inline-size; width: 42%; }
 .l3 .n { align-self: flex-start; padding: .45em .8em .3em; background: #101216; color: #fff; font: 600 clamp(9px, 2.2cqw + 4px, 20px)/1.1 var(--font); border-left: 4px solid #f5b83d; }
@@ -145,22 +143,23 @@ body:not(.chrome-on) .chrome { display: none; }
 .scr.sel { background: var(--s3); box-shadow: inset 2px 0 0 var(--text); }
 [data-air="off"] .scr .dot.pg { background: var(--faint); }
 .center { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); min-width: 0; overflow: hidden; }
-.mons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
-.transport { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); }
+.mons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 30px auto auto; column-gap: var(--s-4); row-gap: 6px; }
+.mons .monitor { width: 100%; }
+.transport { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
 .take-xl { height: 64px; min-width: 168px; font-size: 18px; letter-spacing: .08em; border-radius: var(--r-3); }
 .cut-xl { height: 64px; min-width: 96px; font-size: 14px; letter-spacing: .08em; border-radius: var(--r-3); }
-.summary { font-size: var(--fs-sm); color: var(--muted); }
+.summary { font-size: var(--fs-md); color: var(--text); }
 .side { border-left: 1px solid var(--line); background: var(--s1); overflow: hidden; display: flex; flex-direction: column; }
 .row { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 6px var(--s-3); border-bottom: 1px solid var(--line); }
 .row .nm { flex: 1; min-width: 0; }
 .row .nm div:last-child { font-size: var(--fs-sm); color: var(--muted); }
-.row .note { font-size: var(--fs-sm); color: var(--brand-text); }
-.hk { font: 500 10px var(--mono); padding: 1px 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+.row .note { font-size: var(--fs-sm); color: var(--text) !important; }
+.hk { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .cue { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-3); border-bottom: 1px solid var(--line); }
 .cue .nm { flex: 1; }
 .cue .nm div:last-child { font-size: var(--fs-sm); color: var(--muted); }
-.cue.next { box-shadow: inset 2px 0 0 var(--brand-text); }
-.badge { font-size: 10px; font-weight: 600; letter-spacing: .06em; padding: 1px 5px; border-radius: 3px; color: var(--brand-text); box-shadow: inset 0 0 0 1px currentColor; }
+.cue.next { box-shadow: inset 2px 0 0 var(--text); }
+.badge { font-size: 10px; font-weight: 600; letter-spacing: .06em; padding: 1px 5px; border-radius: 3px; color: var(--text); box-shadow: inset 0 0 0 1px var(--field); }
 .src { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
 .src .nm { flex: 1; min-width: 0; }
 .src .nm div:last-child { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -180,7 +179,7 @@ body:not(.chrome-on) .chrome { display: none; }
 .work { grid-column: 2; grid-row: 2; display: grid; grid-template-rows: 1fr 1fr; min-height: 0; }
 .stage { display: grid; place-items: center; padding: var(--s-4); background: var(--bg); position: relative; }
 .stage .monitor { width: min(100%, 620px); }
-.design-box { position: absolute; left: 6%; bottom: 10%; width: 46%; height: 26%; outline: 1px dashed var(--brand-text); outline-offset: 4px; }
+.design-box { position: absolute; left: 6%; bottom: 10%; width: 46%; height: 26%; outline: 1px dashed var(--muted); outline-offset: 4px; }
 .code { display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--s1); min-height: 0; }
 .tabs { display: flex; align-items: flex-end; gap: 2px; height: 36px; padding: 0 var(--s-2); border-bottom: 1px solid var(--line); }
 .tabs button { height: 30px; padding: 0 var(--s-3); border-radius: var(--r-2) var(--r-2) 0 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
@@ -194,13 +193,13 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
 .tl-names div { height: 28px; display: flex; align-items: center; padding: 0 var(--s-3); color: var(--muted); border-bottom: 1px solid var(--line); }
 .tl-track { position: relative; border-left: 1px solid var(--line); background: repeating-linear-gradient(90deg, transparent 0 59px, var(--line) 59px 60px); }
 .clip { position: absolute; height: 18px; border-radius: 3px; background: var(--s3); box-shadow: inset 0 0 0 1px var(--field); }
-.clip.in { background: color-mix(in srgb, var(--brand) 28%, var(--s3)); box-shadow: inset 0 0 0 1px var(--brand-text); }
+.clip.in { background: color-mix(in srgb, var(--text) 22%, var(--s3)); box-shadow: inset 0 0 0 1px var(--muted); }
 .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); }
 .prop { display: grid; grid-template-columns: 1fr 132px; align-items: center; gap: var(--s-2); padding: 6px var(--s-3); }
 .prop .input { width: 100%; }
 .fields-card { border-radius: var(--r-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); flex: 1; min-height: 0; }
 .fields-card .panel-h .label { flex: none; }
-.note-s { flex: 1; font-size: var(--fs-sm); color: var(--brand-text); }
+.note-s { flex: 1; font-size: var(--fs-sm); color: var(--text); }
 .fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3) var(--s-4); padding: var(--s-3); }
 .fgrid label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
 .fgrid .input { width: 100%; height: 32px; font-size: var(--fs-md); }
@@ -221,10 +220,10 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
 .rrow .t div:last-child { font-size: var(--fs-sm); color: var(--muted); }
 .rrow.done { color: var(--muted); }
 .rrow.now { background: var(--s2); box-shadow: inset 3px 0 0 var(--text); }
-.rrow.next { box-shadow: inset 3px 0 0 var(--brand-text); }
+.rrow.next { box-shadow: inset 3px 0 0 var(--field); }
 .st-chip { justify-self: start; font-size: 10px; font-weight: 600; letter-spacing: .06em; padding: 2px 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .st-chip.now { background: var(--text); color: var(--s1); box-shadow: none; }
-.st-chip.next { color: var(--brand-text); box-shadow: inset 0 0 0 1px currentColor; }
+.st-chip.next { color: var(--text); box-shadow: inset 0 0 0 1px var(--field); }
 .st-chip.delayed { color: var(--warning); box-shadow: inset 0 0 0 1px currentColor; }
 .grip { color: var(--faint); }
 .acts { display: flex; gap: 4px; justify-content: flex-end; }
@@ -253,7 +252,11 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
 .callout { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--r-3); box-shadow: inset 0 0 0 1px var(--warning); color: var(--text); margin-top: var(--s-3); }
 .callout svg { color: var(--warning); margin-top: 2px; }
 .addr { display: flex; gap: var(--s-2); align-items: center; }
-[data-air="off"] .row .dot.pg, [data-air="off"] .mon-h .dot.pg { background: var(--faint); }
+[data-air="off"] .mon-h .dot.pg { background: var(--faint); }
+[data-air="off"] .row .dot.pg { background: var(--preview); }
+.strap { position: absolute; left: 2px; right: 2px; bottom: 3%; display: flex; align-items: center; gap: .6em; height: 7%; padding: 0 3%; background: #101216e6; color: #fff; font: 600 clamp(6px, .8vw, 11px)/1 var(--font); }
+.strap b { padding: .25em .5em; background: #f5b83d; color: #111; letter-spacing: .08em; }
+[data-air="off"] .scr .thumb .l3 { display: none; }
 </style>
 </head>
 <body class="chrome-on">
@@ -301,7 +304,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
     <span class="vsep"></span>
     <button class="project">Evening News <svg class="i"><use href="#chev"/></svg></button>
     <span class="spacer"></span>
-    <span class="chip onair">ON AIR · 5 layers</span>
+    <span class="chip onair">ON AIR · 2 layers</span>
     <span class="chip idle">Nothing on air</span>
     <span class="chip"><svg class="i" style="width:14px;height:14px"><use href="#cloud"/></svg>Backed up 2:02 PM</span>
     <span class="chip"><span class="dot pv"></span><span class="mono">LAN 192.168.1.42:7770</span></span>
@@ -334,41 +337,36 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
           <div class="seg"><button>Grid</button><button class="on">Single</button></div>
           <span class="spacer"></span>
           <button class="btn"><svg class="i"><use href="#erase"/></svg>Clear screen</button>
-          <span class="switch amber"><i></i>Automation off</span>
+          <span class="switch"><i></i>Automation off</span>
           <button class="btn panic"><svg class="i"><use href="#alert"/></svg>PANIC <span class="kbd">Shift+Esc</span></button>
         </div>
 
         <aside class="screens">
           <div class="panel-h"><span class="label">Screens</span><button class="iconbtn" aria-label="New screen"><svg class="i"><use href="#plus"/></svg></button></div>
-          <div class="scr sel"><div class="thumb"><div class="l3" style="width:60%"><span class="n" style="font-size:5px;border-left-width:2px">Grace Hopper</span><span class="t" style="font-size:4px">Rear Admiral</span></div></div><div><div class="nm">Main program</div><div class="meta"><span class="dot pg"></span>2 on air</div></div></div>
-          <div class="scr"><div class="thumb"></div><div><div class="nm">Lower thirds</div><div class="meta"><span class="dot"></span>0 on air</div></div></div>
-          <div class="scr"><div class="thumb dark"></div><div><div class="nm">Opener</div><div class="meta"><span class="dot pg"></span>1 on air</div></div></div>
-          <div class="scr"><div class="thumb dark"></div><div><div class="nm">Confidence</div><div class="meta"><span class="dot"></span>0 on air</div></div></div>
-          <div class="scr"><div class="thumb"></div><div><div class="nm">Sports</div><div class="meta"><span class="dot pg"></span>2 on air</div></div></div>
+          <div class="scr sel"><div class="thumb"><div class="l3" style="width:60%"><span class="n" style="font-size:5px;border-left-width:2px">Grace Hopper</span><span class="t" style="font-size:4px">Rear Admiral</span></div></div><div><div class="nm">Main program</div><div class="meta"><span class="air-on"><span class="dot pg" style="display:inline-block;margin-right:6px"></span>2 on air</span><span class="air-off">Nothing on air</span></div></div></div>
+          <div class="scr"><div class="thumb"></div><div><div class="nm">Lower thirds</div><div class="meta">Nothing on air</div></div></div>
+          <div class="scr"><div class="thumb dark"></div><div><div class="nm">Opener</div><div class="meta">Nothing on air</div></div></div>
+          <div class="scr"><div class="thumb dark"></div><div><div class="nm">Confidence</div><div class="meta">Nothing on air</div></div></div>
+          <div class="scr"><div class="thumb"></div><div><div class="nm">Sports</div><div class="meta">Nothing on air</div></div></div>
         </aside>
 
         <div class="center">
           <div class="mons">
-            <div>
-              <div class="mon-h"><span class="dot pv"></span><b>PREVIEW</b><span class="muted">Main program</span></div>
-              <div class="monitor pvw"><span class="bug">LIVE</span><div class="l3"><span class="n">Ada Lovelace</span><span class="t">Mathematician, first programmer</span></div></div>
-            </div>
-            <div>
-              <div class="mon-h"><span class="dot pg"></span><b>PROGRAM</b><span class="muted">Main program</span></div>
-              <div class="monitor pgm"><div class="gfx"><span class="bug">LIVE</span><div class="l3"><span class="n">Grace Hopper</span><span class="t">Rear Admiral, computer scientist</span></div></div></div>
-            </div>
-          </div>
+            <div class="mon-h"><span class="dot pv"></span><b>PREVIEW</b><span class="spacer"></span><button class="btn sm">Play in</button><button class="btn sm">Play out</button></div>
+            <div class="mon-h"><span class="dot pg"></span><b>PROGRAM</b><span class="spacer"></span><span class="mono">1920 × 1080</span></div>
+            <div class="monitor pvw"><span class="bug">LIVE</span><div class="l3" style="bottom:16%"><span class="n">Ada Lovelace</span><span class="t">Mathematician, first programmer</span></div><div class="strap"><b>BREAKING</b>Markets close higher</div></div>
+            <div class="monitor pgm"><div class="gfx"><span class="bug">LIVE</span><div class="l3"><span class="n">Grace Hopper</span><span class="t">Rear Admiral, computer scientist</span></div></div></div>
           <div class="transport">
             <div class="seg"><button>Cut</button><button class="on">Auto</button><button>Crossfade</button></div>
             <span class="input mono" style="width:84px;white-space:nowrap">300 ms</span>
-            <span class="summary">1 in · 1 out · 1 updated</span>
+            <span class="summary air-on">1 in · 1 updated</span><span class="summary air-off">3 in</span>
             <span class="spacer"></span>
-            <button class="btn">Play in</button>
             <button class="btn cut-xl">CUT</button>
             <button class="btn take take-xl">TAKE <span class="kbd">Ctrl+Enter</span></button>
           </div>
+          </div>
           <div class="fields-card">
-            <div class="panel-h"><span class="label">Guest lower third</span><span class="note-s">Changes on next take</span><div class="seg"><button class="on">On take</button><button>Immediate</button></div></div>
+            <div class="panel-h"><span class="label">Guest lower third</span><span class="note-s air-on">Changes on next take</span><span class="note-s air-off"></span><div class="seg"><button class="on">On take</button><button>Immediate</button></div></div>
             <div class="fgrid">
               <label>Name<span class="input">Grace Hopper</span></label>
               <label>Title<span class="input">Rear Admiral, computer scientist</span></label>
@@ -381,9 +379,9 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
         </div>
 
         <aside class="side">
-          <div class="panel-h"><span class="label">Layers</span><span class="muted" style="font-size:var(--fs-sm)">2 on air</span></div>
-          <div class="row"><span class="dot pg"></span><div class="nm"><div>LIVE bug</div><div>LIVE corner bug</div></div><span class="hk">F1</span><button class="btn sm">Cue</button><button class="btn sm">Clear</button></div>
-          <div class="row"><span class="dot pg"></span><div class="nm"><div>Guest lower third</div><div class="note">Changes on next take</div></div><span class="hk">F2</span><button class="btn sm">Cue</button><button class="btn sm">Clear</button></div>
+          <div class="panel-h"><span class="label">Layers</span><span class="muted air-on" style="font-size:var(--fs-sm)">2 on air · 1 cued</span><span class="muted air-off" style="font-size:var(--fs-sm)">0 on air · 3 cued</span></div>
+          <div class="row"><span class="dot pg"></span><div class="nm"><div>LIVE bug</div><div><span class="air-on">On air</span><span class="air-off">Cued in Preview</span></div></div><span class="hk">F1</span><button class="btn sm"><span class="air-on">Cue</span><span class="air-off">Uncue</span></button><button class="btn sm"><span class="air-on">Clear</span><span class="air-off">Clear</span></button></div>
+          <div class="row"><span class="dot pg"></span><div class="nm"><div>Guest lower third</div><div><span class="note air-on">On air · changes on next take</span><span class="air-off">Cued in Preview</span></div></div><span class="hk">F2</span><button class="btn sm">Cue</button><button class="btn sm">Clear</button></div>
           <div class="row"><span class="dot pv"></span><div class="nm"><div>Breaking strap</div><div>Cued in Preview</div></div><span class="hk">F3</span><button class="btn sm">Uncue</button><button class="btn sm ghost">Clear</button></div>
           <div class="panel-h" style="margin-top:8px"><span class="label">Sources</span></div>
           <div class="src"><div class="nm"><div>Guests</div><div>Grace Hopper · Rear Admiral, computer scientist</div></div><span class="mono muted" style="font-size:12px">1 / 5</span><button class="btn sm">Prev</button><button class="btn sm">Next</button></div>
@@ -542,7 +540,7 @@ pre .ln { color: var(--faint); display: inline-block; width: 26px; }
   <footer class="statusbar">
     <span><span class="dot pv"></span>Server <span class="mono">:7770</span></span>
     <span><span class="dot pv"></span>Outputs 2 / 2</span>
-    <span class="amber"><span class="dot warn"></span>Automation off</span>
+    <span><span class="dot pv"></span>Automation on</span>
     <span><span class="dot"></span>Remote off</span>
     <span class="spacer"></span>
     <span><svg class="i" style="width:14px;height:14px"><use href="#cloud"/></svg>Backed up 2:02 PM</span>

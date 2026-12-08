@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kinetra design draft · Control: nothing on air and on air</title>
+<!--
+  Control in both states side by side, at half size. ?dir=a|b&theme=dark|light
+  (defaults: b, dark). Each side is the direction's own mockup in a frame.
+-->
+<style>
+  body { margin: 0; padding: 20px; background: #000; color: #fff; font: 500 14px system-ui, "Segoe UI", sans-serif; }
+  .row { display: flex; gap: 20px; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 8px; }
+  figcaption b { font-weight: 600; }
+  .frame { width: 720px; height: 450px; overflow: hidden; }
+  iframe { width: 1440px; height: 900px; border: 0; transform: scale(.5); transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<div class="row">
+  <figure><figcaption><b>Nothing on air</b> · PANIC outlined, chip "Nothing on air"</figcaption><div class="frame"><iframe id="off" title="Nothing on air"></iframe></div></figure>
+  <figure><figcaption><b>On air</b> · PANIC filled, chip "ON AIR · 2 layers"</figcaption><div class="frame"><iframe id="on" title="On air"></iframe></div></figure>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const file = q.get("dir") === "a" ? "direction-a-graphite.html" : "direction-b-air.html";
+  const theme = q.get("theme") === "light" ? "light" : "dark";
+  for (const air of ["off", "on"]) document.getElementById(air).src = `${file}?screen=control&theme=${theme}&air=${air}&chrome=0`;
+  document.title += file.includes("-a-") ? " · A" : " · B";
+</script>
+</body>
+</html>
