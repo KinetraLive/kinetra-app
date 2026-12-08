@@ -170,7 +170,7 @@ fn shown_when_a_newer_version_appears_while_running() {
     let (_tmp, st) = state(rec.clone());
     st.update_offer(nothing());
     assert!(rec.of(names::UPDATE_AVAILABLE).is_empty());
-    // A later check (12 h on) finds a release.
+    // A later check (half an hour on) finds a release.
     st.update_offer(found("0.2.0"));
     assert_eq!(rec.of(names::UPDATE_AVAILABLE).len(), 1);
     // And a newer one while the first still shows: offered too.

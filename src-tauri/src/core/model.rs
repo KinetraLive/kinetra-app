@@ -786,7 +786,7 @@ pub struct DisplayRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdatePrefs {
-    /// Check about a minute after start, then every 12 hours (on by default).
+    /// Check 1–2 minutes after start, then about every 30 minutes (on by default).
     pub auto_check: bool,
     /// The version the user chose to stay on ("Stay on this version" in the update dialog): the
     /// dialog shows again only for a version newer than this one (`core::version::newer`).

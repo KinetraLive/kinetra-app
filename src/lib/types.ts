@@ -332,7 +332,7 @@ export interface Prefs {
 
 /** `Prefs.updates`. */
 export interface UpdatePrefs {
-  /** Check about a minute after start, then every 12 hours (default true). */
+  /** Check 1–2 minutes after start, then about every 30 minutes (default true). */
   autoCheck: boolean;
   /** "Stay on this version": the update dialog shows again only for a newer version. */
   dismissed?: string;

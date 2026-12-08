@@ -1,5 +1,5 @@
 //! Update checks with `tauri-plugin-updater`: by hand (Help › Check for updates, Preferences ›
-//! About) and automatically (`start_auto_check`: about a minute after start, then every 12 hours,
+//! About) and automatically (`start_auto_check`: 1–2 minutes after start, then about every 30 minutes,
 //! while `prefs.updates.autoCheck` is on; release builds, or debug builds with
 //! `KINETRA_UPDATE_CHECK=1`). An update found automatically is offered to the main window's
 //! "New update available" dialog by `core::update_offer` (never while on air or during a
@@ -44,11 +44,13 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// `update-progress` at most every 100 ms (≤ 10/s).
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
-/// The automatic check: the first after start (never during startup), then every 12 hours; an
-/// hour after a failed one.
-const AUTO_FIRST: Duration = Duration::from_secs(60);
-const AUTO_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
-const AUTO_RETRY: Duration = Duration::from_secs(60 * 60);
+/// The automatic check: the first 1–2 minutes after start (never during startup), then every
+/// 25–35 minutes (owner 2026-12-08: 30 minutes with jitter, so installs that start together don't
+/// all ask the feed at once); a failed check simply waits for the next round.
+const AUTO_FIRST: Duration = Duration::from_secs(90);
+const AUTO_FIRST_SPREAD: Duration = Duration::from_secs(30);
+const AUTO_EVERY: Duration = Duration::from_secs(30 * 60);
+const AUTO_EVERY_SPREAD: Duration = Duration::from_secs(5 * 60);
 /// At most this many versions' notes in the dialog.
 const RELEASES_MAX: usize = 20;
 
@@ -275,8 +277,27 @@ fn auto_check_allowed() -> bool {
     !cfg!(debug_assertions) || std::env::var("KINETRA_UPDATE_CHECK").is_ok_and(|v| v == "1")
 }
 
-/// Starts the automatic check: ONE sleeping tokio task for the app's lifetime (a minute after
-/// start, then every 12 hours; an hour after a failure, which stays silent). Each round reads
+/// `base` moved by up to `spread` either way; `j` in 0..=1 (0.5 = `base`, clamped).
+fn jittered(base: Duration, spread: Duration, j: f64) -> Duration {
+    let j = if j.is_finite() {
+        j.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    (base + spread.mul_f64(2.0 * j)).saturating_sub(spread)
+}
+
+/// A value in 0..=1 from the OS RNG (0.5 if it fails).
+fn jitter() -> f64 {
+    let mut b = [0u8; 4];
+    match getrandom::fill(&mut b) {
+        Ok(()) => f64::from(u32::from_le_bytes(b)) / f64::from(u32::MAX),
+        Err(_) => 0.5,
+    }
+}
+
+/// Starts the automatic check: ONE sleeping tokio task for the app's lifetime (1–2 minutes after
+/// start, then every 25–35 minutes; a failure stays silent). Each round reads
 /// `prefs.updates.autoCheck`, so switching it off skips the next check.
 pub fn start_auto_check(app: AppHandle) {
     if let Some(file) = fake_feed() {
@@ -286,33 +307,31 @@ pub fn start_auto_check(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let mut wait = AUTO_FIRST;
+        let mut wait = jittered(AUTO_FIRST, AUTO_FIRST_SPREAD, jitter());
         loop {
             tokio::time::sleep(wait).await;
-            wait = AUTO_EVERY;
+            wait = jittered(AUTO_EVERY, AUTO_EVERY_SPREAD, jitter());
             let Some(state) = app.try_state::<AppState>() else {
                 continue;
             };
             if !state.prefs().updates.auto_check {
                 continue;
             }
-            match check(&app).await {
-                Ok(found) => {
-                    let result = check_result(found.as_ref(), &state);
-                    tracing::info!(
-                        "automatic update check: {}",
-                        result.version.as_deref().unwrap_or("up to date")
-                    );
-                    if found.is_some() {
-                        // Install and restart uses it, from the popup or Preferences.
-                        if let Some(p) = app.try_state::<PendingUpdate>() {
-                            p.set(found);
-                        }
-                        state.update_offer(result);
+            // A failure is logged at debug by `check_failed`, never shown; the next round tries
+            // again.
+            if let Ok(found) = check(&app).await {
+                let result = check_result(found.as_ref(), &state);
+                tracing::info!(
+                    "automatic update check: {}",
+                    result.version.as_deref().unwrap_or("up to date")
+                );
+                if found.is_some() {
+                    // Install and restart uses it, from the dialog or Preferences.
+                    if let Some(p) = app.try_state::<PendingUpdate>() {
+                        p.set(found);
                     }
+                    state.update_offer(result);
                 }
-                // Logged at debug by `check_failed`; never shown.
-                Err(_) => wait = AUTO_RETRY,
             }
         }
     });
@@ -439,6 +458,26 @@ mod tests {
         assert_eq!(feed_url(BuildChannel::Canary), CANARY_FEED);
         for f in [STABLE_FEED, CANARY_FEED] {
             assert!(Url::parse(f).unwrap().scheme() == "https");
+        }
+    }
+
+    #[test]
+    fn the_automatic_check_runs_every_25_to_35_minutes_after_1_to_2_at_start() {
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let every = |j| jittered(AUTO_EVERY, AUTO_EVERY_SPREAD, j);
+        assert_eq!(every(0.0), min(25));
+        assert_eq!(every(0.5), min(30));
+        assert_eq!(every(1.0), min(35));
+        let first = |j| jittered(AUTO_FIRST, AUTO_FIRST_SPREAD, j);
+        assert_eq!(first(0.0), min(1));
+        assert_eq!(first(1.0), min(2));
+        // Out of range or not a number: clamped, never below 25 minutes or above 35.
+        assert_eq!(every(-3.0), min(25));
+        assert_eq!(every(7.0), min(35));
+        assert_eq!(every(f64::NAN), min(30));
+        for _ in 0..100 {
+            let w = every(jitter());
+            assert!(w >= min(25) && w <= min(35), "{w:?}");
         }
     }
 
