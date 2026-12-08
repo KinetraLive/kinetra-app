@@ -312,6 +312,8 @@ describe("/screens", () => {
     const create = await screen.findByRole("button", { name: /Create your first screen/ });
     expect(create.classList.contains("vf")).toBe(true);
     expect(create.hasAttribute("data-selected")).toBe(true);
+    // The header's New screen hides while the empty state offers it.
+    expect(screen.queryByRole("button", { name: "New screen" })).toBeNull();
     await fireEvent.click(create);
     expect(await screen.findByRole("heading", { name: "New screen" })).toBeTruthy();
     expect(screen.getByLabelText("Name")).toHaveProperty("value", "Screen 1");

@@ -311,10 +311,12 @@
         {#await import("$lib/components/ai/AiEntry.svelte") then { default: AiEntry }}
           <AiEntry mode={{ kind: "generate" }} />
         {/await}
-        <Button variant="primary" onclick={gallery.show}>
-          {#snippet icon()}<Plus size={14} />{/snippet}
-          New template
-        </Button>
+        {#if !(list && list.length === 0)}
+          <Button variant="primary" onclick={gallery.show}>
+            {#snippet icon()}<Plus size={14} />{/snippet}
+            New template
+          </Button>
+        {/if}
       </header>
 
       {#if list && list.length === 0}

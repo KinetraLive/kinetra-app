@@ -293,6 +293,8 @@ describe("/templates", () => {
     render(Page);
     const tile = await screen.findByRole("button", { name: /Create your first template/ });
     expect(screen.queryByRole("complementary")).toBeNull();
+    // The header's New template hides while the empty state offers it.
+    expect(screen.queryByRole("button", { name: "New template" })).toBeNull();
     await fireEvent.click(tile);
     // The gallery is a lazy chunk: under a full parallel run its first load can take over 1 s.
     expect(await screen.findByRole("heading", { name: "New template" }, { timeout: 5000 })).toBeInTheDocument();
