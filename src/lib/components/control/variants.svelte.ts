@@ -4,7 +4,7 @@
 // template, again when the template's updatedAt changes).
 
 import { toAppError } from "$lib/api";
-import { setLayerVariant } from "$lib/api/screens";
+import { setLayerVariant } from "$lib/api/control-calls";
 import { variantCache, watchVariantCommands, type VariantLayer } from "$lib/components/screens/variants.svelte";
 import { live } from "$lib/stores/live.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";

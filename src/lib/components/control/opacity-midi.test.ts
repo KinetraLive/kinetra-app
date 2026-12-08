@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   saveScreen: vi.fn(async (doc: unknown) => ({ doc })),
   openControlMenu: vi.fn(),
 }));
-vi.mock("$lib/api/screens", () => ({ getScreen: api.getScreen, saveScreen: api.saveScreen }));
+vi.mock("$lib/api/control-calls", () => ({ getScreen: api.getScreen, saveScreen: api.saveScreen }));
 vi.mock("$lib/api", () => ({ toAppError: (e: unknown) => ({ code: "internal", message: String(e) }), on: () => () => {} }));
 vi.mock("$lib/components/midi/lazy", () => ({ host: async () => ({ openControlMenu: api.openControlMenu }) }));
 

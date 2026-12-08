@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScheduleDoc, ScheduleItem, ScheduleItemView, ScheduleView } from "$lib/types";
 
 // ---- Mocks --------------------------------------------------------------------------------------
@@ -21,9 +21,10 @@ vi.mock("$lib/api", () => ({
 }));
 vi.mock("$lib/api/recipes", () => api);
 vi.mock("$lib/api/sources", () => api);
+vi.mock("$lib/api/control-calls", () => api);
 
 import SchedulePanel from "./SchedulePanel.svelte";
-import Menu from "$lib/components/control/Menu.svelte";
+import Menu, { loadMenuList } from "$lib/components/control/Menu.svelte";
 import { clock } from "./clock.svelte";
 import {
   countdownText,
@@ -34,6 +35,11 @@ import {
   startsText,
 } from "./schedule";
 import { toasts } from "$lib/stores/toasts.svelte";
+
+// The Menu's popup list is a lazy chunk: loaded once here (docs/TESTING.md).
+beforeAll(async () => {
+  await loadMenuList();
+});
 
 // ---- Fixtures (local times around 10:30 on 4 Oct 2026) -------------------------------------------
 

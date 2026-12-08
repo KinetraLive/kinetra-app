@@ -4,7 +4,7 @@
 // to Preview). The saved document replaces Control's copy of the selected screen.
 
 import { toAppError } from "$lib/api";
-import { getScreen, saveScreen } from "$lib/api/screens";
+import { getScreen, saveScreen } from "$lib/api/control-calls";
 import { toasts } from "$lib/stores/toasts.svelte";
 import type { ControlCtl } from "./control.svelte";
 

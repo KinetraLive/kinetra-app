@@ -1,5 +1,7 @@
 <!--
-  Menu: a toolbar menu button and its popup list (plain items and checkbox items).
+  Menu: a toolbar menu button and its popup list (plain items and checkbox items). The list is a
+  lazy chunk (./MenuList.svelte), loaded on hover / focus of the button or on the first open, so
+  Control's first load carries only the button.
 
   Keyboard: Enter/Space/ArrowDown open on the first item, ArrowUp on the last; ArrowUp/ArrowDown/
   Home/End move; Escape closes and refocuses the button; Tab closes. A press outside closes it (the
@@ -29,11 +31,19 @@
     danger?: boolean;
     onselect: () => void;
   }
+
+  type ListComponent = typeof import("./MenuList.svelte").default;
+  let listChunk: Promise<ListComponent> | null = null;
+  /** The popup list once its chunk has arrived: menus opened after that open in the same tick. */
+  let loaded: ListComponent | null = null;
+  /** Fetches the popup list's chunk, once for every menu (tests preload it with this). */
+  export function loadMenuList(): Promise<ListComponent> {
+    return (listChunk ??= import("./MenuList.svelte").then((m) => (loaded = m.default)));
+  }
 </script>
 
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
-  import Check from "lucide-svelte/icons/check";
   import ChevronDown from "lucide-svelte/icons/chevron-down";
 
   let {
@@ -56,14 +66,19 @@
 
   const uid = $props.id();
   let open = $state(false);
+  let List: ListComponent | null = $state(loaded);
   let root: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
-  let menu: HTMLDivElement | undefined = $state();
 
-  const all = () => [...(menu?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]:not(:disabled)") ?? [])];
+  const all = () => [...(root?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]:not(:disabled)") ?? [])];
+
+  function preload() {
+    if (!List) void loadMenuList().then((c) => (List = c));
+  }
 
   async function show(last = false) {
     if (disabled) return;
+    List ??= loaded ?? (await loadMenuList());
     open = true;
     await tick();
     const list = all();
@@ -80,28 +95,6 @@
       e.preventDefault();
       void show(e.key === "ArrowUp");
     }
-  }
-
-  function onMenuKey(e: KeyboardEvent) {
-    const list = all();
-    const i = list.indexOf(document.activeElement as HTMLButtonElement);
-    let next = -1;
-    if (e.key === "ArrowDown") next = (i + 1) % list.length;
-    else if (e.key === "ArrowUp") next = (i - 1 + list.length) % list.length;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = list.length - 1;
-    else if (e.key === "Escape" && !e.shiftKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      close(true);
-      return;
-    } else if (e.key === "Tab") {
-      close(false);
-      return;
-    }
-    if (next < 0) return;
-    e.preventDefault();
-    list[next]?.focus();
   }
 
   function pick(item: MenuItem) {
@@ -132,43 +125,16 @@
     aria-controls={open ? `${uid}-menu` : undefined}
     onclick={() => (open ? close(false) : void show())}
     onkeydown={onButtonKey}
+    onpointerenter={preload}
+    onfocus={preload}
   >
     {#if icon}<span class="glyph" aria-hidden="true">{@render icon()}</span>{/if}
     {#if text}<span>{text}</span>{/if}
     <span class="glyph chev" aria-hidden="true"><ChevronDown size={14} /></span>
   </button>
 
-  {#if open}
-    <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div
-      class="menu"
-      class:end={align === "end"}
-      id="{uid}-menu"
-      role="menu"
-      aria-label={label}
-      bind:this={menu}
-      onkeydown={onMenuKey}
-    >
-      {#if heading}<p class="heading section-label" aria-hidden="true">{heading}</p>{/if}
-      {#each items as item (item.id)}
-        <button
-          type="button"
-          class="item vf"
-          class:danger={item.danger}
-          role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
-          aria-checked={item.checked}
-          tabindex="-1"
-          disabled={item.disabled}
-          onclick={() => pick(item)}
-        >
-          {#if item.checked !== undefined}
-            <span class="box" aria-hidden="true">{#if item.checked}<Check size={12} />{/if}</span>
-          {/if}
-          <span class="name">{item.label}</span>
-          {#if item.meta}<span class="meta" class:mono={item.metaMono}>{item.meta}</span>{/if}
-        </button>
-      {/each}
-    </div>
+  {#if open && List}
+    <List id="{uid}-menu" {label} {items} {heading} {align} onclose={close} onpick={pick} />
   {/if}
 </div>
 
@@ -207,71 +173,5 @@
   }
   .chev {
     color: var(--text-muted);
-  }
-  .menu {
-    position: absolute;
-    z-index: 20;
-    top: calc(100% + var(--s-1));
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    width: max-content;
-    min-width: 14rem;
-    max-width: 22rem;
-    max-height: 22rem;
-    overflow: auto;
-    padding: var(--s-1);
-    border-radius: var(--r-panel);
-    background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-  }
-  .menu.end {
-    left: auto;
-    right: 0;
-  }
-  .heading {
-    padding: var(--s-1) var(--s-2);
-  }
-  .item {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    min-height: var(--row-h);
-    padding: 0 var(--s-2);
-    border-radius: var(--r-control);
-    color: var(--text);
-    text-align: left;
-  }
-  .item:hover:not(:disabled),
-  .item:focus-visible {
-    background: var(--surface-2);
-  }
-  .item.danger {
-    color: var(--danger);
-  }
-  .item:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .box {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-    color: var(--accent-text);
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .meta {
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
   }
 </style>

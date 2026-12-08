@@ -23,6 +23,7 @@ beforeAll(async () => {
     import("$lib/components/control/PanelDivider.svelte"),
     import("$lib/components/recipes/Automation.svelte"),
     import("$lib/components/control/SourcesStrip.svelte"),
+    import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
   ]);
 });
 
@@ -73,6 +74,7 @@ vi.mock("$lib/api", () => ({
 }));
 vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/screens", () => api);
+vi.mock("$lib/api/control-calls", () => api);
 vi.mock("$lib/api/sources", () => api);
 vi.mock("$lib/api/templates", () => api);
 vi.mock("$lib/api/automation", () => api);
