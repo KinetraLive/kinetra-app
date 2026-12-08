@@ -53,7 +53,7 @@ function lookFor(id: string, rev: string): Promise<Ready | null> {
 }
 
 /** Families the app UI already bundles: never redeclared from the output server. */
-const APP_FAMILIES = new Set(["ibm-plex-sans", "ibm-plex-mono"]);
+const APP_FAMILIES = new Set(["instrument-sans", "ibm-plex-mono"]);
 const sheets = new Map<string, Promise<unknown>>();
 
 /** Loads the curated fonts a look uses (each stylesheet linked once into the app document). */

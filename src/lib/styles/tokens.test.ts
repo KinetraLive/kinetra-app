@@ -93,6 +93,11 @@ describe.each(Object.entries(themes))("%s theme", (_name, vars) => {
     expect(c("--accent-text", s)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("the field line (input borders) and the TAKE fill reach 3:1 on cards", () => {
+    expect(c("--line-strong", "--surface-1")).toBeGreaterThanOrEqual(3);
+    expect(c("--accent", "--surface-1")).toBeGreaterThanOrEqual(3);
+  });
+
   it("ink on accent, accent hover, danger and program tally is AA", () => {
     expect(c("--accent-ink", "--accent")).toBeGreaterThanOrEqual(4.5);
     expect(c("--accent-ink", "--accent-hover")).toBeGreaterThanOrEqual(4.5);
@@ -177,11 +182,44 @@ describe("token references", () => {
 });
 
 describe("token file structure", () => {
-  it("tally colours are identical in both themes", () => {
-    expect(lightExplicit["--tally-program"]).toBeUndefined();
-    expect(lightExplicit["--tally-preview"]).toBeUndefined();
-    expect(base["--tally-program"]).toBe("#ff4545");
-    expect(base["--tally-preview"]).toBe("#2fd27a");
+  // Design B "Air" (owner 2026-12-08; PR #31's docs/design-draft/README.md): one brand fill in
+  // both themes, tally colours per theme. Light brand-as-text is #067294, a shade darker than the
+  // draft's #06779A, so it is AA on the canvas too.
+  it("uses design B's palette", () => {
+    const pick = (vars: Record<string, string>, names: string[]) => Object.fromEntries(names.map((n) => [n, resolve(vars, n)]));
+    const names = ["--bg", "--surface-1", "--surface-2", "--surface-3", "--line", "--line-strong", "--text", "--text-muted", "--accent", "--accent-ink", "--accent-text", "--tally-program", "--tally-preview", "--warning", "--danger"];
+    expect(pick(themes.dark, names)).toEqual({
+      "--bg": "#0c0f12", "--surface-1": "#141a1f", "--surface-2": "#1a2127", "--surface-3": "#222a31",
+      "--line": "#28313a", "--line-strong": "#66727c", "--text": "#eef2f5", "--text-muted": "#9ca8b1",
+      "--accent": "#0a9cc4", "--accent-ink": "#06141a", "--accent-text": "#4fcbee",
+      "--tally-program": "#ff4d4d", "--tally-preview": "#34d583", "--warning": "#f6bd4a", "--danger": "#f47076",
+    });
+    expect(pick(themes.light, names)).toEqual({
+      "--bg": "#e8edf0", "--surface-1": "#ffffff", "--surface-2": "#f3f6f8", "--surface-3": "#e9eef1",
+      "--line": "#d4dce1", "--line-strong": "#86939b", "--text": "#0e1417", "--text-muted": "#53616a",
+      "--accent": "#0a9cc4", "--accent-ink": "#06141a", "--accent-text": "#067294",
+      "--tally-program": "#d42a2a", "--tally-preview": "#13804a", "--warning": "#965f00", "--danger": "#bf2a30",
+    });
+  });
+
+  it("uses design B's type and shape: Instrument Sans, Plex Mono, radius 6 / 8 / 14", () => {
+    expect(base["--font-body"]).toMatch(/^"Instrument Sans", /);
+    expect(base["--font-mono"]).toMatch(/^"IBM Plex Mono", /);
+    expect([base["--r-sm"], base["--r-control"], base["--r-panel"]]).toEqual(["6px", "8px", "14px"]);
+    expect([base["--fs-label"], base["--fs-sm"], base["--fs-md"], base["--fs-lg"], base["--fs-xl"], base["--fs-title"]]).toEqual(["12px", "12.5px", "14px", "16px", "20px", "26px"]);
+    // The UI font is bundled for every weight the tokens and components use (400–700, 400 italic).
+    const fonts = readFileSync(join(SRC, "lib/styles/fonts.css"), "utf8");
+    for (const w of ["400-normal", "400-italic", "500-normal", "600-normal", "700-normal"]) {
+      expect(fonts, w).toContain(`instrument-sans-latin-${w}.woff2`);
+      expect(fonts, w).toContain(`instrument-sans-latin-ext-${w}.woff2`);
+    }
+    // IBM Plex Sans is retired from the UI (it stays a template font, bundled by the renderer).
+    expect(fonts + css).not.toMatch(/IBM Plex Sans/);
+  });
+
+  it("selection is neutral: the selection border is --selected-line, never the accent", () => {
+    const at = css.indexOf(".vf::after {");
+    expect(css.slice(at, css.indexOf("}", at))).toContain("border: 1px solid var(--selected-line);");
   });
 
   it("the OS-preference light block matches the explicit light block", () => {
