@@ -1,5 +1,5 @@
 // Preferences > About: Check for updates and Install and restart (D2, D3). One instance per window,
-// so a result survives switching sections. The main window's update popup has its own instance,
+// so a result survives switching sections. The main window's update dialog has its own instance,
 // filled by `offer` from the automatic check (components/updates/).
 //
 //   idle → checking → current | available | failed
@@ -41,7 +41,7 @@ export class Updater {
     void this.check();
   }
 
-  /** An update found elsewhere (the automatic check's popup): ready to install. */
+  /** An update found elsewhere (the automatic check's dialog): ready to install. */
   offer(check: UpdateCheck) {
     if (this.busy || !check.available || !check.version) return;
     this.state = { kind: "available", check, installError: null };

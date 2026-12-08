@@ -32,6 +32,7 @@ const api = vi.hoisted(() => ({
   remoteDiagWatch: vi.fn(async () => null),
   licenseView: vi.fn(async () => null),
   appInfo: vi.fn(),
+  installedNotes: vi.fn(async () => null as { version: string; notes: string } | null),
   openPreferences: vi.fn(async (_section?: string | null) => {}),
   currentProject: vi.fn(),
   updateProjectSettings: vi.fn(),
@@ -169,6 +170,8 @@ const check = (patch: Partial<UpdateCheck> = {}): UpdateCheck => ({
   notes: "Native menus.\nA Preferences window.",
   date: "2026-10-09T10:00:00Z",
   blocked: null,
+  currentVersion: "0.3.0",
+  releases: [],
   ...patch,
 });
 

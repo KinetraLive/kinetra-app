@@ -207,7 +207,36 @@ export function parseSha256sums(text) {
  * The Tauri v2 static updater manifest. macOS is one universal archive, listed for both
  * architectures. A platform without a signature is left out.
  */
-export function updaterManifest({ version, notes, pubDate, windows, macos }) {
+/** How many earlier versions' notes the updater manifest carries (the app shows up to 20). */
+export const HISTORY_MAX = 19;
+
+/**
+ * The updater manifest's `history`: the earlier versions' notes, newest first, from the manifest
+ * published before this release (`previous`, null when there is none): its own version, then
+ * its history. Entries without a version, the new version itself and repeats are dropped; at
+ * most HISTORY_MAX. The app lists every version newer than the one running (updates.rs
+ * `releases_of`); Tauri's updater ignores the field.
+ */
+export function feedHistory(previous, version, max = HISTORY_MAX) {
+  if (!previous || typeof previous !== "object") return [];
+  const all = [previous, ...(Array.isArray(previous.history) ? previous.history : [])];
+  const seen = new Set([version]);
+  const out = [];
+  for (const e of all) {
+    if (out.length >= max) break;
+    const v = typeof e?.version === "string" ? e.version.trim() : "";
+    if (!v || seen.has(v)) continue;
+    seen.add(v);
+    out.push({
+      version: v,
+      notes: typeof e.notes === "string" ? e.notes : "",
+      pub_date: typeof e.pub_date === "string" ? e.pub_date : null,
+    });
+  }
+  return out;
+}
+
+export function updaterManifest({ version, notes, pubDate, windows, macos, history = [] }) {
   const platforms = {};
   if (windows?.signature) {
     platforms["windows-x86_64"] = { signature: windows.signature, url: windows.url };
@@ -218,7 +247,9 @@ export function updaterManifest({ version, notes, pubDate, windows, macos }) {
     }
   }
   if (!platforms["windows-x86_64"]) throw new Error("The manifest needs the Windows update");
-  return { version, notes, pub_date: pubDate, platforms };
+  const m = { version, notes, pub_date: pubDate, platforms };
+  if (history.length) m.history = history;
+  return m;
 }
 
 /** `releases/<channel>/latest.json`: direct installer links for the website. */

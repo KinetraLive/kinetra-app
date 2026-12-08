@@ -8,6 +8,7 @@
 //   notes    --channel C --version V [--fallback F] --out F
 //   notes-check --previous F                                 → ok | empty | unchanged (stdout)
 //   assemble --channel C --version V --commit SHA --in D --notes F --out D [--release]
+//            [--previous F]  (F: the updater manifest published now; its notes go into history)
 //   verify   --channel C --version V [--dir D]               → fetches and checks the live files
 //   rollback --channel C --version V --record F --out D
 //   r2-endpoint                                              → the cleaned R2_ENDPOINT (stdout only)
@@ -236,10 +237,19 @@ const commands = {
       console.log(`assembled ${files.length} files (no manifest)`);
       return;
     }
+    let previous = null;
+    if (a.previous) {
+      try {
+        previous = JSON.parse(readFileSync(a.previous, "utf8"));
+      } catch {
+        warn("No readable previous manifest: the update dialog shows this version's notes only.");
+      }
+    }
     const manifest = lib.updaterManifest({
       version,
       notes,
       pubDate,
+      history: lib.feedHistory(previous, version),
       windows: { url: url(names.installer), signature: sig(names.installer) },
       macos: macos && present(names.app) ? { url: url(names.app), signature: sig(names.app) } : null,
     });

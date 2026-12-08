@@ -158,6 +158,35 @@ describe("manifests", () => {
     expect(() => lib.updaterManifest({ version: "0.2.0", windows: null, macos: mac })).toThrow(/Windows/);
   });
 
+  it("carries the earlier versions' notes, newest first, from the manifest out now", () => {
+    expect(lib.updaterManifest({ version: "0.2.0", notes: "", pubDate: "x", windows: win, macos: null })).not.toHaveProperty("history");
+    const previous = {
+      version: "0.1.2",
+      notes: "Fix",
+      pub_date: "2026-11-02T10:00:00Z",
+      platforms: {},
+      history: [
+        { version: "0.1.1", notes: "Polls", pub_date: "2026-11-01T10:00:00Z" },
+        { version: "0.1.2", notes: "Repeat" },
+        { notes: "no version" },
+        { version: "0.2.0", notes: "The new one itself (a re-run)" },
+        { version: "0.1.0", notes: 5 },
+      ],
+    };
+    const history = lib.feedHistory(previous, "0.2.0");
+    expect(history).toEqual([
+      { version: "0.1.2", notes: "Fix", pub_date: "2026-11-02T10:00:00Z" },
+      { version: "0.1.1", notes: "Polls", pub_date: "2026-11-01T10:00:00Z" },
+      { version: "0.1.0", notes: "", pub_date: null },
+    ]);
+    const m = lib.updaterManifest({ version: "0.2.0", notes: "New", pubDate: "x", windows: win, macos: null, history });
+    expect(m.history).toEqual(history);
+    expect(lib.feedHistory(null, "0.2.0")).toEqual([]);
+    expect(lib.feedHistory("nope", "0.2.0")).toEqual([]);
+    const long = { version: "0.1.99", history: Array.from({ length: 40 }, (_, i) => ({ version: `0.1.${i}` })) };
+    expect(lib.feedHistory(long, "0.2.0")).toHaveLength(lib.HISTORY_MAX);
+  });
+
   it("uploads files first and the manifest last", () => {
     const plan = lib.uploadPlan({ channel: "canary", version: "0.2.0-canary.20261010.1", files: ["a.exe", "a.exe.sig"] });
     expect(plan.map((p) => p.key)).toEqual([

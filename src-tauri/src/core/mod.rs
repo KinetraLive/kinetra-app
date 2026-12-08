@@ -68,6 +68,7 @@ pub mod template_update;
 pub mod templates;
 pub mod update_offer;
 pub mod vars;
+pub mod version;
 pub mod views;
 pub mod watch;
 pub mod web_images;

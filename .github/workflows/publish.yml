@@ -62,8 +62,15 @@ jobs:
         run: |
           release=true
           if [ "$DRY_RUN" = "true" ]; then release=false; fi
+          # The update manifest out now: its notes go into the new one's history (the app's
+          # "New update available" lists every version newer than the one running).
+          feed=updates/latest.json
+          if [ "$CHANNEL" = "canary" ]; then feed=updates/latest-canary.json; fi
+          curl -fsS "https://download.kinetra.live/$feed" -o "$RUNNER_TEMP/previous.json" 2>/dev/null \
+            || rm -f "$RUNNER_TEMP/previous.json"
           node .github/scripts/release.mjs assemble --channel "$CHANNEL" --version "$VERSION" \
-            --commit "$GITHUB_SHA" --in artifacts --notes "$RUNNER_TEMP/notes.md" --out publish --release "$release"
+            --commit "$GITHUB_SHA" --in artifacts --notes "$RUNNER_TEMP/notes.md" --out publish --release "$release" \
+            --previous "$RUNNER_TEMP/previous.json"
           echo "### $CHANNEL $VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat publish/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"

@@ -120,6 +120,24 @@ pub const HUB_CAPACITY: usize = 256;
 /// out-animation cap (3 s, `OUT_CAP_MS` in renderer/src/layer.ts) plus a margin.
 pub const REMOVE_DELAY: Duration = Duration::from_millis(3200);
 
+/// How often [`LiveHub::transition_left`] asks to be asked again while a T-bar is held.
+pub const TRANSITION_RECHECK: Duration = Duration::from_millis(500);
+
+/// Whether a Program message starts an animation (layers in or out, a take, the T-bar).
+fn animates(msg: &ServerMsg) -> bool {
+    matches!(
+        msg,
+        ServerMsg::State { .. }
+            | ServerMsg::Clear {}
+            | ServerMsg::Take { .. }
+            | ServerMsg::Prepare { .. }
+            | ServerMsg::Tbar { .. }
+            | ServerMsg::Commit {}
+            | ServerMsg::Abort {}
+            | ServerMsg::Remove { .. }
+    )
+}
+
 /// Shortest time between two `tbar` messages of a screen (≈ 30 per second).
 pub const TBAR_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -629,6 +647,9 @@ pub struct LiveHub {
     shared: Arc<HubShared>,
     /// Browser sources on an outdated browser engine (`core::browsers`).
     browsers: crate::core::browsers::BrowserBook,
+    /// When the last animated Program message of a user screen went out (a layer in or out, a
+    /// clear, a take, the T-bar): see [`LiveHub::transition_left`].
+    transition_at: Mutex<Option<std::time::Instant>>,
 }
 
 fn call_hook(hook: &HookSlot) {
@@ -752,6 +773,7 @@ impl LiveHub {
             tbar: Arc::new(Mutex::new(HashMap::new())),
             studio_ops: AtomicU64::new(0),
             browsers: crate::core::browsers::BrowserBook::default(),
+            transition_at: Mutex::new(None),
         }
     }
 
@@ -1982,7 +2004,36 @@ impl LiveHub {
     }
 
     fn send(&self, screen_id: &str, msgs: &[ServerMsg]) {
+        if !is_reserved_screen(screen_id) && msgs.iter().any(animates) {
+            *lock(&self.transition_at) = Some(std::time::Instant::now());
+        }
         send_to(&self.tx, screen_id, msgs, false);
+    }
+
+    /// How long a transition may still be running on a user screen: a T-bar held anywhere
+    /// ([`TRANSITION_RECHECK`], it can be held for minutes), or less than
+    /// [`fades::FADE_CAP`] since the last animated Program message (an in or out animation, a
+    /// clear, a take's crossfade; the renderer caps out-animations at 3 s). `None`: nothing
+    /// animates. The update dialog never shows while this is `Some` (`core::update_offer`).
+    pub fn transition_left(&self) -> Option<Duration> {
+        let tbar = self
+            .read()
+            .screens
+            .iter()
+            .any(|s| !is_reserved_screen(&s.info.id) && s.preview.tbar.is_some());
+        if tbar {
+            return Some(TRANSITION_RECHECK);
+        }
+        let at = (*lock(&self.transition_at))?;
+        fades::FADE_CAP
+            .checked_sub(at.elapsed())
+            .filter(|d| !d.is_zero())
+    }
+
+    /// Tests: the last animated Program message went out `ago` (`None`: none since start).
+    #[cfg(test)]
+    pub(crate) fn set_transition_ago(&self, ago: Option<Duration>) {
+        *lock(&self.transition_at) = ago.map(|a| std::time::Instant::now() - a);
     }
 
     /// Timer bookkeeping after an op, with the write lock held, for every layer a message touched:

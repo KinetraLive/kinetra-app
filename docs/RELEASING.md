@@ -90,6 +90,14 @@ updates/latest-canary.json     (canary updater manifest)
 Notes: the version's section in `CHANGELOG.md` (stable), else the tag message; canary: the
 `CHANGELOG.md` "Unreleased" section (only what's new since the previous canary).
 
+`history` (added after `pub_date`; Tauri's updater ignores it): the earlier versions' notes,
+newest first, `[{ "version", "notes", "pub_date" }]`, at most 19, taken from the manifest that is
+out when the release is assembled (`publish.yml` downloads it, `assemble --previous`,
+`release-lib.mjs` `feedHistory`). The app's "New update available" dialog lists every version
+newer than the one running from it; without it (the first release, an unreadable manifest) the
+dialog shows the new version's notes only. A rollback republishes the record's manifest, history
+included.
+
 **`releases/<channel>/latest.json`** (website download page):
 `{ "channel", "version", "commit", "pub_date", "notes", "files": { "windows": {name, url, sha256, size}, "macos": {…} } }`
 (`commit` lets the next canary list the commits since this one).

@@ -93,11 +93,12 @@ pub mod names {
     pub const POPOUTS_CHANGED: &str = "popouts-changed";
     /// To the main window: go to `{route}` (a pop-out’s Pop in).
     pub const NAVIGATE: &str = "navigate";
-    /// An update the automatic check found, offered once nothing is on air (`UpdateCheck`).
+    /// An update the automatic check found, offered to the update dialog once nothing is on air
+    /// and no transition runs (`UpdateCheck`).
     pub const UPDATE_AVAILABLE: &str = "update-available";
-    /// The first start after an update installed from Kinetra: its notes, once nothing is on
-    /// air (`InstalledUpdate`).
-    pub const WHATS_NEW: &str = "whats-new";
+    /// The update dialog must close: something went on air or a transition began while it
+    /// showed (no payload). `update-available` follows once it is calm again.
+    pub const UPDATE_WITHDRAWN: &str = "update-withdrawn";
     /// Usage data sharing changed, or the prompt is due (`TelemetryView`).
     pub const TELEMETRY_CHANGED: &str = "telemetry-changed";
     /// Payload: `DisplayInfo[]` when the connected displays changed (plugged, unplugged,
