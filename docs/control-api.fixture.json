@@ -31,7 +31,8 @@
     "studio_take",
     "automation",
     "timer",
-    "run_flow"
+    "run_flow",
+    "as_run"
   ],
   "guard": {
     "busy": 503,
@@ -41,6 +42,8 @@
     "token": 401
   },
   "limits": {
+    "asRunKeepMax": 10000,
+    "asRunKeepSeconds": 600,
     "authFailuresPerMinute": 10,
     "clientMessageBytes": 131072,
     "clients": 8,
@@ -51,6 +54,39 @@
     "keepaliveSeconds": 20
   },
   "messages": {
+    "asRun": {
+      "anim_ms": null,
+      "at_us": 1792000000123456,
+      "cause": "operator",
+      "kind": "in",
+      "layer": "s1main01ab.l1",
+      "layer_name": "Layer l1",
+      "mono_us": 81234567890,
+      "opacity": 50,
+      "screen": "s1main01ab",
+      "seq": 1042,
+      "t": "as_run",
+      "template": "lowerthird",
+      "template_rev": "9f2c41e07ab35d1c",
+      "values": {
+        "label": "",
+        "logo": "",
+        "name": "Ingrid Vale",
+        "photo": "",
+        "title": ""
+      },
+      "variant": "frame"
+    },
+    "clock": {
+      "corr": "k1",
+      "t": "clock"
+    },
+    "clockReply": {
+      "at_us": 1792000000123456,
+      "corr": "k1",
+      "mono_us": 81234567890,
+      "t": "clock"
+    },
     "commands": [
       {
         "action": "take",
@@ -212,6 +248,26 @@
       "client": "companion-module-kinetra-graphics/1.0.0",
       "protocol": 1,
       "t": "hello"
+    },
+    "outputs": {
+      "at_us": 1792000000123456,
+      "outputs": [
+        {
+          "delay_us": 80000,
+          "id": "o_dl1",
+          "kind": "decklink",
+          "name": "DeckLink Duo 2 (1)",
+          "screen": "s1main01ab"
+        },
+        {
+          "delay_us": null,
+          "id": "browser",
+          "kind": "browser",
+          "name": "Browser sources",
+          "screen": null
+        }
+      ],
+      "t": "outputs"
     },
     "resultOk": {
       "corr": "c1",
@@ -547,6 +603,59 @@
       },
       "t": "snapshot"
     },
+    "subscribe": {
+      "since": {
+        "run_id": "k7Q2mX0a1b",
+        "seq": 1041
+      },
+      "stream": "as_run",
+      "t": "subscribe"
+    },
+    "subscribed": {
+      "gap": false,
+      "next": 1043,
+      "on_air": [
+        {
+          "anim_ms": null,
+          "at_us": 1792000000123456,
+          "cause": "other",
+          "kind": "in",
+          "layer": "s1main01ab.l1",
+          "layer_name": "Layer l1",
+          "mono_us": 81234567890,
+          "opacity": 50,
+          "screen": "s1main01ab",
+          "seq": 1042,
+          "t": "as_run",
+          "template": "lowerthird",
+          "template_rev": "9f2c41e07ab35d1c",
+          "values": {
+            "label": "",
+            "logo": "",
+            "name": "Ingrid Vale",
+            "photo": "",
+            "title": ""
+          },
+          "variant": "frame"
+        }
+      ],
+      "outputs": [
+        {
+          "delay_us": null,
+          "id": "browser",
+          "kind": "browser",
+          "name": "Browser sources",
+          "screen": null
+        }
+      ],
+      "project": {
+        "id": "01938f2a-6b1c-7d3e-8f40-5a6b7c8d9e0f",
+        "name": "Nordlys Live"
+      },
+      "run_id": "k7Q2mX0a1b",
+      "stream": "as_run",
+      "t": "subscribed"
+    },
     "welcome": {
       "app": "Kinetra",
       "channel": "stable",
@@ -554,13 +663,25 @@
         "studio_take",
         "automation",
         "timer",
-        "run_flow"
+        "run_flow",
+        "as_run"
       ],
       "now": 1792000000000,
+      "outputs": [
+        {
+          "delay_us": null,
+          "id": "browser",
+          "kind": "browser",
+          "name": "Browser sources",
+          "screen": null
+        }
+      ],
       "project": {
+        "id": "01938f2a-6b1c-7d3e-8f40-5a6b7c8d9e0f",
         "name": "Nordlys Live"
       },
       "protocol": 1,
+      "run_id": "k7Q2mX0a1b",
       "t": "welcome",
       "version": "1.0.0"
     }
@@ -577,6 +698,172 @@
     "not_studio": 409,
     "rate_limited": 429,
     "read_only": 409
+  },
+  "render": {
+    "feature": "render",
+    "jobErrors": [
+      "stream",
+      "disk_full",
+      "failed",
+      "invalid",
+      "unsupported"
+    ],
+    "limits": {
+      "bodyBytes": 16777216,
+      "clientJobChars": 64,
+      "diskCheckSeconds": 10,
+      "framesInFlight": 16,
+      "jobsKept": 1000,
+      "jobsWaiting": 200,
+      "minFreeBytes": 1073741824,
+      "sizeMax": {
+        "height": 2160,
+        "width": 3840
+      },
+      "steadySeconds": 3
+    },
+    "messages": {
+      "accepted": {
+        "client_job": "20261218-201503/g17",
+        "frames_done": 0,
+        "job": "r_7f3a0c91d2",
+        "state": "queued"
+      },
+      "ack": {
+        "frame": 17,
+        "t": "ack"
+      },
+      "end": {
+        "alpha": "straight",
+        "frames": 250,
+        "kinetra": "1.0.0",
+        "rate": {
+          "den": 1,
+          "num": 25
+        },
+        "size": {
+          "height": 1080,
+          "width": 1920
+        },
+        "t": "end",
+        "template": "lowerthird",
+        "template_rev": "9f2c41e07ab35d1c"
+      },
+      "error": {
+        "code": "disk_full",
+        "message": "Less than 1 GB is free on the drive Kinetra renders on. Free some space and try again.",
+        "t": "error"
+      },
+      "hold": {
+        "t": "hold",
+        "until": 250
+      },
+      "job": {
+        "client_job": "20261218-201503/g17",
+        "events": [
+          {
+            "kind": "in",
+            "opacity": 100,
+            "t_us": 0,
+            "values": {
+              "name": "Ingrid Vale",
+              "title": "Host"
+            },
+            "variant": "default"
+          },
+          {
+            "kind": "update",
+            "opacity": 100,
+            "t_us": 4200000,
+            "values": {
+              "name": "Ingrid Vale",
+              "title": "Host, Nordlys Live"
+            },
+            "variant": "default"
+          },
+          {
+            "kind": "out",
+            "t_us": 9000000
+          }
+        ],
+        "first_frame_us": 12000,
+        "frames": {
+          "from": 0,
+          "to": null
+        },
+        "layer": "s1main01ab.l1",
+        "project": "01938f2a-6b1c-7d3e-8f40-5a6b7c8d9e0f",
+        "rate": {
+          "den": 1,
+          "num": 25
+        },
+        "screen": "s1main01ab",
+        "size": {
+          "height": 1080,
+          "width": 1920
+        },
+        "start_at_us": 1792000000123456,
+        "template": "lowerthird",
+        "template_rev": "9f2c41e07ab35d1c"
+      },
+      "jobDone": {
+        "client_job": "20261218-201503/g17",
+        "frames": 250,
+        "frames_done": 250,
+        "job": "r_7f3a0c91d2",
+        "state": "done"
+      },
+      "jobFailed": {
+        "client_job": "20261218-201503/g17",
+        "error": {
+          "code": "stream",
+          "message": "The frame stream closed before the job ended."
+        },
+        "frames_done": 112,
+        "job": "r_7f3a0c91d2",
+        "state": "failed"
+      },
+      "list": {
+        "jobs": [
+          {
+            "client_job": "20261218-201503/g17",
+            "frames_done": 40,
+            "job": "r_7f3a0c91d2",
+            "state": "rendering"
+          }
+        ]
+      },
+      "render": {
+        "at_us": 1792000000123456,
+        "client_job": "20261218-201503/g17",
+        "frames": 250,
+        "frames_done": 250,
+        "job": "r_7f3a0c91d2",
+        "state": "done",
+        "t": "render"
+      },
+      "warning": {
+        "frame": 112,
+        "message": "The font \"ibm-plex-sans\" has changed since the show; today's version is used.",
+        "t": "warning"
+      }
+    },
+    "refusals": {
+      "busy": 503,
+      "disk_full": 507,
+      "invalid": 400,
+      "not_found": 404,
+      "remote": 403,
+      "template_rev": 409,
+      "unsupported": 501
+    },
+    "routes": {
+      "cancel": "DELETE /api/render/{job}",
+      "frames": "GET /api/render/{job}/frames (WebSocket)",
+      "job": "GET /api/render/{job}",
+      "list": "GET /api/render",
+      "submit": "POST /api/render"
+    }
   },
   "subprotocol": "kinetra-control-local.v1"
 }

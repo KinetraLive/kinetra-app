@@ -168,7 +168,7 @@
   .dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: var(--r-dot);
     background: currentColor;
     opacity: 0.55;
   }

@@ -1,4 +1,4 @@
-// `$remote` in builds with remote control (KINETRA_REMOTE=1, or `pnpm dev`; see svelte.config.js):
+// `$remote` in builds with remote control (KINETRA_REMOTE=1, or `pnpm dev`; see kit.config.js):
 // the chip, the Preferences block and the switch, all loaded lazily. Builds without it resolve
 // `$remote` to ./build-off.ts, so none of this (or its text) is in them; CI checks that
 // (scripts/check-remote-build.mjs). Both modules export the same names and types.

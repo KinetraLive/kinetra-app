@@ -23,7 +23,7 @@ export default defineConfig({
   },
   webServer: {
     command: `pnpm build && pnpm exec vite preview --host 127.0.0.1 --port ${UI_PORT} --strictPort`,
-    // The harness shows remote control's and cloud backup's UI (built in; svelte.config.js `$remote`, `$cloud`).
+    // The harness shows remote control's and cloud backup's UI (built in; kit.config.js `$remote`, `$cloud`).
     env: { KINETRA_REMOTE: "1", KINETRA_CLOUD: "1" },
     url: `http://127.0.0.1:${UI_PORT}`,
     reuseExistingServer: false,

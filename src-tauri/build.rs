@@ -15,7 +15,52 @@ fn main() {
         let _ = std::fs::write(std::path::Path::new(&out).join("library.json"), text);
     }
     build_info();
+    decklink();
     tauri_build::build()
+}
+
+/// The DeckLink shim (`decklink/shim/kdl.cpp`, C ABI in `kdl.h`) with the Blackmagic Desktop
+/// Video SDK Include files in `decklink/sdk` (Boost license; nothing else from the SDK). It loads
+/// the DeckLink API at run time, so the app builds and starts without Desktop Video. Sets the
+/// `kinetra_decklink` cfg where it is built (Windows, macOS, Linux).
+fn decklink() {
+    println!("cargo:rerun-if-changed=decklink/shim");
+    println!("cargo:rustc-check-cfg=cfg(kinetra_decklink)");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let sdk = match os.as_str() {
+        "windows" => "decklink/sdk/win/generated",
+        "macos" => "decklink/sdk/mac",
+        "linux" => "decklink/sdk/linux",
+        _ => return,
+    };
+    let mut shim = cc::Build::new();
+    shim.cpp(true)
+        .file("decklink/shim/kdl.cpp")
+        .include("decklink/shim")
+        .include(sdk);
+    match os.as_str() {
+        "windows" => {
+            // The interface and class ids MIDL generated (C).
+            cc::Build::new()
+                .file("decklink/sdk/win/generated/DeckLinkAPI_i.c")
+                .compile("kinetra_decklink_ids");
+            println!("cargo:rustc-link-lib=ole32");
+            println!("cargo:rustc-link-lib=oleaut32");
+        }
+        "macos" => {
+            shim.file("decklink/sdk/mac/DeckLinkAPIDispatch.cpp")
+                .flag("-std=c++14");
+            println!("cargo:rustc-link-lib=framework=CoreFoundation");
+        }
+        _ => {
+            shim.file("decklink/sdk/linux/DeckLinkAPIDispatch.cpp")
+                .flag("-std=c++14");
+            println!("cargo:rustc-link-lib=dl");
+            println!("cargo:rustc-link-lib=pthread");
+        }
+    }
+    shim.compile("kinetra_decklink");
+    println!("cargo:rustc-cfg=kinetra_decklink");
 }
 
 /// `KINETRA_CHANNEL` (stable | canary, default stable; anything else fails the build) and

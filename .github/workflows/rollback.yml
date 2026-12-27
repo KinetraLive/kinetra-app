@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   rollback:
+    if: github.repository == 'KinetraLive/kinetra-app'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

@@ -22,7 +22,7 @@ use tokio::sync::watch;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::assets::AssetDir;
-use crate::core::live_hub::LiveHub;
+use crate::core::live_hub::{LiveHub, RendererKind};
 use crate::core::protocol::{ClientMsg, ServerMsg, WireErrorCode, PROTOCOL_VERSION};
 use crate::core::web_images;
 
@@ -241,6 +241,46 @@ async fn font_asset(Path(path): Path<String>) -> Response {
     font_response(&path)
 }
 
+/// The SHA-256 of a curated font family's files in the renderer bundle (`fonts/<slug>.css` and
+/// every file under `fonts/<slug>/`, in path order), for the as-run stream's template revision
+/// (`core::as_run::template_rev`). Cached per family; `None` when the bundle has no such files.
+pub(crate) fn font_digest(slug: &str) -> Option<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<[u8; 32]>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    if let Some(d) = cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(slug)
+    {
+        return *d;
+    }
+    let css = format!("fonts/{slug}.css");
+    let dir = format!("fonts/{slug}/");
+    let mut paths: Vec<String> = RendererDist::iter()
+        .filter(|p| *p == css || p.starts_with(&dir))
+        .map(|p| p.into_owned())
+        .collect();
+    paths.sort();
+    let digest = (!paths.is_empty()).then(|| {
+        let mut h = Sha256::new();
+        for p in &paths {
+            h.update(p.as_bytes());
+            if let Some(f) = RendererDist::get(p) {
+                h.update(f.metadata.sha256_hash());
+            }
+        }
+        h.finalize().into()
+    });
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(slug.to_string(), digest);
+    digest
+}
+
 /// `true` for `seg(/seg)*` where every segment is `[A-Za-z0-9._-]+` and not `.`/`..`, ending in
 /// `.css` or `.woff2`.
 fn is_font_path(path: &str) -> bool {
@@ -301,6 +341,10 @@ struct WsQuery {
     /// renderer (`LiveHub::program_renderers`).
     #[serde(default)]
     cap: Option<String>,
+    /// `1` = a Kinetra display output window: on air, but not one of the screen's browser
+    /// sources (`LiveHub::screen_viewers`).
+    #[serde(default)]
+    out: Option<String>,
 }
 
 async fn ws_upgrade(
@@ -312,7 +356,13 @@ async fn ws_upgrade(
     let preview = q.bus.as_deref() == Some("preview");
     // Media readiness counts Program renderers only: not the Preview bus, not app previews.
     let counted = !preview && q.mute.as_deref() != Some("1");
-    let capture = q.cap.as_deref() == Some("1");
+    let kind = if q.cap.as_deref() == Some("1") {
+        RendererKind::Capture
+    } else if q.out.as_deref() == Some("1") {
+        RendererKind::Window
+    } else {
+        RendererKind::Viewer
+    };
     // A browser source on an outdated engine (OBS ≤ 30, vMix's old engine): registered for the
     // app's notice while connected. App previews (WebView2) are never judged.
     let outdated = if q.mute.as_deref() == Some("1") {
@@ -326,7 +376,7 @@ async fn ws_upgrade(
     ws.on_upgrade(move |socket| async move {
         // Held for the whole session: dropping it removes the entry.
         let _browser = outdated.map(|n| ctx.hub.browsers().attach(&q.screen, n));
-        session(socket, q.screen, preview, counted, capture, ctx).await;
+        session(socket, q.screen, preview, counted, kind, ctx).await;
     })
 }
 
@@ -362,14 +412,14 @@ async fn session(
     screen: String,
     preview: bool,
     counted: bool,
-    capture: bool,
+    kind: RendererKind,
     ctx: Ctx,
 ) {
     let Ctx {
         hub, mut shutdown, ..
     } = ctx;
     // Media readiness: Program renderers that aren't app previews register (dropped on exit).
-    let reg = counted.then(|| hub.renderer_attach_as(&screen, true, capture));
+    let reg = counted.then(|| hub.renderer_attach_kind(&screen, true, kind));
     // Subscribe before reading the snapshot so no change can fall in between.
     let mut rx = hub.subscribe();
 

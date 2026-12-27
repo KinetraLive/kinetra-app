@@ -275,7 +275,7 @@
     flex: none;
     width: 60px;
     height: 26px;
-    border-radius: 3px;
+    border-radius: var(--r-sm);
     background: var(--checker-dark-1);
     box-shadow: inset 0 0 0 1px var(--line);
     overflow: hidden;
@@ -288,7 +288,7 @@
   }
   .badge {
     padding: 0 var(--s-1);
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text-muted);
     font-size: var(--fs-xs);
@@ -297,7 +297,7 @@
   .dot {
     width: 6px;
     height: 6px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-dot);
     background: var(--warning);
   }
   .more-wrap {

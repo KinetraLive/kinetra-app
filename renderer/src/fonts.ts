@@ -44,7 +44,7 @@ export function useFonts(slugs: Iterable<string>) {
     l.rel = "stylesheet";
     l.href = `/fonts/${s}.css`;
     l.dataset.font = s;
-    sheets.set(s, new Promise((r) => (l.onload = l.onerror = r)));
+    sheets.set(s, track(new Promise((r) => (l.onload = l.onerror = r)), `/fonts/${s}.css`));
     document.head.append(l);
   }
 }
@@ -54,6 +54,15 @@ export const FONT_CAP_MS = 1500;
 
 /** [slug, font descriptor for document.fonts.load]. */
 export type Face = [string, string];
+
+/** Render mode: stylesheet and face loads in flight, with what they are (a font then never
+ *  arrives between two frames). The live renderer never asks. */
+export const fontsPending = new Map<Promise<unknown>, string>();
+const track = <T>(p: Promise<T>, what: string) => {
+  const q = p.finally(() => fontsPending.delete(q));
+  fontsPending.set(q, what);
+  return q;
+};
 
 /** Slug → resolves when its stylesheet has loaded (or failed). */
 const sheets = new Map<string, Promise<unknown>>();
@@ -88,7 +97,7 @@ export function faces(css: string, vals: Iterable<string>): Face[] {
 function load([s, d]: Face): Promise<unknown> {
   const ok = () => done.add(d);
   let p = loads.get(d);
-  if (!p) loads.set(d, (p = Promise.resolve(sheets.get(s)).then(() => document.fonts.load(d)).then(ok, ok)));
+  if (!p) loads.set(d, (p = track(Promise.resolve(sheets.get(s)).then(() => document.fonts.load(d)).then(ok, ok), d.replace(" 16px", ""))));
   return p;
 }
 

@@ -181,7 +181,6 @@
     padding: 0;
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
     list-style: none;
   }
   .row {
@@ -203,7 +202,7 @@
     line-height: 1.3;
   }
   .name {
-    --vf-radius: 4px;
+    --vf-radius: var(--r-control);
     align-self: flex-start;
     max-width: 100%;
     overflow: hidden;
@@ -243,7 +242,7 @@
   .dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: var(--r-dot);
     background: var(--accent);
   }
   .undeployed.armed {

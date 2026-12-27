@@ -126,7 +126,7 @@
       <SettingsRow label="Uploaded today">
         <span class="mono">{size(q.uploadTodayUsed)} of {size(q.uploadTodayLimit)}</span>
       </SettingsRow>
-      <SettingsRow label="Version history" description={retention ?? undefined}>
+      <SettingsRow label="Version history" description={retention ?? undefined} keep>
         {#if q.retentionDays === 0}
           <span>Newest backup only</span>
           <Button size="sm" onclick={() => void cloudLinks().then((l) => openInBrowser(l.billing))}>Upgrade to Pro</Button>
@@ -239,11 +239,11 @@
       </div>
     </SettingsRow>
   {:else if view?.access === "signedOut"}
-    <SettingsRow label="Cloud backup" description="Sign in to back up your projects.">
+    <SettingsRow label="Cloud backup" description="Sign in to back up your projects." keep>
       <Button size="sm" variant="primary" onclick={() => void license.signIn()}>Sign in</Button>
     </SettingsRow>
   {:else if view}
-    <SettingsRow label="Cloud backup" description="Already backed up from another computer?">
+    <SettingsRow label="Cloud backup" description="Already backed up from another computer?" keep>
       <div class="locked">
         <!-- Free: locked, so the children never show. -->
         <ProLock feature="cloud" label="Cloud backup">{" "}</ProLock>

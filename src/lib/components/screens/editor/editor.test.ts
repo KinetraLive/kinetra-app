@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   FilesChanged,
   LiveLayerView,
@@ -17,12 +17,10 @@ import type {
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/templates/editor/DiskBanner.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/templates/editor/DiskBanner.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Set<(p: unknown) => void>>() }));
@@ -108,7 +106,7 @@ vi.stubGlobal("PointerEvent", FakePointerEvent);
 
 import ScreenEditor from "./ScreenEditor.svelte";
 import RoutePage from "../../../../routes/(app)/screens/[id]/+page.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { registry, runCommand, titleOf } from "$lib/commands/registry.svelte";
 /** Test docs hold template layers only. */
@@ -116,9 +114,7 @@ type ScreenDoc = Omit<AnyScreenDoc, "layers"> & { layers: ScreenLayer[] };
 
 // The editor's panels are lazy chunks: load them once up front, so a cold first import under a
 // busy parallel run doesn't eat the first test's time.
-beforeAll(async () => {
-  await Promise.all([import("./LayersPanel.svelte"), import("./Toolbar.svelte"), import("./Inspector.svelte")]);
-});
+await Promise.all([import("./LayersPanel.svelte"), import("./Toolbar.svelte"), import("./Inspector.svelte")]);
 
 // ---- Fixtures -----------------------------------------------------------------------------------
 

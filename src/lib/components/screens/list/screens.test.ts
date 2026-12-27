@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetAll } from "$lib/stores/projectData";
 import "../../templates/list/matchers";
 import type { LiveScreenView, Project, ScreenState, ScreenSummary, ServerStatus } from "$lib/types";
@@ -9,13 +9,11 @@ import type { LiveScreenView, Project, ScreenState, ScreenSummary, ServerStatus 
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/screens/list/CreateFirst.svelte"),
-    import("$lib/components/screens/new/NewScreenDialog.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/screens/list/CreateFirst.svelte"),
+  import("$lib/components/screens/new/NewScreenDialog.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 
@@ -100,7 +98,7 @@ import {
 } from "../new/format";
 import { fitScale, layersLabel, sortScreens, tallyOf } from "./format";
 import { project } from "$lib/stores/project.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 
 // ---- Fixtures -----------------------------------------------------------------------------------

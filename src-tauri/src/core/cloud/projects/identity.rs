@@ -82,11 +82,12 @@ impl AppState {
     /// moved folders update the record), then register in the background when due. Touches
     /// the disk: call from a blocking context.
     pub(crate) fn cloud_project_opened(&self) {
-        // A build without cloud backup leaves project.json's cloudId and cloud.json alone.
+        // Every build: the project's id (the as-run stream names it too).
+        self.settle_project_id();
         if !self.cloud_available() {
             return;
         }
-        let Some((dir, cid)) = self.project_cloud_id() else {
+        let Some((dir, _)) = self.project_cloud_id() else {
             return;
         };
         // Another project was open (switching without a close): it closes now.
@@ -110,18 +111,6 @@ impl AppState {
                 ..Default::default()
             });
         }
-        if let Some(cid) = cid {
-            let recorded = self.cloud_file().folders.get(&cid).map(PathBuf::from);
-            match identity(recorded.as_deref(), &dir, &cid, cloud_id_at) {
-                Identity::Same | Identity::Moved => self.cloud_record_folder(&cid, &dir),
-                Identity::Copy => {
-                    tracing::info!("a copy of a backed-up project: it gets its own cloud backup");
-                    if let Err(e) = self.cloud_new_id(&dir) {
-                        tracing::warn!("cloud id not written: {e}");
-                    }
-                }
-            }
-        }
         let cid = self.project_cloud_id().and_then(|(_, c)| c);
         if let Some(p) = self.cloud_open().project.as_mut() {
             p.cloud_id = cid;
@@ -131,6 +120,34 @@ impl AppState {
         self.cloud_load_conflict();
         if !same {
             self.cloud_schedule_opened();
+        }
+    }
+
+    /// The open project's id (`project.json` `cloudId`, the cloud projects' `app_project_id`),
+    /// in every build: made the first time; a copy of a folder (its recorded folder still holds
+    /// the same id) gets a new one; a moved folder keeps it and the record follows. Touches the
+    /// disk: call from a blocking context.
+    pub(crate) fn settle_project_id(&self) {
+        let Some((dir, cid)) = self.project_cloud_id() else {
+            return;
+        };
+        let Some(cid) = cid else {
+            match self.ensure_project_cloud_id(&dir, uuid_v7()) {
+                Ok((id, true)) => self.cloud_record_folder(&id, &dir),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("project id not written: {e}"),
+            }
+            return;
+        };
+        let recorded = self.cloud_file().folders.get(&cid).map(PathBuf::from);
+        match identity(recorded.as_deref(), &dir, &cid, cloud_id_at) {
+            Identity::Same | Identity::Moved => self.cloud_record_folder(&cid, &dir),
+            Identity::Copy => {
+                tracing::info!("a copy of another project's folder: it gets its own id");
+                if let Err(e) = self.cloud_new_id(&dir) {
+                    tracing::warn!("project id not written: {e}");
+                }
+            }
         }
     }
 

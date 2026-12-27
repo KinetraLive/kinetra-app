@@ -44,6 +44,7 @@
   import { preferencesLink } from "$lib/components/settings/open";
   import FieldInputs from "$lib/components/fields/FieldInputs.svelte";
   import type { LinkedList } from "$lib/components/fields/drawer";
+  import { bindingText } from "$lib/components/fields/binding-label";
   import type { FieldDef, LiveLayerView } from "$lib/types";
   import type { ControlCtl } from "./control.svelte";
   import { hotkeyKey } from "./hotkeys";
@@ -71,7 +72,7 @@
   const template = $derived(ctl.templateOf(layer.id));
   const opacity = new LayerOpacity(() => ctl);
   $effect(() => () => void opacity.flush());
-  const bound = $derived(ctl.boundLabels(layer.id));
+  const bound = $derived(ctl.boundLabels(layer.id, bindingText));
   const values = $derived(ctl.values(screenId, layer));
   /** Bound list fields → the source they are linked to (the summary's "Linked to: …"). */
   const linked = $derived.by(() => {
@@ -176,8 +177,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
-    padding: var(--s-2) var(--s-2) var(--s-3) var(--s-3);
-    border-top: 1px solid var(--line);
+    padding: var(--s-2) var(--s-3) var(--s-3);
   }
   .step {
     display: inline-flex;

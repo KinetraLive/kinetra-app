@@ -862,7 +862,6 @@
     height: min(22rem, calc(var(--n) * var(--row-h) + 5.5rem));
     min-height: 0;
     border-radius: var(--r-control);
-    box-shadow: inset 0 0 0 1px var(--line);
     overflow: hidden;
   }
   .small {

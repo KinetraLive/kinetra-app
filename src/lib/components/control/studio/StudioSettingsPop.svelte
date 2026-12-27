@@ -9,10 +9,16 @@
     settings: StudioSettings
     onchange: (patch: Partial<StudioSettings>) => void
     onclose: (refocus: boolean) => void
+    anchor?: () => Element | undefined   its button: the popover opens in the top layer next to it
+                           (`floating`), so the toolbar never clips it
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const USED_BY = "These settings are used by TAKE, Ctrl+Enter, the palette and flows.";
   import NumberInput from "$lib/components/NumberInput.svelte";
   import type { StudioSettings } from "$lib/types";
+  import { floating } from "$lib/components/floating";
   import Segmented from "../Segmented.svelte";
   import { TAKE_KINDS, TAKE_MS, clampMs } from "./transitions";
 
@@ -20,10 +26,12 @@
     settings,
     onchange,
     onclose,
+    anchor = () => undefined,
   }: {
     settings: StudioSettings;
     onchange: (patch: Partial<StudioSettings>) => void;
     onclose: (refocus: boolean) => void;
+    anchor?: () => Element | undefined;
   } = $props();
 
   const uid = $props.id();
@@ -53,8 +61,11 @@
   }
 </script>
 
-<div class="pop" role="dialog" aria-labelledby="{uid}-title" tabindex="-1" bind:this={root} {onkeydown}>
-  <h3 class="section-label title" id="{uid}-title">Studio mode</h3>
+<div class="pop" role="dialog" aria-labelledby="{uid}-title" tabindex="-1" bind:this={root} {onkeydown} {@attach floating(anchor)}>
+  <div class="title-line">
+    <h3 class="section-label title" id="{uid}-title">Studio mode</h3>
+    <HelpTip text={USED_BY} placement="bottom" />
+  </div>
   <div class="col">
     <span class="lbl" aria-hidden="true">Preview after take</span>
     <Segmented
@@ -63,11 +74,7 @@
       value={settings.previewAfterTake}
       onchange={(previewAfterTake) => onchange({ previewAfterTake })}
     />
-    <p class="hint">
-      {settings.previewAfterTake === "keep"
-        ? "Preview shows the new Program."
-        : "Preview starts empty."}
-    </p>
+    <Hint text={settings.previewAfterTake === "keep" ? "Preview shows the new Program." : "Preview starts empty."} />
   </div>
   <div class="col">
     <span class="lbl" aria-hidden="true">Default transition</span>
@@ -92,15 +99,21 @@
       onchange={(ms) => onchange({ transition: { ...settings.transition, ms: clampMs(ms) } })}
     />
   </div>
-  <p class="hint">Used by TAKE, Ctrl+Enter, the palette and flows.</p>
+  <Hint text={USED_BY} />
 </div>
 
 <style>
+  .title-line {
+    display: flex;
+    align-items: center;
+  }
   .pop {
-    position: absolute;
+    /* In the top layer (floating), next to its button: no scrolling card or bar clips it. */
+    position: fixed;
+    inset: auto;
     z-index: 20;
-    top: calc(100% + var(--s-1));
-    left: 0;
+    margin: 0;
+    border: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
@@ -134,10 +147,5 @@
   .lbl {
     color: var(--text-muted);
     font-size: var(--fs-sm);
-  }
-  .hint {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
   }
 </style>

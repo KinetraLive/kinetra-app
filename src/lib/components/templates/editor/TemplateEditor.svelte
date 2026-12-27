@@ -51,7 +51,7 @@
   import { registerCommands } from "$lib/commands/registry.svelte";
   import Button from "$lib/components/Button.svelte";
   import { isAdvanced } from "$lib/stores/mode.svelte";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import {
     TEMPLATE_CSS_MAX,
@@ -1417,7 +1417,7 @@
     right: var(--s-2);
     bottom: -1px;
     height: 2px;
-    border-radius: 1px;
+    border-radius: var(--r-sm);
     background: var(--accent);
     opacity: 0;
     transform: scaleX(0.6);

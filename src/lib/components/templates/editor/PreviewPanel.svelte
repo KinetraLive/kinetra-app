@@ -28,7 +28,7 @@
   import Switch from "$lib/components/Switch.svelte";
   import FieldInputs from "$lib/components/fields/FieldInputs.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
-  import { screenUrl, server, statusText } from "$lib/stores/server.svelte";
+  import { screenUrl, server, statusText } from "$lib/stores/output-server.svelte";
   import { PREVIEW_SCREEN_ID, type FieldDef } from "$lib/types";
   import { AUTO_OUT_DEFAULT_S, AUTO_OUT_MAX_S } from "./model";
 

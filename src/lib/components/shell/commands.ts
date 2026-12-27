@@ -1,4 +1,4 @@
-// The shell's commands (palette, navigation, theme, sidebar pin, Automation off / on, Remote
+// The shell's commands (palette, navigation, theme, sidebar pin, the Automation switch, Remote
 // control on / off, Apply
 // style…) as a factory: AppShell registers them with real actions, and Preferences > Keyboard
 // shortcuts (another window, without the shell) lists inert copies from the same factory, so
@@ -57,8 +57,9 @@ export function shellCommands(a: ShellActions): Command[] {
     {
       id: "shell.automation",
       get title() {
-        return a.automationOff() ? "Automation on" : "Automation off";
+        return a.automationOff() ? "Turn automation on" : "Turn automation off";
       },
+      keywords: ["automation on", "automation off", "triggers"],
       section: "settings",
       run: a.toggleAutomation,
     },

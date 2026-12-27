@@ -79,7 +79,6 @@
     background: var(--surface-1);
     color: var(--text);
     border: 0;
-    box-shadow: inset 0 0 0 1px var(--line);
     border-radius: var(--r-panel);
     font: inherit;
     text-align: left;
@@ -102,8 +101,10 @@
     width: 100%;
     cursor: pointer;
   }
+  /* Told apart from the page by the fill; a line only on hover (selection: the vf border). */
   .interactive:hover:not(:disabled):not([aria-disabled="true"]) {
     background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .interactive:active:not(:disabled):not([aria-disabled="true"]) {
     background: var(--surface-1);

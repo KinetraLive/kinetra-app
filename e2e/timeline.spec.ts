@@ -291,3 +291,85 @@ test("going out keeps a hold loop running: no jump to rest", async ({ presetLive
   const rates = s.slice(1).map(([t, v], i) => Math.abs(v - s[i][1]) / Math.max(1, t - s[i][0]));
   expect(Math.max(...rates)).toBeLessThan(0.001);
 });
+
+/** The plate's opacity in the frame on every frame for `n` frames: [time, opacity][]. */
+const sampleOpacity = (f: Frame, n: number) =>
+  f.evaluate(
+    (n) =>
+      new Promise<[number, number][]>((resolve) => {
+        const out: [number, number][] = [];
+        const step = (now: number) => {
+          for (const h of document.querySelectorAll("div")) {
+            const el = h.shadowRoot?.querySelector(".plate");
+            if (el) out.push([now, Number(getComputedStyle(el).opacity)]);
+          }
+          if (out.length >= n) resolve(out);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    n,
+  );
+
+test("Play runs the preview by itself at the preview speed, smoothly; Pause holds it", async ({ presetLive, page }) => {
+  await load(presetLive.cmd);
+  await presetLive.cmd("show");
+  const f = await embed(page, presetLive.base);
+  await send(page, presetLive.base, { t: "seek", state: "in", ms: 0 });
+  await expect.poll(async () => Number((await style(f, ".plate", ["opacity"]))[0]?.opacity)).toBe(0);
+  // The plate fades in linearly over 1 s; at half speed that is 0.5 per second.
+  await send(page, presetLive.base, { t: "play", rate: 0.5 });
+  const s = await sampleOpacity(f, 30);
+  // Every frame moves it on (no frame stuck on the one before), at the half-speed rate.
+  const stuck = s.slice(1).filter(([, v], i) => v === s[i][1] && v < 1).length;
+  expect(stuck, "frames that didn't move").toBeLessThanOrEqual(1);
+  const rate = (s.at(-1)![1] - s[0][1]) / (s.at(-1)![0] - s[0][0]);
+  expect(rate).toBeGreaterThan(0.0004);
+  expect(rate).toBeLessThan(0.0006);
+  await send(page, presetLive.base, { t: "pause" });
+  // `send` only queues the message: read the held value once the preview has handled it. It
+  // handles messages in order, so its answer to a report sent after the pause means it paused.
+  await send(page, presetLive.base, { t: "report", id: 43 });
+  await page.waitForFunction(() =>
+    (window as unknown as { __msgs: { t?: string; id?: number }[] }).__msgs.some((m) => m?.t === "report" && m.id === 43),
+  );
+  const held = Number((await style(f, ".plate", ["opacity"]))[0].opacity);
+  await page.waitForTimeout(200);
+  expect(Number((await style(f, ".plate", ["opacity"]))[0].opacity)).toBe(held);
+});
+
+test("the eye hides a named element in the preview, through a recompile, until shown or released", async ({ presetLive, page }) => {
+  await load(presetLive.cmd);
+  await presetLive.cmd("show");
+  const f = await embed(page, presetLive.base);
+  await send(page, presetLive.base, { t: "seek", state: "in", ms: 1000 });
+  await send(page, presetLive.base, { t: "hide", names: ["plate"] });
+  await expect.poll(async () => (await style(f, ".plate", ["visibility"]))[0]?.visibility).toBe("hidden");
+  expect((await style(f, ".row", ["visibility"])).map((r) => r.visibility)).toEqual(["visible", "visible", "visible"]);
+  // A draft recompiles the layer: still hidden.
+  const html = HTML.replace('<span class="name">', '<b class="added">new</b><span class="name">');
+  await presetLive.cmd(`motiondraft ${JSON.stringify({ motion: MOTION, html })}`);
+  await expect.poll(async () => (await style(f, ".added", ["visibility"])).length).toBe(1);
+  expect((await style(f, ".plate", ["visibility"]))[0].visibility).toBe("hidden");
+  await send(page, presetLive.base, { t: "hide", names: [] });
+  await expect.poll(async () => (await style(f, ".plate", ["visibility"]))[0]?.visibility).toBe("visible");
+  await send(page, presetLive.base, { t: "hide", names: ["plate"] });
+  await send(page, presetLive.base, { t: "release" });
+  await expect.poll(async () => (await style(f, ".plate", ["visibility"]))[0]?.visibility).toBe("visible");
+});
+
+test("Space and M in the preview go to the editor", async ({ presetLive, page }) => {
+  await load(presetLive.cmd);
+  await presetLive.cmd("show");
+  await embed(page, presetLive.base);
+  await page.locator("#f").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Space");
+  await page.keyboard.press("m");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __msgs: { t?: string; key?: string }[] }).__msgs.filter((m) => m?.t === "key").map((m) => m.key),
+      ),
+    )
+    .toEqual([" ", "m"]);
+});

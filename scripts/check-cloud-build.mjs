@@ -4,7 +4,7 @@
 //
 // 0 (KINETRA_CLOUD unset or 0, as CI release builds are until the production API has cloud
 // projects switched on): none of the markers may appear; 1: they must (the UI was built in). CI
-// runs it after every release build. Cloud backup comes in only through svelte.config.js's
+// runs it after every release build. Cloud backup comes in only through kit.config.js's
 // `$cloud` alias.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";

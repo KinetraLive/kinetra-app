@@ -8,6 +8,8 @@
 //! - [`Mailbox`]: a one-slot, latest-wins hand-over between the output clock and a sender. The
 //!   clock never waits on a sender; a frame the sender hasn't taken yet is replaced and counted
 //!   as dropped.
+//! - [`Lender`] / [`Lent`]: memory a sender lends its source to read a frame straight into (a
+//!   DeckLink card frame), instead of a pooled frame and a second copy.
 //! - [`FrameCounters`] / [`Samples`]: what happened, for status and measurements.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -265,8 +267,255 @@ impl<T> Mailbox<T> {
         self.ready.notify_all();
     }
 
+    /// Nothing waits to be taken.
+    pub fn is_empty(&self) -> bool {
+        self.state.lock().map(|s| s.0.is_none()).unwrap_or(true)
+    }
+
     pub fn is_closed(&self) -> bool {
         self.state.lock().map(|s| s.1).unwrap_or(true)
+    }
+}
+
+/// Rows of a frame to fill: every `step`th row from `first`. All rows, or one field of an
+/// interlaced frame (every second row).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rows {
+    pub first: usize,
+    pub step: usize,
+}
+
+impl Rows {
+    pub const ALL: Self = Self { first: 0, step: 1 };
+
+    /// One field: rows `first`, `first + 2`, … (`first` 0 = the upper field).
+    pub fn field(first: usize) -> Self {
+        Self { first, step: 2 }
+    }
+}
+
+/// Memory a sender lends its frame source so a picture is read back straight into it (a DeckLink
+/// card frame): one copy, GPU read-back → card, and no pooled frame in between.
+#[derive(Debug)]
+pub struct Lent {
+    ptr: *mut u8,
+    len: usize,
+    /// Bytes per row in the lent memory.
+    pub stride: usize,
+    pub height: usize,
+    /// The rows to fill.
+    pub rows: Rows,
+    /// The sender's own handle for the memory.
+    pub tag: usize,
+}
+
+// SAFETY: a `Lent` is the only way to the memory while it's lent (see `Lent::new`).
+unsafe impl Send for Lent {}
+
+impl Lent {
+    /// # Safety
+    /// `ptr..ptr + len` must stay valid, and must not be read or written other than through this
+    /// `Lent`, until the lender has it back (`Lender::take_filled`, `Lender::close`).
+    pub unsafe fn new(
+        ptr: *mut u8,
+        len: usize,
+        stride: usize,
+        height: usize,
+        rows: Rows,
+        tag: usize,
+    ) -> Self {
+        Self {
+            ptr,
+            len,
+            stride,
+            height,
+            rows,
+            tag,
+        }
+    }
+
+    /// The same memory, to fill other rows (the second field into the frame holding the first).
+    pub fn with_rows(mut self, rows: Rows) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    /// Copies this lent's rows from a picture of `height` rows of `row` bytes, `pitch` bytes apart
+    /// in `src` (a mapped GPU read-back). `false`, writing nothing, when the picture's size isn't
+    /// the lent memory's.
+    pub fn fill(&mut self, src: &[u8], pitch: usize, row: usize, height: usize) -> bool {
+        if row != self.stride
+            || height != self.height
+            || pitch < row
+            || self.stride * self.height > self.len
+            || src.len() < pitch * height.saturating_sub(1) + row
+            || self.rows.step == 0
+        {
+            return false;
+        }
+        // SAFETY: `Lent::new`'s contract; the bounds were checked above.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) };
+        for y in (self.rows.first..height).step_by(self.rows.step) {
+            dst[y * self.stride..(y + 1) * self.stride]
+                .copy_from_slice(&src[y * pitch..y * pitch + row]);
+        }
+        true
+    }
+}
+
+/// The hand-over of [`Lent`] memory between a sender and its frame source: the sender lends one
+/// piece at a time, the source fills it on a tick with a new picture and gives it back. The source
+/// fills nothing while the sender hasn't taken the last filled one (the GPU keeps only the newest
+/// picture meanwhile), so neither ever waits on the other.
+#[derive(Default)]
+pub struct Lender {
+    state: Mutex<LendState>,
+    ready: Condvar,
+}
+
+#[derive(Default)]
+struct LendState {
+    empty: Option<Lent>,
+    filled: Option<Lent>,
+    writing: bool,
+    closed: bool,
+}
+
+impl Lender {
+    fn lock(&self) -> std::sync::MutexGuard<'_, LendState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Sender: the source has nothing to fill and nothing waits to be taken (lend now).
+    pub fn needs(&self) -> bool {
+        let s = self.lock();
+        !s.closed && !s.writing && s.empty.is_none() && s.filled.is_none()
+    }
+
+    /// Sender: lends `l` to fill. Gives it back when closed or something is lent already.
+    pub fn lend(&self, l: Lent) -> Result<(), Lent> {
+        let mut s = self.lock();
+        if s.closed || s.writing || s.empty.is_some() {
+            return Err(l);
+        }
+        s.empty = Some(l);
+        Ok(())
+    }
+
+    /// Source: the lent memory to fill now, if there is any and the last filled one was taken.
+    pub fn take_empty(&self) -> Option<Lent> {
+        let mut s = self.lock();
+        if s.closed || s.filled.is_some() {
+            return None;
+        }
+        let l = s.empty.take()?;
+        s.writing = true;
+        Some(l)
+    }
+
+    /// Source: done with `l`; `filled` = it holds a new picture (else it's lent again as it was).
+    pub fn give(&self, l: Lent, filled: bool) {
+        let mut s = self.lock();
+        s.writing = false;
+        if !s.closed {
+            if filled {
+                s.filled = Some(l);
+            } else {
+                s.empty = Some(l);
+            }
+        }
+        drop(s);
+        self.ready.notify_all();
+    }
+
+    /// Sender: a filled picture, waiting up to `timeout`. `None` on timeout or once closed.
+    pub fn take_filled(&self, timeout: Duration) -> Option<Lent> {
+        let deadline = Instant::now() + timeout;
+        let mut s = self.lock();
+        loop {
+            if s.closed {
+                return None;
+            }
+            if let Some(l) = s.filled.take() {
+                return Some(l);
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            s = self
+                .ready
+                .wait_timeout(s, deadline - now)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// Ends the hand-over: nothing more is lent or filled. Waits until a fill in progress is done,
+    /// so the lent memory can be freed once this returns.
+    pub fn close(&self) {
+        let mut s = self.lock();
+        s.closed = true;
+        s.empty = None;
+        s.filled = None;
+        while s.writing {
+            s = self
+                .ready
+                .wait(s)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        drop(s);
+        self.ready.notify_all();
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.lock().closed
+    }
+
+    /// A filled picture waits for the sender.
+    pub fn has_filled(&self) -> bool {
+        self.lock().filled.is_some()
+    }
+}
+
+/// A card's frame clock: the card's driver calls [`CardTicks::tick`] each time it finished a frame
+/// (DeckLink `ScheduledFrameCompleted`); a frame source paced by the card waits on it. Never
+/// blocks the caller beyond a short lock.
+#[derive(Default)]
+pub struct CardTicks {
+    count: Mutex<u64>,
+    ready: Condvar,
+}
+
+impl CardTicks {
+    pub fn tick(&self) {
+        if let Ok(mut c) = self.count.lock() {
+            *c += 1;
+        }
+        self.ready.notify_all();
+    }
+
+    /// Ticks so far.
+    pub fn count(&self) -> u64 {
+        self.count.lock().map(|c| *c).unwrap_or(0)
+    }
+
+    /// Waits up to `timeout` for a tick after `seen`; the count then, `None` on timeout.
+    pub fn wait_after(&self, seen: u64, timeout: Duration) -> Option<u64> {
+        let deadline = Instant::now() + timeout;
+        let mut c = self.count.lock().ok()?;
+        loop {
+            if *c > seen {
+                return Some(*c);
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            c = self.ready.wait_timeout(c, deadline - now).ok()?.0;
+        }
     }
 }
 
@@ -460,5 +709,89 @@ mod tests {
         assert_eq!(percentile(&v, 0.5), Some(2000));
         assert_eq!(percentile(&v, 0.99), Some(3000));
         assert_eq!(percentile(&[], 0.5), None);
+    }
+
+    fn lent(buf: &mut [u8], stride: usize, height: usize, rows: Rows) -> Lent {
+        // SAFETY: the test keeps `buf` alive and untouched while lent.
+        unsafe { Lent::new(buf.as_mut_ptr(), buf.len(), stride, height, rows, 7) }
+    }
+
+    #[test]
+    fn a_lent_frame_takes_all_rows_or_one_field_and_refuses_another_size() {
+        // A 2-pixel-wide, 4-row picture, rows padded to a pitch of 12 bytes (read-back style).
+        let src: Vec<u8> = (0..4u8).flat_map(|y| [y + 1; 12]).collect();
+        let mut card = vec![0u8; 8 * 4];
+        assert!(lent(&mut card, 8, 4, Rows::ALL).fill(&src, 12, 8, 4));
+        let rows: Vec<u8> = card.chunks(8).map(|r| r[0]).collect();
+        assert_eq!(rows, [1, 2, 3, 4]);
+        assert!(
+            card.chunks(8).all(|r| r.iter().all(|v| *v == r[0])),
+            "padding not copied"
+        );
+
+        // Fields: the upper rows from one capture, the lower from the next.
+        let mut card = vec![0u8; 8 * 4];
+        let a = vec![10u8; 12 * 4];
+        let b = vec![20u8; 12 * 4];
+        let l = lent(&mut card, 8, 4, Rows::field(0));
+        let mut l = l;
+        assert!(l.fill(&a, 12, 8, 4));
+        let mut l = l.with_rows(Rows::field(1));
+        assert!(l.fill(&b, 12, 8, 4));
+        let rows: Vec<u8> = card.chunks(8).map(|r| r[0]).collect();
+        assert_eq!(rows, [10, 20, 10, 20]);
+
+        // Another size: nothing written.
+        let mut card = vec![0u8; 8 * 4];
+        assert!(!lent(&mut card, 8, 4, Rows::ALL).fill(&src, 12, 8, 3));
+        assert!(!lent(&mut card, 8, 4, Rows::ALL).fill(&src, 12, 4, 4));
+        assert!(!lent(&mut card[..16], 8, 4, Rows::ALL).fill(&src, 12, 8, 4));
+        assert!(card.iter().all(|v| *v == 0));
+    }
+
+    #[test]
+    fn the_lender_hands_one_frame_at_a_time_and_close_waits_for_a_fill() {
+        let mut mem = vec![0u8; 16];
+        let lender = Arc::new(Lender::default());
+        assert!(lender.needs());
+        assert!(lender.take_empty().is_none(), "nothing lent yet");
+        lender.lend(lent(&mut mem, 8, 2, Rows::ALL)).unwrap();
+        assert!(!lender.needs());
+        assert!(
+            lender.lend(lent(&mut mem, 8, 2, Rows::ALL)).is_err(),
+            "one at a time"
+        );
+        let l = lender.take_empty().unwrap();
+        assert!(lender.take_filled(Duration::ZERO).is_none());
+        // Not filled (no new picture): lent again as it was.
+        lender.give(l, false);
+        let l = lender.take_empty().unwrap();
+        lender.give(l, true);
+        assert!(
+            lender.take_empty().is_none(),
+            "nothing to fill until the picture is taken"
+        );
+        assert_eq!(lender.take_filled(Duration::ZERO).unwrap().tag, 7);
+        assert!(lender.needs());
+
+        // Close waits for a fill in progress, then refuses everything.
+        lender.lend(lent(&mut mem, 8, 2, Rows::ALL)).unwrap();
+        let l = lender.take_empty().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = lender.clone();
+        let t = std::thread::spawn(move || {
+            other.close();
+            tx.send(()).unwrap();
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "close waited"
+        );
+        lender.give(l, true);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        t.join().unwrap();
+        assert!(lender.is_closed() && !lender.needs());
+        assert!(lender.take_filled(Duration::ZERO).is_none());
+        assert!(lender.lend(lent(&mut mem, 8, 2, Rows::ALL)).is_err());
     }
 }

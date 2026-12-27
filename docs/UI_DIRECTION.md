@@ -203,6 +203,9 @@ The stray values are few and easy to clean up.
     neutral.
   - Per layer (outside Studio): TAKE becomes a 32 px row-height button. On an on-air layer it reads
     "Update" when changes are staged and is quiet otherwise. Clear stays a secondary button.
+- **Superseded (owner 2026-12-08): PANIC is now "Clear all", the last item of the Clear screen
+  menu** (destructive, with its Shift+Esc hint); there is no PANIC button in the toolbar. Shift+Esc
+  and what it does are unchanged. The proposal below is kept for the record.
 - **PANIC is always visible, but only loud when it matters:**
   - **Nothing on air:** an outlined red button (red text, 1 px red border, no fill), same place and
     size.
@@ -271,7 +274,7 @@ the Dashboard's server panel. Left to right:
 | Sources | New source | Duplicate, Delete in the source's menu |
 | Flows | New flow | Add recipe and Start from a template in its menu |
 | Polls | New poll (hidden while the empty state shows it) | Close poll is the detail's primary |
-| Control | TAKE | Clear screen secondary; PANIC as in 4.2 |
+| Control | TAKE | Clear screen secondary; Clear all (was PANIC) in its menu |
 
 ### 4.7 Empty states that do something
 
@@ -289,7 +292,7 @@ Effort: S ≤ 1 day, M 2–4 days, L a week or more.
 | # | Change | Impact | Effort | Notes |
 |---|---|---|---|---|
 | 1 | On-air indicator, everywhere (status bar slot, or a top-bar chip first) | High | S | Reads the live mirror; no backend change. |
-| 2 | PANIC outlined until something is on air; solid while it is | High | S | Style only; same size and place. |
+| 2 | PANIC outlined until something is on air; solid while it is | High | S | Done (#28); superseded 2026-12-08: Clear all moved into the Clear screen menu. |
 | 3 | Remove duplicated actions (Polls, Cues, Automation, Flows empty) | Medium | S | Markup only. |
 | 4 | Bottom status bar; header pills and Dashboard server panel removed | High | M | Decided: yes. Waits for a trim pass of the shell first. |
 | 5 | Control hierarchy: TAKE rows, one filled button per area, toolbar groups | High | M | `/control` is at +26.50 / 29 KB (91 %). Step 1 (PR 2) may use the remaining headroom (owner 2026-12-07). |

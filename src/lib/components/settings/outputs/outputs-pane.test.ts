@@ -3,14 +3,26 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DisplayInfo, OutputConfig, OutputStatus, Prefs } from "$lib/types";
+import type { DeckLinkDevice, DeckLinkInfo, DisplayInfo, NdiInfo, OutputConfig, OutputStatus, Prefs } from "$lib/types";
 
 const out = vi.hoisted(() => ({
   listOutputs: vi.fn(async () => [] as OutputStatus[]),
   watchDisplays: vi.fn(async (_on: boolean) => [] as DisplayInfo[]),
   outputTestPattern: vi.fn(async (_id: string, _p: string | null) => {}),
   identifyDisplays: vi.fn(async () => {}),
-  ndiInfo: vi.fn(async () => ({ available: true, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" })),
+  ndiInfo: vi.fn(async (): Promise<NdiInfo> => ({ available: true, note: null, screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" })),
+  decklinkInfo: vi.fn(async () => NO_DECKLINK as DeckLinkInfo),
+}));
+const BM = "https://www.blackmagicdesign.com/support/family/capture-and-playback";
+const NO_DECKLINK = vi.hoisted(() => ({
+  offered: true,
+  available: true,
+  installed: false,
+  apiVersion: null,
+  devices: [],
+  downloadUrl: "https://www.blackmagicdesign.com/support/family/capture-and-playback",
+  defaultMode: "1080i50",
+  message: null,
 }));
 vi.mock("$lib/api/outputs", () => out);
 vi.mock("$lib/api/screens", () => ({
@@ -71,6 +83,8 @@ const flush = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   out.watchDisplays.mockResolvedValue(DISPLAYS);
+  out.decklinkInfo.mockResolvedValue(NO_DECKLINK as DeckLinkInfo);
+  out.ndiInfo.mockResolvedValue({ available: true, note: null, screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
   prefs.set(base);
   project.current = null;
 });
@@ -79,7 +93,7 @@ afterEach(() => cleanup());
 describe("Preferences › Outputs", () => {
   it("on macOS: display outputs as on Windows, no NDI® (the core says it isn't available)", async () => {
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko)");
-    out.ndiInfo.mockResolvedValue({ available: false, installed: false, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
+    out.ndiInfo.mockResolvedValue({ available: false, note: null, screenRecording: null, installed: false, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
     try {
       render(OutputsPane);
       await flush();
@@ -123,7 +137,7 @@ describe("Preferences › Outputs", () => {
 
   it("adds an NDI® output with the region's rate; its row, status and the trademark line", async () => {
     project.current = { path: "p", name: "P", createdAt: "", settings: {} } as unknown as typeof project.current;
-    out.ndiInfo.mockResolvedValue({ available: true, installed: false, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "59.94" });
+    out.ndiInfo.mockResolvedValue({ available: true, note: null, screenRecording: null, installed: false, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "59.94" });
     render(OutputsPane);
     await flush();
     expect(screen.getByText("NDI® is a registered trademark of Vizrt NDI AB.")).toBeTruthy();
@@ -139,6 +153,7 @@ describe("Preferences › Outputs", () => {
     await flush();
     const row = document.querySelector<HTMLElement>(`li[data-output="${saved.id}"]`)!;
     expect(within(row).getByRole("status").textContent).toContain("On program");
+    expect(within(row).getByText("Beta")).toBeTruthy();
     expect(within(row).getByRole("link", { name: /About NDI®/ }).getAttribute("href")).toBe("https://ndi.video");
     expect((within(row).getByRole("combobox", { name: "Frame rate" }) as HTMLSelectElement).value).toBe("59.94");
     // Simple mode hides the Advanced settings and says so.
@@ -151,7 +166,7 @@ describe("Preferences › Outputs", () => {
     expect(within(row).getByRole("link", { name: /Download/ }).getAttribute("href")).toBe("https://ndi.link/NDIRedistV6");
     // Back from installing it: the window's focus asks again (which starts waiting outputs), once installed no more.
     const asked = out.ndiInfo.mock.calls.length;
-    out.ndiInfo.mockResolvedValue({ available: true, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "59.94" });
+    out.ndiInfo.mockResolvedValue({ available: true, note: null, screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "59.94" });
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(out.ndiInfo.mock.calls.length).toBe(asked + 1);
@@ -159,6 +174,39 @@ describe("Preferences › Outputs", () => {
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(out.ndiInfo.mock.calls.length).toBe(asked + 1);
+  });
+
+  it("on a Canary Mac: the permission note, Screen Recording off with System Settings, and the row's link", async () => {
+    project.current = { path: "p", name: "P", createdAt: "", settings: {} } as unknown as typeof project.current;
+    const note = "On a Mac, NDI® outputs need Screen Recording permission for Kinetra. macOS asks again after each Kinetra update.";
+    out.ndiInfo.mockResolvedValue({ available: true, note, screenRecording: false, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
+    const ndiOut: OutputConfig = { ...fill, id: "n1", kind: "ndi", name: "Kinetra Main", ndi: { rate: "50", alpha: true, premultiplied: false, groups: null, bus: "program" } };
+    prefs.set({ ...base, outputs: [ndiOut] });
+    render(OutputsPane);
+    await flush();
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.getByText(/Screen Recording is off for Kinetra\./)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Open System Settings/ })).toHaveLength(1);
+    api.handlers.get("outputs-changed")?.([
+      { id: "n1", state: "failed", displayId: null, frameLocked: null, pattern: null, message: "Screen Recording is off for Kinetra", ndi: { receivers: 0, program: false, preview: false, dropping: false } },
+    ]);
+    await flush();
+    const row = document.querySelector<HTMLElement>('li[data-output="n1"]')!;
+    expect(within(row).getByRole("status").textContent).toContain("Screen Recording is off for Kinetra");
+    expect(within(row).getByRole("link", { name: /Open System Settings/ })).toBeTruthy();
+    // Back from System Settings with it on: asked again; the note goes.
+    out.ndiInfo.mockResolvedValue({ available: true, note, screenRecording: true, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(screen.queryByText(/Screen Recording is off for Kinetra\./)).toBeNull();
+  });
+
+  it("on a Mac that can't run NDI®: the reason, no Add button", async () => {
+    out.ndiInfo.mockResolvedValue({ available: false, note: "NDI® output on a Mac needs macOS 14 or later.", screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
+    render(OutputsPane);
+    await flush();
+    expect(screen.getByText("NDI® output on a Mac needs macOS 14 or later.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add NDI® output" })).toBeNull();
   });
 
   it("shows status, switches, and test patterns pressed while showing", async () => {
@@ -187,4 +235,98 @@ describe("Preferences › Outputs", () => {
     await flush();
     expect((api.setPrefs.mock.calls.at(-1)?.[0] as Prefs).outputs?.[0].enabled).toBe(false);
   });
+
+  it("a stable build offers no DeckLink: no Add button, no DeckLink section", async () => {
+    project.current = { path: "p", name: "P", createdAt: "", settings: {} } as unknown as typeof project.current;
+    out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, offered: false, available: false, installed: false } as DeckLinkInfo);
+    render(OutputsPane);
+    await flush();
+    expect(screen.queryByRole("button", { name: "Add DeckLink output" })).toBeNull();
+    expect(document.querySelector("[data-decklink]")).toBeNull();
+    expect(screen.queryByText(/Send feedback/)).toBeNull();
+    // NDI® keeps its Add button.
+    expect(screen.getByRole("button", { name: "Add NDI® output" })).toBeTruthy();
+  });
+
+  it("a canary build offers DeckLink: the Add button with Desktop Video and a card", async () => {
+    project.current = { path: "p", name: "P", createdAt: "", settings: {} } as unknown as typeof project.current;
+    out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, installed: true, apiVersion: "12.0", devices: [DEV] } as DeckLinkInfo);
+    render(OutputsPane);
+    await flush();
+    expect(screen.getByRole("button", { name: "Add DeckLink output" })).toBeTruthy();
+    expect(document.querySelector("[data-decklink]")).toBeTruthy();
+  });
+
+  it("DeckLink without Desktop Video: no Add button, the reason with Blackmagic's link", async () => {
+    render(OutputsPane);
+    await flush();
+    expect(screen.queryByRole("button", { name: "Add DeckLink output" })).toBeNull();
+    const note = document.querySelector<HTMLElement>("[data-decklink-missing]")!;
+    expect(note.textContent).toContain("Blackmagic Desktop Video is not installed.");
+    expect(within(note).getByRole("link", { name: "Download" }).getAttribute("href")).toBe(BM);
+  });
+
+  it("on a Mac: the cards are listed, no Add button, the reason shown", async () => {
+    out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, available: false, installed: true, devices: [DEV], message: "DeckLink output on Mac needs the Mac capture" } as DeckLinkInfo);
+    render(OutputsPane);
+    await flush();
+    expect(within(screen.getByRole("list", { name: "DeckLink devices" })).getByText("DeckLink 4K Extreme")).toBeTruthy();
+    expect(screen.getByText("DeckLink output on Mac needs the Mac capture")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add DeckLink output" })).toBeNull();
+  });
+
+  it("adds a DeckLink output; keying, key level, fill alpha and the live status", async () => {
+    project.current = { path: "p", name: "P", createdAt: "", settings: {} } as unknown as typeof project.current;
+    out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, installed: true, apiVersion: "12.0", devices: [DEV] } as DeckLinkInfo);
+    render(OutputsPane);
+    await flush();
+    await fireEvent.click(screen.getByRole("button", { name: "Add DeckLink output" }));
+    await flush();
+    const saved = (api.setPrefs.mock.calls.at(-1)?.[0] as Prefs).outputs![0];
+    expect(saved).toMatchObject({ kind: "decklink", name: "DeckLink 4K Extreme", enabled: false, screenId: "s1", decklink: { device: "p2-0", mode: "1080i50", keying: "none", autoStart: false } });
+    prefs.set({ ...base, outputs: [saved] });
+    await flush();
+    const row = document.querySelector<HTMLElement>(`li[data-output="${saved.id}"]`)!;
+    // Experimental (canary builds only) until it has been tested with real cards; feedback goes to the public board.
+    expect(within(row).getByText("Experimental")).toBeTruthy();
+    // A warning: shown in full even with hints off, not behind a "?".
+    const warning = screen.getByText("Experimental. We haven't tested this with every card yet. Try it before a show, and tell us how it went.");
+    expect(warning.matches("p.desc")).toBe(true);
+    expect(screen.getByRole("link", { name: /Send feedback/ }).getAttribute("href")).toBe("https://feedback.kinetra.live/suggestions/new");
+    // Fill only: no key level or fill alpha.
+    expect(within(row).queryByText("Fill alpha")).toBeNull();
+    await fireEvent.click(within(row).getByRole("radio", { name: "Internal key" }));
+    await flush();
+    const keyed = (api.setPrefs.mock.calls.at(-1)?.[0] as Prefs).outputs![0];
+    expect(keyed.decklink).toMatchObject({ keying: "internal", mode: "1080i50" });
+    prefs.set({ ...base, outputs: [keyed] });
+    await flush();
+    const level = within(row).getByRole("spinbutton", { name: "Key level" }) as HTMLInputElement;
+    await fireEvent.input(level, { target: { value: "300" } });
+    await fireEvent.change(level);
+    await flush();
+    expect((api.setPrefs.mock.calls.at(-1)?.[0] as Prefs).outputs![0].decklink!.keyLevel).toBe(255);
+    expect(within(row).getByText("Fill alpha")).toBeTruthy();
+    // Playing: red tally, mode, reference and the counters.
+    api.handlers.get("outputs-changed")?.([
+      { id: saved.id, state: "showing", displayId: null, frameLocked: null, pattern: null, message: null, decklink: { running: true, reference: "notLocked", late: 2, dropped: 0, letterboxed: true } },
+    ]);
+    await flush();
+    expect(within(row).getByRole("status").textContent).toContain("Playing");
+    const info = row.querySelector<HTMLElement>("[data-live]")!;
+    expect(info.textContent).toContain("Reference: not locked");
+    expect(info.textContent).toContain("2 late");
+    expect(info.textContent).toContain("0 dropped");
+    expect(within(row).getByText(/plays letterboxed/)).toBeTruthy();
+  });
 });
+
+const DEV: DeckLinkDevice = {
+  id: "p2-0",
+  name: "DeckLink 4K Extreme",
+  model: "DeckLink 4K Extreme",
+  internalKeying: true,
+  externalKeying: true,
+  modes: ["1080i50", "1080p50", "2160p50"],
+  keyModes: ["1080i50", "1080p50"],
+};

@@ -103,7 +103,6 @@
     gap: var(--s-2);
     padding: var(--s-3);
     border-radius: var(--r-panel);
-    box-shadow: inset 0 0 0 1px var(--line);
     background: var(--surface-1);
   }
   .msg {

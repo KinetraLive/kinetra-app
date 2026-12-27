@@ -93,8 +93,15 @@ describe.each(Object.entries(themes))("%s theme", (_name, vars) => {
     expect(c("--accent-text", s)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("the field line (input borders) and the TAKE fill reach 3:1 on cards", () => {
-    expect(c("--line-strong", "--surface-1")).toBeGreaterThanOrEqual(3);
+  // Owner 2026-12-09: inputs get a softer border (2:1 on cards, still clearly there); switch tracks
+  // and checkboxes keep a 3:1 edge (--line-control).
+  it("the soft field line reads on cards; control edges and the brand fill reach 3:1", () => {
+    for (const s of ["--surface-1", "--surface-2"]) {
+      expect(c("--line-strong", s), s).toBeGreaterThanOrEqual(1.9);
+      expect(c("--line-strong", s), s).toBeLessThan(3);
+      expect(c("--line-control", s), s).toBeGreaterThanOrEqual(2.9);
+    }
+    expect(c("--line-control", "--surface-1")).toBeGreaterThanOrEqual(3);
     expect(c("--accent", "--surface-1")).toBeGreaterThanOrEqual(3);
   });
 
@@ -119,14 +126,11 @@ describe.each(Object.entries(themes))("%s theme", (_name, vars) => {
     expect(hueDistance(danger, hue(resolve(vars, "--danger-hover")))).toBeLessThan(10);
   });
 
-  it("primary buttons are neutral and their ink is AA", () => {
+  it("primary buttons are the brand fill and their ink is AA (white is not)", () => {
+    expect(resolve(vars, "--primary")).toBe("#0a9cc4");
     expect(c("--primary-ink", "--primary")).toBeGreaterThanOrEqual(4.5);
     expect(c("--primary-ink", "--primary-hover")).toBeGreaterThanOrEqual(4.5);
-    for (const t of ["--primary", "--primary-hover"]) {
-      const m = /^#(..)(..)(..)$/.exec(resolve(vars, t));
-      const [r, g, b] = (m ?? []).slice(1).map((x) => parseInt(x, 16));
-      expect(Math.max(r, g, b) - Math.min(r, g, b), t).toBeLessThanOrEqual(12);
-    }
+    expect(resolve(vars, "--primary-ink")).not.toBe("#ffffff");
   });
 
   // Screen tiles and cards: the selected line sits on the tile (--surface-1 / its selected
@@ -190,22 +194,22 @@ describe("token file structure", () => {
     const names = ["--bg", "--surface-1", "--surface-2", "--surface-3", "--line", "--line-strong", "--text", "--text-muted", "--accent", "--accent-ink", "--accent-text", "--tally-program", "--tally-preview", "--warning", "--danger"];
     expect(pick(themes.dark, names)).toEqual({
       "--bg": "#0c0f12", "--surface-1": "#141a1f", "--surface-2": "#1a2127", "--surface-3": "#222a31",
-      "--line": "#28313a", "--line-strong": "#66727c", "--text": "#eef2f5", "--text-muted": "#9ca8b1",
+      "--line": "#28313a", "--line-strong": "#4c5862", "--text": "#eef2f5", "--text-muted": "#9ca8b1",
       "--accent": "#0a9cc4", "--accent-ink": "#06141a", "--accent-text": "#4fcbee",
       "--tally-program": "#ff4d4d", "--tally-preview": "#34d583", "--warning": "#f6bd4a", "--danger": "#f47076",
     });
     expect(pick(themes.light, names)).toEqual({
       "--bg": "#e8edf0", "--surface-1": "#ffffff", "--surface-2": "#f3f6f8", "--surface-3": "#e9eef1",
-      "--line": "#d4dce1", "--line-strong": "#86939b", "--text": "#0e1417", "--text-muted": "#53616a",
+      "--line": "#d4dce1", "--line-strong": "#a8b3b9", "--text": "#0e1417", "--text-muted": "#53616a",
       "--accent": "#0a9cc4", "--accent-ink": "#06141a", "--accent-text": "#067294",
       "--tally-program": "#d42a2a", "--tally-preview": "#13804a", "--warning": "#965f00", "--danger": "#bf2a30",
     });
   });
 
-  it("uses design B's type and shape: Instrument Sans, Plex Mono, radius 6 / 8 / 14", () => {
+  it("uses design B's type and shape: Instrument Sans, Plex Mono, radius 4 / 4 / 6", () => {
     expect(base["--font-body"]).toMatch(/^"Instrument Sans", /);
     expect(base["--font-mono"]).toMatch(/^"IBM Plex Mono", /);
-    expect([base["--r-sm"], base["--r-control"], base["--r-panel"]]).toEqual(["6px", "8px", "14px"]);
+    expect([base["--r-sm"], base["--r-control"], base["--r-panel"]]).toEqual(["4px", "4px", "6px"]);
     expect([base["--fs-label"], base["--fs-sm"], base["--fs-md"], base["--fs-lg"], base["--fs-xl"], base["--fs-title"]]).toEqual(["12px", "12.5px", "14px", "16px", "20px", "26px"]);
     // The UI font is bundled for every weight the tokens and components use (400–700, 400 italic).
     const fonts = readFileSync(join(SRC, "lib/styles/fonts.css"), "utf8");
@@ -254,6 +258,37 @@ describe("token file structure", () => {
   it("TallyDot never uses the danger colour", () => {
     const dot = readFileSync(join(SRC, "lib/components/TallyDot.svelte"), "utf8");
     expect(dot).not.toMatch(/--danger/);
+  });
+
+  it("no component hardcodes a radius: only the shape tokens, 0 or inherit; no pills but switches", () => {
+    const offenders: string[] = [];
+    // Switches are the one round control (owner 2026-12-09): --r-round only in their two homes.
+    const ROUND = ["Switch.svelte", "ControlToolbar.svelte"];
+    const ok = (v: string) =>
+      v
+        .replace(/var\(--[a-z-]+(?:,\s*var\(--[a-z-]+\))?\)/g, "V")
+        .replace(/calc\(V \+ V\)/g, "V")
+        .split(/\s+/)
+        .every((part) => part === "V" || part === "0" || part === "inherit");
+    const check = (p: string, text: string) => {
+      for (const m of text.matchAll(/(?:border(?:-[a-z]+)*-radius|--vf-radius):\s*([^;]+);/g)) {
+        if (!ok(m[1].trim())) offenders.push(`${p}: ${m[0]}`);
+      }
+      if (/--r-full/.test(text)) offenders.push(`${p}: --r-full`);
+      if (/var\(--r-round\)/.test(text) && !ROUND.some((n) => p.endsWith(n))) offenders.push(`${p}: --r-round`);
+    };
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith(".svelte") || p.endsWith(".css")) check(p, readFileSync(p, "utf8"));
+      }
+    };
+    walk(join(SRC, "lib"));
+    walk(join(SRC, "routes"));
+    // app.css outside the token block.
+    check("app.css", css.slice(css.indexOf("--r-dot:") + 1));
+    expect(offenders).toEqual([]);
   });
 
   it("components use no shadows except 1px inset borders", () => {

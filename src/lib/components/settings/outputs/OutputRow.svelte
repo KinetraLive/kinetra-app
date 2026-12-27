@@ -19,6 +19,9 @@
     onpattern: (pattern: TestPattern | null) => void
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const DEVICES_HELP = "Other devices show when the app can list them.";
   import TriangleAlert from "lucide-svelte/icons/triangle-alert";
   import Button from "$lib/components/Button.svelte";
   import Segmented from "$lib/components/control/Segmented.svelte";
@@ -202,7 +205,7 @@
             options={deviceOptions(audioDevices.labels, audio.device)}
             onchange={(v: string) => patch({ audio: { enabled: audio.enabled, device: v || null } })}
           />
-          {#if audio.enabled && audioDevices.labels.length === 0}<span class="note">Other devices show when the app can list them.</span>{/if}
+          {#if audio.enabled && audioDevices.labels.length === 0}<HelpTip text={DEVICES_HELP} /><Hint inline text={DEVICES_HELP} />{/if}
         {/if}
       </span>
     {/if}

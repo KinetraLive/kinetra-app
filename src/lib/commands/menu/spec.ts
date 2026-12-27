@@ -144,8 +144,8 @@ export function buildMenuSpec(input: MenuInput): MenuSpec {
     item(input, "show.take", { text: "Take" }),
     item(input, "show.clear", { text: "Clear" }),
     SEP,
-    item(input, "live.clearAll", { text: "Clear all" }),
-    item(input, "live.panic", { text: "Panic" }),
+    item(input, "live.clearAll", { text: "Clear every screen" }),
+    item(input, "live.panic", { text: "Clear all" }),
     SEP,
     // Cues on every page (sync.svelte.ts keeps Control's last ones); without any, a disabled,
     // empty "Go" keeps the menu's shape.

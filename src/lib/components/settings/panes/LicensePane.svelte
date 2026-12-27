@@ -115,7 +115,7 @@
   {#if !v}
     <p class="muted">Loading…</p>
   {:else}
-    <SettingsRow label="Plan" description={elsewhere ?? undefined}>
+    <SettingsRow label="Plan" description={elsewhere ?? undefined} keep>
       <span>{planName(v.plan, v.planName)}{#if v.trial?.active}<span class="tnum"> · {trialLeft(v.trial.endsAt)}</span>{/if}</span>
       {#if v.trial?.active}
         <Button size="sm" onclick={() => open("billing")}>Upgrade to Pro</Button>
@@ -225,7 +225,7 @@
       <p class="muted note">Pro stops here after the show; you can activate again any time.</p>
     {/if}
     {#each computers.others as a (a.id)}
-      <SettingsRow label={a.machine_name ?? "Another computer"} description="{planName(a.plan, a.planName)} · {a.slot === 'backup' ? 'Backup' : 'Main'}">
+      <SettingsRow label={a.machine_name ?? "Another computer"} description="{planName(a.plan, a.planName)} · {a.slot === 'backup' ? 'Backup' : 'Main'}" keep>
         <Button size="sm" variant="danger" disabled={busy || !v.signedIn} onclick={() => void run(() => licenseDeactivate(a.id))}>Deactivate</Button>
       </SettingsRow>
     {/each}

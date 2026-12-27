@@ -303,6 +303,7 @@ fn a_preview_draft_compiles_the_timeline_against_the_draft_html() {
         "template",
         "Template",
         crate::core::live::TemplateDef {
+            template_id: None,
             html: "<div></div>".into(),
             css: String::new(),
             motion_css: String::new(),

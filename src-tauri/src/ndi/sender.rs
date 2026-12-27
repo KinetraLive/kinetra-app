@@ -173,6 +173,17 @@ struct Job {
     on_change: Option<OnChange>,
 }
 
+/// The log line when an NDI source starts dropping frames (`None`) or stops after `lasted`.
+fn dropping_note(name: &str, lasted: Option<Duration>) -> String {
+    match lasted {
+        None => format!("NDI source {name}: dropping frames"),
+        Some(d) => format!(
+            "NDI source {name}: no longer dropping frames ({} s)",
+            d.as_secs()
+        ),
+    }
+}
+
 /// Called (on the sender thread) when the receiver count, tally or dropping changes.
 pub type OnChange = Arc<dyn Fn() + Send + Sync>;
 
@@ -194,6 +205,8 @@ impl Job {
         let mut in_flight: Option<Arc<Frame>> = None;
         let mut polled = Instant::now() - Duration::from_secs(1);
         let mut shown = self.snapshot();
+        // When the output started dropping frames, for the log line when it stops.
+        let mut dropping_since: Option<Instant> = None;
         // (dropped, sent) at the last poll, for the dropping rate.
         let mut counts = (self.inbox.dropped(), 0u64);
         let _boost = crate::frames::clock::boost_thread();
@@ -259,6 +272,16 @@ impl Job {
                     // The count NDI reports (one receiver has read as 2): for checking it against
                     // vMix and Studio Monitor before the UI shows a number.
                     tracing::info!("NDI source {}: {} connection(s)", self.name, now.0);
+                }
+                if now.2 != shown.2 {
+                    // Transitions only: a healthy output logs nothing (support logs, soak runs).
+                    if now.2 {
+                        dropping_since = Some(Instant::now());
+                        tracing::warn!("{}", dropping_note(&self.name, None));
+                    } else {
+                        let lasted = dropping_since.take().map(|t| t.elapsed());
+                        tracing::info!("{}", dropping_note(&self.name, lasted));
+                    }
                 }
                 shown = now;
                 if let Some(f) = &self.on_change {
@@ -632,5 +655,17 @@ mod tests {
             NdiSender::start(rt, "a\0b", None, inbox, SendMode::Sync, None),
             Err(NdiError::Name)
         ));
+    }
+
+    #[test]
+    fn dropping_is_logged_with_how_long_it_lasted() {
+        assert_eq!(
+            dropping_note("Main", None),
+            "NDI source Main: dropping frames"
+        );
+        assert_eq!(
+            dropping_note("Main", Some(Duration::from_millis(12_400))),
+            "NDI source Main: no longer dropping frames (12 s)"
+        );
     }
 }

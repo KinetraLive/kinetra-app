@@ -25,7 +25,7 @@ vi.mock("$lib/api/automation", () => api);
 
 import SlideshowPanel from "./SlideshowPanel.svelte";
 import { ControlCtl, DEFAULT_AUTO } from "$lib/components/control/control.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 
 const running = { state: "running", port: 7770, url: "http://127.0.0.1:7770", lanUrl: null } satisfies ServerStatus;

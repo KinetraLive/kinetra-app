@@ -70,8 +70,8 @@ export function oscAddresses(p: AddressPick): OscAddress[] {
     { address: `${source}/next`, label: "Next row" },
     { address: `${source}/prev`, label: "Previous row" },
     { address: `/kinetra/screen/${screen}/clear`, label: "Clear screen" },
-    { address: "/kinetra/clear-all", label: "Clear all" },
-    { address: "/kinetra/panic", label: "Panic" },
+    { address: "/kinetra/clear-all", label: "Clear every screen" },
+    { address: "/kinetra/panic", label: "Clear all" },
   ];
 }
 

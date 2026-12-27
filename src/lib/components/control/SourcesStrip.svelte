@@ -1,7 +1,9 @@
 <!--
-  SourcesStrip: the text sources the selected screen's layers are bound to (lazy chunk; ControlLayers
-  loads it through ./strips.ts). Each: name, the current
-  row (its first two columns), mono "3 / 12", Prev / Next (clamped, no wrap). Stepping re-applies
+  SourcesStrip: the sources the selected screen's layers are bound to (lazy chunk; ControlStrip
+  loads it through ./strips.ts), a card under the stage (design B). Each: name, the current
+  row (its first two columns), mono "3 / 12", Prev / Next (clamped, no wrap); text and API
+  sources also list their rows (the first two text columns, read with `get_source` when the
+  source's rows change; the current row marked; a click goes to that row, `onjump`). Stepping re-applies
   every bound layer on the backend; the new field values arrive through `live-changed`.
 
   Auto-advance (server-side, only while a bound layer is on air): the "Auto" toggle turns it on
@@ -70,6 +72,7 @@
     active: boolean;
     onchange: (auto: AutoAdvance) => void;
     onclose: (refocus: boolean) => void;
+    anchor?: () => Element | undefined;
   };
   let mod: Promise<Component<AutoSettingsProps>> | undefined;
 
@@ -97,6 +100,7 @@
   import { ago, apiShort } from "$lib/components/sources/api/status";
   import { socketShort } from "$lib/components/sources/socket/status";
   import { toasts } from "$lib/stores/toasts.svelte";
+  import { getSource } from "$lib/api/sources";
 
   let {
     sources,
@@ -105,17 +109,42 @@
     onauto,
     onautosettings,
     onapi,
+    onjump,
     actions,
+    collapsed = false,
   }: {
     /** Header buttons (the panel's Pop out). */
     actions?: Snippet;
+    /** Only the header (Control's strip collapsed). */
+    collapsed?: boolean;
     sources: readonly SourceSummary[];
     onstep: (id: string, delta: number) => void;
     autoOf: (s: SourceSummary) => AutoAdvance;
     onauto: (id: string, on: boolean) => void;
     onautosettings: (id: string, auto: AutoAdvance) => void;
     onapi?: (s: SourceSummary) => void;
+    onjump?: (id: string, index: number) => void;
   } = $props();
+
+  // The rows of text and API sources, read once per change of their rows (not on a step).
+  type Rows = { key: string; cells: string[][] };
+  let rowsOf = $state.raw<ReadonlyMap<string, Rows>>(new Map());
+  const listed = (s: SourceSummary) => (s.kind === "text" || s.kind === "api") && s.rowCount > 0;
+  const rowsKey = (s: SourceSummary) => `${s.updatedAt}|${s.rowCount}|${s.api?.lastOkAt ?? ""}`;
+  $effect(() => {
+    for (const s of sources) {
+      if (!listed(s) || !onjump) continue;
+      const key = rowsKey(s);
+      if (rowsOf.get(s.id)?.key === key) continue;
+      const cols = s.columns.filter((c) => c.kind !== "image").slice(0, 2);
+      void (async () => {
+        const doc = (await getSource(s.id)) as { rows?: Record<string, string>[] } | undefined;
+        if (!doc?.rows) return;
+        const rows = doc.rows.map((r) => cols.map((c) => r[c.key] ?? ""));
+        rowsOf = new Map(rowsOf).set(s.id, { key, cells: rows });
+      })().catch(() => {});
+    }
+  });
 
   // "updated 4 s ago" re-reads once a second, only while an API or live data source shows.
   const hasApi = $derived(sources.some((s) => s.kind === "api" || s.kind === "socket"));
@@ -163,21 +192,25 @@
   const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
 </script>
 
-<section class="strip" aria-labelledby="{uid}-title">
+<section class="card" aria-labelledby="{uid}-title">
   <div class="head">
-    <h2 class="section-label" id="{uid}-title">Sources</h2>
+    <h2 class="title" id="{uid}-title">{sources.length === 1 ? sources[0].name : "Sources"}</h2>
     {@render actions?.()}
   </div>
+  {#if !collapsed}
   <ul class="list">
     {#each sources as s (s.id)}
       {@const row = rowPreview(s)}
       {@const auto = autoOf(s)}
+      {@const rows = rowsOf.get(s.id)}
       <li class="src" data-source={s.id}>
+        <div class="srcline">
+        <!-- The card title names a single source, and listed rows show the current one. -->
         <span class="text">
-          <span class="name">{s.name}</span>
+          {#if sources.length > 1}<span class="name">{s.name}</span>{/if}
           {#if s.kind === "poll"}
             <span class="row">{pollLine(s)}</span>
-          {:else}
+          {:else if !(rows && listed(s))}
             <span class="row" title={row}>{row || (s.rowCount === 0 ? "No rows" : "Empty row")}</span>
           {/if}
         </span>
@@ -242,6 +275,7 @@
             active={s.auto !== null}
             onchange={(a) => onautosettings(s.id, a)}
             onclose={close}
+            anchor={() => triggers[s.id]}
           />
         {/if}
         {/if}
@@ -295,38 +329,77 @@
             <span class="visually-hidden">Next row in about {seconds(ms)}</span>
           {/key}
         {/if}
+        </div>
+        {#if rows && listed(s)}
+          <ol class="rows" aria-label="Rows of {s.name}">
+            {#each rows.cells as cells, i (i)}
+              {@const cur = i === s.index}
+              <li>
+                <button
+                  type="button"
+                  class="r vf"
+                  class:cur
+                  aria-current={cur ? "true" : undefined}
+                  aria-label="Go to row {i + 1}: {cells.filter(Boolean).join(', ') || 'empty'}"
+                  onclick={() => onjump?.(s.id, i)}
+                >
+                  <b>{cells[0] ?? ""}</b>{#if cells[1]}<span>{cells[1]}</span>{/if}
+                </button>
+              </li>
+            {/each}
+          </ol>
+        {/if}
       </li>
     {/each}
   </ul>
+  {/if}
 </section>
 
 <style>
-  .strip {
+  .card {
     display: flex;
     flex-direction: column;
-    border-top: 1px solid var(--line);
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--r-panel);
+    background: var(--surface-1);
   }
-  .head h2 {
+  .title {
+    flex: 1;
+    min-width: 0;
     margin: 0;
+    overflow: hidden;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .head {
     display: flex;
+    flex: none;
     align-items: center;
-    justify-content: space-between;
-    min-height: calc(var(--row-h) + var(--s-2));
+    gap: var(--s-2);
+    min-height: 48px;
     margin: 0;
-    padding: var(--s-1) var(--s-3);
-    border-bottom: 1px solid var(--line);
+    padding: 0 var(--s-2) 0 var(--s-4);
   }
+  /* The list scrolls under the header when Control's strip caps the card. */
   .list {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    min-height: 0;
+    overflow: auto;
     margin: 0;
     padding: var(--s-2);
     list-style: none;
   }
   .src {
+    display: flex;
+    flex-direction: column;
+  }
+  .srcline {
     position: relative;
     display: flex;
     align-items: center;
@@ -335,7 +408,7 @@
     padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2);
     border-radius: var(--r-control);
   }
-  .src:has(.api) {
+  .srcline:has(.api) {
     flex-wrap: wrap;
   }
   .api {
@@ -369,8 +442,62 @@
     gap: 2px;
     margin-left: auto;
   }
-  .src:hover {
+  /* The rows: one surface, the current one raised and marked with a dot (design B). */
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0 0 var(--s-1);
+    list-style: none;
+  }
+  .rows li {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 34px;
+  }
+  .r {
+    --vf-radius: var(--r-control);
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    width: 100%;
+    height: 34px;
+    padding: 0 var(--s-3);
+    border-radius: var(--r-control);
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    text-align: left;
+  }
+  .r:hover {
     background: var(--surface-2);
+  }
+  .r.cur {
+    background: var(--surface-2);
+  }
+  .r b {
+    flex: 0 0 40%;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .r.cur b::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 8px 1px 0;
+    border-radius: var(--r-dot);
+    background: var(--text);
+  }
+  .r span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .text {
     display: flex;
@@ -424,7 +551,7 @@
     bottom: 0;
     left: var(--s-2);
     height: 2px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-sm);
     background: var(--accent);
     transform-origin: left center;
     animation-name: run-down;

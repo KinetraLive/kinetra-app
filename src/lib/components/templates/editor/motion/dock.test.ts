@@ -7,14 +7,30 @@ const pick = vi.hoisted(() => ({
   result: null as { path: number[] | null; name: string | null } | null,
   report: null as unknown,
   overrides: [] as [string, unknown][],
+  calls: [] as unknown[][],
+  onKey: null as null | ((key: " " | "m") => void),
 }));
 vi.mock("./bridge", async (orig) => {
   const real = await orig<typeof import("./bridge")>();
   class PreviewBridge {
+    constructor(_f: unknown, _o: unknown, _ready: unknown, onKey: (key: " " | "m") => void) {
+      pick.onKey = onKey;
+    }
     connect() {
       return () => {};
     }
-    seek() {}
+    seek(s: unknown) {
+      pick.calls.push(["seek", s]);
+    }
+    play(rate: number) {
+      pick.calls.push(["play", rate]);
+    }
+    pause() {
+      pick.calls.push(["pause"]);
+    }
+    hide(names: string[]) {
+      pick.calls.push(["hide", names]);
+    }
     release() {}
     async pick() {
       return pick.result;
@@ -57,7 +73,76 @@ function mount(motion: MotionDoc | null, html = HTML) {
   return { ...r, onchange, onhtml, oncss };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  pick.calls.length = 0;
+});
+
+const FADE: MotionDoc = { schemaVersion: 1, fps: 50, elements: [{ name: "plate", phases: { in: { lanes: { opacity: [{ t: 0, v: 0 }, { t: 2000, rest: true }] } } } }] };
+const kinds = () => pick.calls.map((c) => c[0]);
+
+describe("MotionDock playback, Space and the eye", () => {
+  it("Play seeks once and lets the preview play at the preview speed; Pause seeks where it stopped", async () => {
+    mount(FADE);
+    await fireEvent.click(screen.getByRole("button", { name: "Back to the start" }));
+    await tick();
+    pick.calls.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(pick.calls).toEqual([["seek", { state: "in", ms: 0 }], ["play", 1]]);
+    // The playhead runs for a while: no seek per frame.
+    await new Promise((r) => setTimeout(r, 120));
+    await tick();
+    expect(kinds()).toEqual(["seek", "play"]);
+    expect(document.querySelector(".readout")?.textContent).not.toMatch(/^0\.00 s/);
+    await fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await tick();
+    expect(kinds()).toEqual(["seek", "play", "pause", "seek"]);
+  });
+
+  it("Space anywhere in the editor plays and pauses, but not while typing or on a button; Space in the preview too", async () => {
+    const { prefs } = await import("$lib/stores/prefs.svelte");
+    prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode: "simple" } as never);
+    const { onchange } = mount(FADE);
+    const outside = document.createElement("div");
+    outside.tabIndex = 0;
+    const input = document.createElement("input");
+    const button = document.createElement("button");
+    document.body.append(outside, input, button);
+    await fireEvent.keyDown(outside, { key: " " });
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    await fireEvent.keyDown(input, { key: " " });
+    await fireEvent.keyDown(button, { key: " " });
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    await fireEvent.keyDown(outside, { key: " " });
+    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+    // M adds markers in Advanced only (where the Marker button is).
+    await fireEvent.keyDown(outside, { key: "m" });
+    pick.onKey!("m");
+    expect(onchange.mock.calls.filter(([d]) => (d as MotionDoc).markers?.length)).toEqual([]);
+    // Space while the preview has focus (the edit chunk forwards it).
+    pick.onKey!(" ");
+    await tick();
+    expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    pick.onKey!(" ");
+    await tick();
+    outside.remove();
+    input.remove();
+    button.remove();
+  });
+
+  it("the eye hides an element in the preview and shows it again", async () => {
+    mount(FADE);
+    await fireEvent.click(screen.getByRole("button", { name: "Hide plate in the preview" }));
+    expect(pick.calls.at(-1)).toEqual(["hide", ["plate"]]);
+    const show = screen.getByRole("button", { name: "Show plate in the preview" });
+    expect(show.getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(show);
+    expect(pick.calls.at(-1)).toEqual(["hide", []]);
+    expect(screen.getByRole("button", { name: "Hide plate in the preview" })).toBeTruthy();
+    // Rows named only in the timeline (not in the HTML) have no eye.
+    expect(screen.queryByRole("button", { name: /ghost in the preview/ })).toBeNull();
+  });
+});
 
 describe("MotionDock", () => {
   it("lists every named element, marks names the HTML lacks, and offers stagger for lists", () => {
@@ -218,6 +303,130 @@ describe("MotionDock Move and markers (Advanced)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Marker" }));
     const added = onchange.mock.calls.at(-1)![0] as MotionDoc;
     expect(added.markers).toEqual([{ id: "m1", name: "Marker 1", phase: "in", t: 400 }]);
+  });
+
+  it("M adds a marker at the playhead: in the dock, anywhere in the editor but a text field, and from the preview", async () => {
+    const { onchange } = await advanced(doc());
+    const marked = () => onchange.mock.calls.filter(([d]) => (d as MotionDoc).markers?.length).length;
+    await fireEvent.keyDown(screen.getByRole("region", { name: "Motion" }), { key: "m" });
+    expect((onchange.mock.calls.at(-1)![0] as MotionDoc).markers).toEqual([{ id: "m1", name: "Marker 1", phase: "in", t: 400 }]);
+    const outside = document.createElement("button");
+    const input = document.createElement("input");
+    document.body.append(outside, input);
+    await fireEvent.keyDown(outside, { key: "M" });
+    expect(marked()).toBe(2);
+    // Typing, Ctrl+M and key repeat add nothing.
+    await fireEvent.keyDown(input, { key: "m" });
+    await fireEvent.keyDown(outside, { key: "m", ctrlKey: true });
+    await fireEvent.keyDown(outside, { key: "m", repeat: true });
+    expect(marked()).toBe(2);
+    // M while the preview has focus (the edit chunk forwards it).
+    pick.onKey!("m");
+    await tick();
+    expect(marked()).toBe(3);
+    outside.remove();
+    input.remove();
+  });
+});
+
+describe("MotionDock marker names", () => {
+  const WITH_MARKER: MotionDoc = { ...FADE, markers: [{ id: "m1", name: "Intro", phase: "in", t: 200 }] };
+  const renamed = (onchange: ReturnType<typeof vi.fn>) =>
+    onchange.mock.calls.map(([d]) => (d as MotionDoc).markers?.[0]?.name).filter((n) => n !== undefined && n !== "Intro");
+  const field = () => screen.getByRole("textbox", { name: "Marker name" }) as HTMLInputElement;
+  const pin = () => screen.getByRole("button", { name: "Marker Intro" });
+
+  it("clicking the label opens the name in place; Enter saves it and gives the focus back to the marker", async () => {
+    const { onchange } = mount(WITH_MARKER);
+    await fireEvent.click(screen.getByRole("button", { name: "Rename marker Intro" }));
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe("Intro");
+    await fireEvent.input(field(), { target: { value: "  Logo lands  " } });
+    await fireEvent.keyDown(field(), { key: "Enter" });
+    const [doc, final] = onchange.mock.calls.at(-1)!;
+    expect((doc as MotionDoc).markers).toEqual([{ id: "m1", name: "Logo lands", phase: "in", t: 200 }]);
+    expect(final).toBe(true);
+    expect(screen.queryByRole("textbox", { name: "Marker name" })).toBeNull();
+    await tick();
+    expect(document.activeElement).toBe(pin());
+  });
+
+  it("a click outside saves too; Esc cancels; an empty or unchanged name keeps the old one", async () => {
+    const { onchange } = mount(WITH_MARKER);
+    const label = () => screen.getByRole("button", { name: "Rename marker Intro" });
+    // Esc: nothing saved, the field closes.
+    await fireEvent.click(label());
+    await fireEvent.input(field(), { target: { value: "Changed" } });
+    await fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Marker name" })).toBeNull();
+    // Empty, blank and unchanged: nothing saved.
+    for (const value of ["", "   ", "Intro"]) {
+      await fireEvent.click(label());
+      await fireEvent.input(field(), { target: { value } });
+      await fireEvent.keyDown(field(), { key: "Enter" });
+    }
+    expect(renamed(onchange)).toEqual([]);
+    expect(onchange).not.toHaveBeenCalled();
+    // A click outside (the field loses focus) saves.
+    await fireEvent.click(label());
+    await fireEvent.input(field(), { target: { value: "Outro" } });
+    await fireEvent.blur(field());
+    expect(renamed(onchange)).toEqual(["Outro"]);
+  });
+
+  it("double-click or F2 on the marker renames; clicking the marker itself only selects it", async () => {
+    mount(WITH_MARKER);
+    await fireEvent.pointerDown(pin(), { clientX: 10, pointerId: 1 });
+    await fireEvent.pointerUp(pin(), { clientX: 10, pointerId: 1 });
+    expect(pin().closest(".marker")?.classList.contains("sel")).toBe(true);
+    expect(screen.queryByRole("textbox", { name: "Marker name" })).toBeNull();
+    await fireEvent.keyDown(pin(), { key: "F2" });
+    expect(document.activeElement).toBe(field());
+    await fireEvent.keyDown(field(), { key: "Escape" });
+    await fireEvent.dblClick(pin());
+    expect(document.activeElement).toBe(field());
+  });
+});
+
+describe("MotionDock timeline zoom", () => {
+  const timeline = () => document.querySelector<HTMLElement>(".grid")!;
+  const wheel = (init: WheelEventInit) => timeline().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 400, ...init }));
+  const readout = () => screen.queryByRole("button", { name: /^Zoom \d+ %, zoom to fit$/ });
+
+  it("Ctrl + wheel (and a pinch) zooms the tracks; a plain wheel still scrolls", async () => {
+    mount(FADE);
+    // A plain wheel is left to the browser: not cancelled, no zoom.
+    expect(wheel({ deltaY: -100 })).toBe(true);
+    await tick();
+    expect(readout()).toBeNull();
+    expect(timeline().style.getPropertyValue("--zoom")).toBe("1");
+    // Ctrl + wheel up: cancelled (the page doesn't zoom), the tracks grow.
+    expect(wheel({ deltaY: -100, ctrlKey: true })).toBe(false);
+    await tick();
+    expect(Number(timeline().style.getPropertyValue("--zoom"))).toBeCloseTo(Math.exp(0.25), 6);
+    expect(readout()?.textContent?.trim()).toBe("128 %");
+    // A pinch: small ctrlKey steps.
+    wheel({ deltaY: 4, ctrlKey: true });
+    await tick();
+    expect(Number(timeline().style.getPropertyValue("--zoom"))).toBeCloseTo(Math.exp(0.24), 6);
+  });
+
+  it("stops at the phase's limit and at fit; the readout fits again", async () => {
+    mount(FADE); // in phase: 2.5 s, so at most 25×
+    for (let i = 0; i < 40; i++) wheel({ deltaY: -200, ctrlKey: true });
+    await tick();
+    expect(timeline().style.getPropertyValue("--zoom")).toBe("25");
+    expect(readout()?.textContent?.trim()).toBe("2500 %");
+    // Finer ticks while zoomed.
+    expect(screen.getByText("0.02 s")).toBeTruthy();
+    await fireEvent.click(readout()!);
+    expect(timeline().style.getPropertyValue("--zoom")).toBe("1");
+    expect(readout()).toBeNull();
+    // Out past fit: stays at 1×.
+    for (let i = 0; i < 5; i++) wheel({ deltaY: 200, ctrlKey: true });
+    await tick();
+    expect(timeline().style.getPropertyValue("--zoom")).toBe("1");
+    expect(screen.getByText("0.5 s")).toBeTruthy();
   });
 });
 

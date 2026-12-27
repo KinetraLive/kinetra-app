@@ -24,18 +24,23 @@ slow CI runners and under the full suite's parallel load it can take longer than
 `waitFor` and `findBy` wait. The test then fails now and then, never when run alone. Three flaky
 tests had this cause (2026-10-28/29).
 
-The fix is to load the chunk once before the tests, in the test file:
+The fix is to load the chunk once before the tests, at the top level of the test file (after the
+imports and `vi.mock`s):
 
 ```ts
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/sources/new/NewSourceDialog.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/sources/new/NewSourceDialog.svelte"),
+]);
 ```
+
+Top level, not in a `beforeAll`: it then runs while vitest loads the file, which has no time limit.
+A `beforeAll` has vitest's 10 s hook limit, and every test file shares one Vite server that
+compiles modules for all of them; at the start of a full run they all ask at once, so a hook's
+first compile can wait in that queue past 10 s on a busy machine (issue #30: the layout editor's
+preload, 2026-12-18). Raising the hook's limit would only hide that.
 
 The component's own `import()` then resolves from the module cache at once. A `vi.mock` of the
 module works too, when the test doesn't need the real component.

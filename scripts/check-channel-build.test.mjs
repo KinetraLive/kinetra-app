@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import config from "../svelte.config.js";
+import config from "../kit.config.js";
 import { MARKERS, findMarkers, verdict } from "./check-channel-build.mjs";
 
 describe("channel build check", () => {
@@ -18,6 +18,6 @@ describe("channel build check", () => {
 
   it("builds without KINETRA_CHANNEL=canary resolve the badge to the empty component", () => {
     expect(process.env.KINETRA_CHANNEL ?? "").not.toBe("canary");
-    expect(config.kit.alias["$channel-badge"]).toBe("src/lib/components/brand/NoBadge.svelte");
+    expect(config.alias["$channel-badge"]).toBe("src/lib/components/brand/NoBadge.svelte");
   });
 });

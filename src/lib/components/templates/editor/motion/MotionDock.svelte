@@ -2,7 +2,8 @@
   MotionDock: the template editor's timeline for the active look (a lazy chunk; Simple level:
   bars and presets). Plan: kinetra-private docs/TIMELINE_PLAN.md §10.
 
-  Header: Play / Pause, Restart, the phase (In | Hold | Out), the playhead readout (seconds and
+  Header: Play / Pause (Space anywhere in the template editor while the dock is open, also with
+  the preview focused; not while typing or on a control Space presses), Restart, the phase (In | Hold | Out), the playhead readout (seconds and
   frame), the preview speed, and "Animate…" (pick an element in the preview to name and animate
   it). Body: one row per element (every `data-anim` element of the look and every element the
   timeline names; names the HTML lacks are marked "Not in the HTML"), each with the phase's
@@ -15,12 +16,16 @@
   free), drag on a lane's empty part to box-select; the Inspector edits the one selected key
   (time, value, px | % converted with the element's box from the preview, easing, Rest). Keys
   (dock focused): Space play, ← → a frame (Shift ten), Home / End, K add a key at the playhead
-  on the selected lane, Delete, F9 easy ease, Ctrl+C / Ctrl+V, Ctrl+Z / Ctrl+Shift+Z.
+  on the selected lane, M a marker, Delete, F9 easy ease, Ctrl+C / Ctrl+V, Ctrl+Z / Ctrl+Shift+Z.
   Move (Advanced): drag an element in the preview to set its X / Y at the playhead. While dragging
   the preview holds the element with an override (no compile); on release the keys are written,
   ONE draft compiles, and the override goes once that draft is in, so the picture never jumps.
-  Markers: Marker adds one at the playhead; drag it on the ruler, double-click to rename, select
-  and Delete to remove. Keys, bars and markers snap to frames, then within 6 px to markers, the
+  Markers: Marker or M (anywhere in the editor but a text field, also from the preview and while
+  playing) adds one at the playhead; drag its pin on the ruler; click its label (or double-click /
+  F2 on the pin) to rename inline: Enter or a click outside saves, Esc cancels, an empty name keeps
+  the old one; select and Delete to remove. Zoom: Ctrl + wheel or a trackpad pinch over the
+  timeline zooms the tracks around the pointer (zoom.ts; 1× = the phase fits, at most 100 ms
+  across); the timeline then scrolls sideways under the names, and the "N %" button fits again. Keys, bars and markers snap to frames, then within 6 px to markers, the
   playhead and other keys (Shift: no snapping).
   Hold: a loop per element (Breathe, Float, Pulse, Sway; lanes in Advanced) and its length.
   Hand-written animations the preview plays show as locked rows; Take over names the element and
@@ -28,8 +33,13 @@
   lanes, else a fade). Advanced: CSS shows the generated CSS
   (read-only); Detach moves an element's rules into template.css as plain CSS (asks once).
 
+  Each row has an eye: it hides that element in the preview while you work (never saved, never
+  on air); closing the dock shows everything again.
+
   The preview follows the playhead through the renderer's edit chunk (PreviewBridge): scrubbing
-  and playing seek it every frame; closing the dock hands it back (release). Changes go to
+  seeks it; Play seeks once and lets the preview play by itself at the preview speed (its
+  compositor runs the animations, so no message per frame), and the playhead follows the same
+  clock; closing the dock hands it back (release). Changes go to
   `onchange` at most 8 times a second while dragging, plus one on release.
 
   Props:
@@ -54,8 +64,13 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const EMPTY_HELP = "Click Animate… and pick a part of the graphic to give it motion.";
+  import { flushSync, onMount, tick, untrack } from "svelte";
   import Crosshair from "lucide-svelte/icons/crosshair";
+  import Eye from "lucide-svelte/icons/eye";
+  import EyeOff from "lucide-svelte/icons/eye-off";
   import Code from "lucide-svelte/icons/code";
   import Flag from "lucide-svelte/icons/flag";
   import Lock from "lucide-svelte/icons/lock";
@@ -73,6 +88,7 @@
   import { compileMotion, detachMotion } from "$lib/api/templates";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { isAdvanced } from "$lib/stores/mode.svelte";
+  import { isTyping } from "$lib/commands/keys";
   import { MOTION_OUT_MAX_MS, type MotionDoc, type MotionKey, type MotionLane, type MotionPhase, type MotionUnit } from "$lib/types";
   import Inspector from "./Inspector.svelte";
   import {
@@ -100,6 +116,7 @@
   } from "./lanes";
   import { PreviewBridge, seekFor, type HandAnim } from "./bridge";
   import { copyLanes } from "./takeover";
+  import { tickStep, wheelFactor, zoomAround, zoomMax, ZOOM_MIN } from "./zoom";
   import { animElements, atPath, rootOf, setAnimName, suggestName } from "./html";
   import {
     addMarker,
@@ -191,37 +208,118 @@
   );
   /** Where playing stops: the phase's last key or hand-written animation (a hold loops). */
   const playEnd = $derived(phase === "out" ? Math.max(outEnd(doc), handEnd) : phase === "in" ? inStop : holdLen);
+  // Zoom (Ctrl + wheel / pinch over the timeline): the tracks are `zoom` × the visible width and
+  // the timeline scrolls sideways; 1 = the whole phase fits. Kept within the phase's limit.
+  let zoomWanted = $state(ZOOM_MIN);
+  const zoom = $derived(Math.min(zoomWanted, zoomMax(range)));
+  let grid: HTMLElement | undefined = $state();
   const ticks = $derived.by(() => {
-    const step = range > 4000 ? 1000 : 500;
+    const step = tickStep(range, zoom);
     return Array.from({ length: Math.floor(range / step) + 1 }, (_, i) => i * step);
   });
+  $effect(() => {
+    const g = grid;
+    if (!g) return;
+    // Not passive: a Ctrl + wheel must not zoom the page.
+    const h = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return; // a plain wheel scrolls as before
+      e.preventDefault();
+      zoomTo(zoom * wheelFactor(e), e.clientX);
+    };
+    g.addEventListener("wheel", h, { passive: false });
+    return () => g.removeEventListener("wheel", h);
+  });
+  /** Zooms keeping the time under client x where it is (the scroll follows in the same frame). */
+  function zoomTo(next: number, x: number) {
+    const g = grid;
+    const ruler = g?.querySelector<HTMLElement>(".ruler");
+    const names = g?.querySelector<HTMLElement>(".head-cell");
+    if (!g || !ruler || !names) return;
+    const r = ruler.getBoundingClientRect();
+    const gr = g.getBoundingClientRect();
+    const v = { zoom, scrollLeft: g.scrollLeft, trackLeft: r.left, trackWidth: r.width, visibleLeft: names.getBoundingClientRect().right, visibleRight: gr.right };
+    const out = zoomAround(v, next, zoomMax(range), x);
+    if (out.zoom === zoom) return;
+    flushSync(() => (zoomWanted = out.zoom));
+    g.scrollLeft = out.scrollLeft;
+  }
   const frameNo = $derived(Math.round((ms * fps) / 1000));
 
   // ---- The preview ---------------------------------------------------------------------------
   const bridge = new PreviewBridge(
     () => frame,
     () => origin,
-    () => bridge.seek(seekFor(phase, ms, doc)),
+    () => {
+      // A (re)loaded preview: where the playhead is, playing on if it was, the hidden elements.
+      bridge.seek(seekFor(phase, ms, doc));
+      if (playing) bridge.play(Number(speed));
+      bridge.hide([...hidden]);
+    },
+    (key) => (key === "m" ? markKey() : toggle()),
   );
   onMount(() => {
     const off = bridge.connect();
+    window.addEventListener("keydown", onWindowKey);
     // Opening shows the end of the in phase: the graphic as it rests on air.
     ms = inEnd(doc);
     bridge.seek(seekFor(phase, ms, doc));
     return () => {
+      window.removeEventListener("keydown", onWindowKey);
       cancelAnimationFrame(raf);
       bridge.release();
       off();
     };
   });
   // Seek whenever the playhead, the phase or the timeline changes (a draft recompiles; the
-  // chunk seeks again by itself after that).
-  $effect(() => bridge.seek(seekFor(phase, ms, doc)));
+  // chunk seeks again by itself after that). Not while playing: the preview runs on its own
+  // clock then; stopping seeks to where the playhead stopped.
+  $effect(() => {
+    const at = seekFor(phase, ms, doc);
+    if (!playing) bridge.seek(at);
+  });
+  // A new speed while playing: on from here at that speed.
+  $effect(() => {
+    const rate = Number(speed);
+    if (!untrack(() => playing)) return;
+    bridge.seek(untrack(() => seekFor(phase, ms, doc)));
+    bridge.play(rate);
+  });
+
+  // ---- The eye: elements hidden in the preview (this session, never saved) ---------------------
+  let hidden = $state.raw<ReadonlySet<string>>(new Set());
+  function toggleHidden(name: string) {
+    const n = new Set(hidden);
+    if (n.has(name)) n.delete(name);
+    else n.add(name);
+    hidden = n;
+    bridge.hide([...n]);
+  }
+
+  /** Space anywhere in the editor plays / pauses, M adds a marker (Advanced); the dock's own keys
+   *  handle both inside the dock. */
+  function onWindowKey(e: KeyboardEvent) {
+    const m = e.key === "m" || e.key === "M";
+    if ((e.key !== " " && !m) || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (isTyping(e.target) || t?.closest(".dock, dialog, [role=dialog], [role=menu], [role=listbox]")) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (m) {
+      if (!advanced) return;
+      e.preventDefault();
+      return markKey();
+    }
+    // A focused control that Space presses keeps it.
+    if (t?.closest("button, a[href], summary, select, [role=button], [role=switch], [role=checkbox], [role=radio], [role=tab], [role=slider], [role=option], [role=menuitem]")) return;
+    e.preventDefault();
+    toggle();
+  }
 
   let raf = 0;
   function toggle() {
     if (playing) return stop();
     if (ms >= playEnd && phase !== "hold") ms = 0;
+    bridge.seek(seekFor(phase, ms, doc));
+    bridge.play(Number(speed));
     playing = true;
     let last = performance.now();
     const step = (now: number) => {
@@ -237,6 +335,7 @@
     raf = requestAnimationFrame(step);
   }
   function stop() {
+    if (playing) bridge.pause();
     playing = false;
     cancelAnimationFrame(raf);
   }
@@ -370,6 +469,9 @@
       ms = 0;
     } else if (e.key === "End") {
       ms = playEnd;
+    } else if (e.key === "F2" && markerSel && markers.some((m) => m.id === markerSel)) {
+      e.preventDefault();
+      startRename(markerSel);
     } else if (advanced) {
       keyCommand(e);
     }
@@ -501,6 +603,9 @@
       e.preventDefault();
       const r = addKey(doc, focusLane.el, phase, focusLane.lane, ms);
       if (r) emit(r.doc, true);
+    } else if (k === "m" && !mod && !e.altKey && !e.repeat) {
+      e.preventDefault();
+      newMarker();
     } else if ((e.key === "Delete" || e.key === "Backspace") && markerSel) {
       e.preventDefault();
       emit(removeMarker(doc, markerSel), true);
@@ -616,6 +721,29 @@
     emit(r.doc, true);
     markerSel = r.id;
   }
+  /** M (outside the dock or in the preview): a marker at the playhead, also while playing. */
+  function markKey() {
+    if (advanced) newMarker();
+  }
+  /** Click on a marker's label, double-click or F2 on a marker: its name becomes a text field. */
+  function startRename(id: string) {
+    markerSel = id;
+    renaming = id;
+  }
+  /** Enter / a click outside saves (an empty or unchanged name keeps the old one), Esc cancels.
+   *  Enter and Esc give the focus back to the marker. */
+  function endRename(id: string, value: string | null, refocus: boolean) {
+    if (renaming !== id) return;
+    renaming = null;
+    const old = (doc.markers ?? []).find((m) => m.id === id);
+    const name = value?.trim().slice(0, 40) ?? "";
+    if (old && name && name !== old.name) emit(renameMarker(doc, id, name), true);
+    if (refocus) void tick().then(() => grid?.querySelector<HTMLElement>(`[data-marker="${CSS.escape(id)}"]`)?.focus());
+  }
+  const focusField = (el: HTMLInputElement) => {
+    el.focus();
+    el.select();
+  };
   function markerDown(e: PointerEvent, id: string, t0: number) {
     e.stopPropagation();
     markerSel = id;
@@ -740,9 +868,14 @@
       options={[{ value: "0.25", label: "0.25×" }, { value: "0.5", label: "0.5×" }, { value: "1", label: "1×" }, { value: "2", label: "2×" }]}
       onchange={(v) => (speed = v)}
     />
+    {#if zoom > ZOOM_MIN}
+      <Button size="sm" variant="ghost" title="Zoom to fit (Ctrl + wheel zooms)" aria-label="Zoom {Math.round(zoom * 100)} %, zoom to fit" onclick={() => (zoomWanted = ZOOM_MIN)}>
+        <span class="mono">{Math.round(zoom * 100)} %</span>
+      </Button>
+    {/if}
     <span class="grow"></span>
     {#if advanced}
-      <Button size="sm" variant="ghost" onclick={newMarker}>
+      <Button size="sm" variant="ghost" title="Add a marker at the playhead (M)" onclick={newMarker}>
         {#snippet icon()}<Flag size={14} />{/snippet}
         Marker
       </Button>
@@ -761,7 +894,7 @@
     </Button>
   </header>
 
-  <div class="grid">
+  <div class="grid" bind:this={grid} style:--zoom={zoom}>
     <div class="head-cell"></div>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="ruler track" onpointerdown={scrub}>
@@ -770,35 +903,43 @@
       {/each}
       {#if phase === "out"}<span class="cap" title="Out animations end within 3 s">3 s cap</span>{/if}
       {#each markers as m (m.id)}
-        {#if renaming === m.id}
-          <input
-            class="marker-name"
-            style:left={pct(m.t)}
-            aria-label="Marker name"
-            value={m.name}
-            maxlength="40"
-            onpointerdown={(e) => e.stopPropagation()}
-            onkeydown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-              if (e.key === "Escape") renaming = null;
-            }}
-            onblur={(e) => {
-              if (renaming === m.id) emit(renameMarker(doc, m.id, e.currentTarget.value), true);
-              renaming = null;
-            }}
-          />
-        {:else}
+        <!-- The pin selects and drags; the label renames. -->
+        <div class="marker" class:sel={markerSel === m.id} style:left={pct(m.t)}>
           <button
             type="button"
-            class="marker vf"
-            class:sel={markerSel === m.id}
-            style:left={pct(m.t)}
+            class="pin vf"
+            data-marker={m.id}
+            aria-label="Marker {m.name}"
             title="{m.name} · {m.t} ms"
             onpointerdown={(e) => markerDown(e, m.id, m.t)}
-            ondblclick={() => (renaming = m.id)}
-          >{m.name}</button>
-        {/if}
+            ondblclick={() => startRename(m.id)}
+          ></button>
+          {#if renaming === m.id}
+            <input
+              class="marker-name"
+              aria-label="Marker name"
+              value={m.name}
+              maxlength="40"
+              {@attach focusField}
+              onpointerdown={(e) => e.stopPropagation()}
+              onkeydown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") endRename(m.id, e.currentTarget.value, true);
+                else if (e.key === "Escape") endRename(m.id, null, true);
+              }}
+              onblur={(e) => endRename(m.id, e.currentTarget.value, false)}
+            />
+          {:else}
+            <button
+              type="button"
+              class="label vf"
+              aria-label="Rename marker {m.name}"
+              title="Click to rename"
+              onpointerdown={(e) => e.stopPropagation()}
+              onclick={() => startRename(m.id)}
+            >{m.name}</button>
+          {/if}
+        </div>
       {/each}
       <span class="playhead" style:left={pct(ms)}></span>
     </div>
@@ -807,7 +948,19 @@
       {@const el = doc.elements.find((e) => e.name === r.name)}
       {@const p = phase === "hold" ? null : (phase as EditPhase)}
       {@const bar = p ? barOf(el, p) : null}
-      <div class="head-cell row-head">
+      <div class="head-cell row-head" class:hidden={hidden.has(r.name)}>
+        {#if !r.orphan}
+          <IconButton
+            size="sm"
+            label="{hidden.has(r.name) ? 'Show' : 'Hide'} {r.name} in the preview"
+            tooltip="right"
+            pressed={hidden.has(r.name)}
+            pressedFill={false}
+            onclick={() => toggleHidden(r.name)}
+          >
+            {#if hidden.has(r.name)}<EyeOff size={14} />{:else}<Eye size={14} />{/if}
+          </IconButton>
+        {/if}
         {#if advanced && el}
           <button type="button" class="expand vf" aria-expanded={expanded.has(r.name)} aria-label="{expanded.has(r.name) ? 'Collapse' : 'Expand'} {r.name}" onclick={() => toggleRow(r.name)}>
             {#if expanded.has(r.name)}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
@@ -924,7 +1077,7 @@
         {/if}
       {/if}
     {:else}
-      <p class="empty muted">Click Animate… and pick a part of the graphic to give it motion.</p>
+      <div class="empty muted"><p>No motion yet.<HelpTip text={EMPTY_HELP} /></p><Hint text={EMPTY_HELP} /></div>
     {/each}
     {#each hand as a, i (i)}
       <div class="head-cell row-head locked">
@@ -1012,7 +1165,11 @@
     overflow: auto;
     max-height: 16rem;
   }
+  /* The names stay put while a zoomed timeline scrolls sideways under them. */
   .head-cell {
+    position: sticky;
+    left: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: var(--s-2);
@@ -1020,6 +1177,7 @@
     padding: 0 var(--s-3);
     border-bottom: 1px solid var(--line);
     border-right: 1px solid var(--line);
+    background: var(--surface-1);
   }
   .name {
     min-width: 0;
@@ -1028,12 +1186,24 @@
     white-space: nowrap;
     font-weight: 500;
   }
+  /* An element's name keeps its width (up to 7rem) beside the eye, the chevron and the preset:
+     the preset menu gives way first. */
+  .row-head:not(.locked) .name {
+    flex: none;
+    max-width: 7rem;
+  }
+  /* Hidden in the preview (the eye): the name dims. */
+  .row-head.hidden .name {
+    color: var(--text-muted);
+  }
   .orphan {
     color: var(--warning);
     font-size: var(--fs-xs);
   }
+  /* Zoomed: every track is `--zoom` × the visible width (the grid scrolls sideways). */
   .track {
     position: relative;
+    width: calc(var(--zoom, 1) * 100%);
     min-height: var(--row-h);
     border-bottom: 1px solid var(--line);
     cursor: text;
@@ -1059,25 +1229,54 @@
     color: var(--text-muted);
     font-size: var(--fs-xs);
   }
+  /* A marker: the pin (its line and flag; select, drag) and the label beside it (rename). */
   .marker {
     position: absolute;
     bottom: 0;
+    display: flex;
+    align-items: flex-end;
+    margin-left: -1px;
+  }
+  .pin {
+    position: relative;
+    flex: none;
+    width: 8px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-left: 2px solid var(--warning);
+    background: none;
+    cursor: ew-resize;
+  }
+  .pin::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background: var(--warning);
+  }
+  .label {
     max-width: 8rem;
     padding: 0 4px;
     overflow: hidden;
-    border-left: 2px solid var(--warning);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
     color: var(--text);
+    font: inherit;
     font-size: var(--fs-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: ew-resize;
+    cursor: text;
   }
-  .marker.sel {
+  .label:hover,
+  .marker.sel .label {
     background: var(--surface-2);
   }
   .marker-name {
-    position: absolute;
-    bottom: 0;
     width: 8rem;
     font-size: var(--fs-xs);
   }

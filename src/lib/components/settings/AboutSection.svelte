@@ -12,6 +12,7 @@
 -->
 <script lang="ts">
   import { tick } from "svelte";
+  import { DISCORD } from "$lib/community";
   import Download from "lucide-svelte/icons/download";
   import ExternalLink from "lucide-svelte/icons/external-link";
   import FolderOpen from "lucide-svelte/icons/folder-open";
@@ -40,7 +41,6 @@
 
   const WEBSITE = "https://kinetra.live";
   const DOCS = "https://docs.kinetra.live";
-  const DISCORD = "https://discord.gg/nK4JaEh3";
   const CHANNELS = { stable: "Stable", canary: "Canary" } as const;
 
   let info = $state.raw<AppInfo | null>(null);

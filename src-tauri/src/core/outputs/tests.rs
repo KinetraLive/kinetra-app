@@ -52,6 +52,7 @@ fn fill(id: &str, d: &DisplayInfo, screen: &str) -> OutputConfig {
         always_on_top: false,
         audio: None,
         ndi: None,
+        decklink: None,
     }
 }
 
@@ -182,7 +183,7 @@ fn prefs_keep_outputs_and_drop_bad_entries() {
         {"id":"o1","kind":"display","name":"Program","enabled":true,
          "display":{"id":"\\\\?\\DISPLAY#DEL1#1","name":"DELL","edidKey":"DEL-0001-00000001","width":1920,"height":1080},
          "screenId":"main","mode":"fill","background":{"kind":"green"},"keyOf":null,"alwaysOnTop":true},
-        {"id":"o2","kind":"decklink","name":"Later"},
+        {"id":"o2","kind":"hologram","name":"Later"},
         {"id":"o3","name":"Minimal"},
         42
     ]}"#;
@@ -273,6 +274,7 @@ fn off_outputs_have_no_window() {
             pattern: None,
             message: None,
             ndi: None,
+            decklink: None,
         }
     );
 }
@@ -1237,6 +1239,7 @@ fn ndi(id: &str, screen: &str) -> OutputConfig {
         always_on_top: false,
         audio: None,
         ndi: Some(NdiOutputSettings::default()),
+        decklink: None,
     }
 }
 
@@ -1264,10 +1267,12 @@ fn ndi_outputs_are_clamped() {
     // Without settings an NDI output gets the defaults; a display output loses stray ones.
     let bare = OutputConfig {
         ndi: None,
+        decklink: None,
         ..ndi("n2", "main")
     };
     let disp = OutputConfig {
         ndi: Some(NdiOutputSettings::default()),
+        decklink: None,
         ..fill("o1", &a, "main")
     };
     let mut list = vec![n, k, bare, disp];
@@ -1414,6 +1419,7 @@ fn an_ndi_output_is_on_air_only_with_a_receiver() {
         pattern: None,
         message: None,
         ndi,
+        decklink: None,
     };
     let none = Some(NdiLive::default());
     let one = Some(NdiLive {
@@ -1439,6 +1445,14 @@ fn new_ndi_outputs_default_to_50_in_europe_else_59_94() {
         assert_eq!(default_ndi_rate(Some(r)), NdiRate::R59_94, "{r}");
     }
     assert_eq!(default_ndi_rate(None), NdiRate::R59_94);
+}
+
+#[test]
+fn the_ndi_memory_budget_is_375_mb_then_100_per_output() {
+    assert_eq!(ndi_memory_budget_mb(0), None);
+    assert_eq!(ndi_memory_budget_mb(1), Some(375.0));
+    assert_eq!(ndi_memory_budget_mb(2), Some(475.0));
+    assert_eq!(ndi_memory_budget_mb(4), Some(675.0));
 }
 
 /// Records the NDI plans; receivers and failures are set by the test.
@@ -1597,4 +1611,255 @@ fn without_an_ndi_host_an_ndi_output_says_so() {
     let s = &e.st.list_outputs()[0];
     assert_eq!(s.state, OutputState::Failed);
     assert_eq!(s.message.as_deref(), Some(NDI_UNAVAILABLE));
+}
+
+// ---- DeckLink ---------------------------------------------------------------------------------
+
+/// Records the DeckLink plans; live state and failures are set by the test.
+#[derive(Default)]
+struct FakeDeckLink {
+    applied: Mutex<Vec<Vec<DeckLinkPlan>>>,
+    live: Mutex<HashMap<String, DeckLinkLive>>,
+    fail: Mutex<HashMap<String, String>>,
+    closed: Mutex<usize>,
+}
+
+impl DeckLinkHost for FakeDeckLink {
+    fn apply(&self, plans: &[DeckLinkPlan]) -> HashMap<String, String> {
+        self.applied.lock().unwrap().push(plans.to_vec());
+        let fail = self.fail.lock().unwrap();
+        plans
+            .iter()
+            .filter_map(|p| fail.get(&p.id).map(|e| (p.id.clone(), e.clone())))
+            .collect()
+    }
+    fn live(&self) -> HashMap<String, DeckLinkLive> {
+        self.live.lock().unwrap().clone()
+    }
+    fn close_all(&self) {
+        *self.closed.lock().unwrap() += 1;
+    }
+}
+
+impl FakeDeckLink {
+    fn count(&self) -> usize {
+        self.applied.lock().unwrap().len()
+    }
+    fn last(&self) -> Vec<DeckLinkPlan> {
+        self.applied
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+fn decklink(id: &str, device: &str, screen: &str) -> OutputConfig {
+    OutputConfig {
+        kind: OutputKind::DeckLink,
+        decklink: Some(crate::core::model::DeckLinkOutputSettings {
+            device: Some(device.into()),
+            device_name: Some("DeckLink Duo 2 (1)".into()),
+            ..Default::default()
+        }),
+        ..ndi(id, screen)
+    }
+}
+
+#[test]
+fn decklink_outputs_run_through_the_host_and_count_on_air_while_playing() {
+    use crate::core::decklink::DECKLINK_MISSING;
+    use crate::core::model::{DeckLinkMode, DeckLinkReference};
+    let e = env();
+    let fake = Arc::new(FakeDeckLink::default());
+    e.st.offer_decklink_for_tests();
+    e.st.set_decklink_host(Some(fake.clone()));
+    let screen = open_with_screen(&e);
+    e.st.outputs_set_server(&running(7771));
+    set_outputs(&e.st, vec![decklink("d1", "card-1", &screen)]);
+    assert!(e.st.prefs().outputs[0].ndi.is_none(), "clamped");
+    e.st.outputs_reconcile_now();
+    let plans = fake.last();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(
+        plans[0].url,
+        format!("http://127.0.0.1:7771/screen/{screen}?output=d1&bg=none&audio=0&cap=1")
+    );
+    assert_eq!((plans[0].width(), plans[0].height()), (1920, 1080));
+    assert!(e.host.last().is_empty(), "no window");
+    assert!(!e.st.displays_rt().watching(), "no display watcher");
+    let s = &e.st.list_outputs()[0];
+    assert_eq!(s.state, OutputState::Showing);
+    assert!(
+        e.st.any_output_showing(),
+        "a card plays whatever is plugged in"
+    );
+    assert!(e.st.cloud_on_air());
+    assert!(e.st.outputs_on_air_kinds().sdi);
+
+    // Unchanged: no host work.
+    let n = fake.count();
+    e.st.outputs_reconcile_now();
+    assert_eq!(fake.count(), n);
+
+    // The card reports: one outputs-changed with it.
+    let events = e.rec.named(names::OUTPUTS_CHANGED).len();
+    fake.live.lock().unwrap().insert(
+        "d1".into(),
+        DeckLinkLive {
+            running: true,
+            reference: DeckLinkReference::Locked,
+            late: 2,
+            dropped: 1,
+            letterboxed: false,
+        },
+    );
+    e.st.outputs_decklink_changed();
+    let ev = e.rec.named(names::OUTPUTS_CHANGED);
+    assert_eq!(ev.len(), events + 1);
+    let last = &ev.last().unwrap()[0]["decklink"];
+    assert_eq!(last["reference"], "locked");
+    assert_eq!(last["late"], 2);
+    assert_eq!(last["dropped"], 1);
+    e.st.outputs_decklink_changed();
+    assert_eq!(e.rec.named(names::OUTPUTS_CHANGED).len(), events + 1);
+
+    assert!(e
+        .st
+        .output_test_pattern("d1", Some(TestPattern::Bars))
+        .is_err());
+
+    // A new mode is a new plan; Desktop Video missing shows as deckLinkMissing, retried once
+    // Preferences finds it.
+    fake.fail
+        .lock()
+        .unwrap()
+        .insert("d1".into(), DECKLINK_MISSING.into());
+    let mut p = e.st.prefs();
+    p.outputs[0].decklink.as_mut().unwrap().mode = DeckLinkMode::Hd720p50;
+    e.st.set_prefs(p);
+    e.st.outputs_reconcile_now();
+    assert_eq!(fake.last()[0].mode, DeckLinkMode::Hd720p50);
+    assert_eq!(e.st.list_outputs()[0].state, OutputState::DeckLinkMissing);
+    assert!(!e.st.any_output_showing());
+    let n = fake.count();
+    fake.fail.lock().unwrap().clear();
+    e.st.outputs_decklink_found();
+    assert_eq!(e.st.list_outputs()[0].state, OutputState::Showing);
+    assert_eq!(fake.count(), n + 1);
+
+    // Another failure shows its message.
+    fake.fail
+        .lock()
+        .unwrap()
+        .insert("d1".into(), "The card doesn't play 720p50".into());
+    e.st.outputs_host_changed();
+    e.st.outputs_reconcile_now();
+    let s = &e.st.list_outputs()[0];
+    assert_eq!(s.state, OutputState::Failed);
+    assert_eq!(s.message.as_deref(), Some("The card doesn't play 720p50"));
+    fake.fail.lock().unwrap().clear();
+
+    // Off: the host stops it.
+    e.st.all_outputs_off();
+    e.st.outputs_reconcile_now();
+    assert!(fake.last().is_empty());
+    assert!(!e.st.any_output_showing());
+
+    e.st.outputs_shutdown();
+    assert_eq!(*fake.closed.lock().unwrap(), 1);
+}
+
+#[test]
+fn the_as_run_stream_lists_a_running_decklink_output_with_its_pre_roll() {
+    use crate::core::model::{DeckLinkMode, DeckLinkReference};
+    let e = env();
+    let fake = Arc::new(FakeDeckLink::default());
+    e.st.offer_decklink_for_tests();
+    e.st.set_decklink_host(Some(fake.clone()));
+    let screen = open_with_screen(&e);
+    e.st.live().set_as_run(true);
+    e.st.outputs_set_server(&running(7771));
+    let mut out = decklink("d1", "card-1", &screen);
+    out.decklink.as_mut().unwrap().mode = DeckLinkMode::Hd1080p50;
+    set_outputs(&e.st, vec![out]);
+    e.st.outputs_reconcile_now();
+    let mut sub = e.st.live().as_run().subscribe(None);
+    assert!(
+        sub.outputs.iter().all(|o| o.kind != "decklink"),
+        "not playing yet: {:?}",
+        sub.outputs
+    );
+    assert!(sub.outputs.iter().any(|o| o.kind == "browser"));
+
+    fake.live.lock().unwrap().insert(
+        "d1".into(),
+        DeckLinkLive {
+            running: true,
+            reference: DeckLinkReference::Locked,
+            late: 0,
+            dropped: 0,
+            letterboxed: false,
+        },
+    );
+    e.st.outputs_decklink_changed();
+    let msg: Value = serde_json::from_str(&sub.rx.try_recv().unwrap().json).unwrap();
+    assert_eq!(msg["t"], "outputs");
+    assert!(msg["at_us"].as_u64().is_some());
+    let list = msg["outputs"].as_array().unwrap();
+    let dl = list.iter().find(|o| o["kind"] == "decklink").unwrap();
+    assert_eq!(dl["id"], "d1");
+    assert_eq!(dl["screen"], screen.as_str());
+    assert_eq!(dl["delay_us"], 80_000, "4 frames of pre-roll at 50p");
+    // The counters ticking over change nothing in the list: no message.
+    fake.live.lock().unwrap().get_mut("d1").unwrap().late = 3;
+    e.st.outputs_decklink_changed();
+    assert!(sub.rx.try_recv().is_err());
+
+    e.st.all_outputs_off();
+    e.st.outputs_reconcile_now();
+    let msg: Value = serde_json::from_str(&sub.rx.try_recv().unwrap().json).unwrap();
+    assert_eq!(msg["t"], "outputs");
+    assert!(msg["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|o| o["kind"] != "decklink"));
+    e.st.outputs_shutdown();
+}
+
+#[test]
+fn without_a_decklink_host_a_decklink_output_says_so() {
+    use crate::core::decklink::DECKLINK_UNAVAILABLE;
+    let e = env();
+    e.st.offer_decklink_for_tests();
+    let screen = open_with_screen(&e);
+    e.st.outputs_set_server(&running(7771));
+    set_outputs(&e.st, vec![decklink("d1", "card-1", &screen)]);
+    e.st.outputs_reconcile_now();
+    let s = &e.st.list_outputs()[0];
+    assert_eq!(s.state, OutputState::Failed);
+    assert_eq!(s.message.as_deref(), Some(DECKLINK_UNAVAILABLE));
+    assert!(!e.st.any_output_showing());
+}
+
+#[test]
+fn a_build_without_decklink_never_hands_the_host_an_output() {
+    use crate::core::decklink::{DECKLINK_CANARY_ONLY, OFFERED};
+    if OFFERED {
+        return; // A canary test build: covered by the planner test with both channels.
+    }
+    let e = env();
+    let fake = Arc::new(FakeDeckLink::default());
+    e.st.set_decklink_host(Some(fake.clone()));
+    let screen = open_with_screen(&e);
+    e.st.outputs_set_server(&running(7771));
+    set_outputs(&e.st, vec![decklink("d1", "card-1", &screen)]);
+    e.st.outputs_reconcile_now();
+    assert!(fake.last().is_empty(), "nothing started");
+    let s = &e.st.list_outputs()[0];
+    assert_eq!(s.state, OutputState::Failed);
+    assert_eq!(s.message.as_deref(), Some(DECKLINK_CANARY_ONLY));
+    assert!(!e.st.any_output_showing());
 }

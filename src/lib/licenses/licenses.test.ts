@@ -16,9 +16,9 @@ describe("licenses.json", () => {
     );
   });
 
-  it("has the four groups, each non-empty, and every text reference resolves", () => {
+  it("has the five groups, each non-empty, and every text reference resolves", () => {
     expect(data.schemaVersion).toBe(1);
-    expect(data.groups.map((g) => g.id)).toEqual(["npm", "rust", "fonts", "ndi"]);
+    expect(data.groups.map((g) => g.id)).toEqual(["npm", "rust", "fonts", "ndi", "decklink"]);
     for (const g of data.groups) {
       expect(g.items.length).toBeGreaterThan(0);
       for (const i of g.items) {
@@ -53,6 +53,12 @@ describe("licenses.json", () => {
     expect(item("ndi", "NDI® SDK headers")).toMatchObject({ license: "MIT" });
     const terms = item("ndi", "NDI® Runtime (not included)");
     expect(data.texts[terms!.files![0].text]).toContain("registered trademark of Vizrt NDI AB");
+    // DeckLink: the SDK Include files' license and the runtime notice (Desktop Video isn't bundled).
+    const sdk = item("decklink", "Blackmagic Desktop Video SDK Include files");
+    expect(sdk).toMatchObject({ license: "BSL-1.0", version: "12.0" });
+    expect(data.texts[sdk!.files![0].text]).toContain("Copyright (c) 2021 Blackmagic Design");
+    const dv = item("decklink", "Blackmagic Desktop Video (not included)");
+    expect(data.texts[dv!.files![0].text]).toContain("trademarks of Blackmagic Design Pty. Ltd.");
   });
 
   it("lists the crates of every platform we ship, marking the platform-only ones", () => {

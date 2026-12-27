@@ -20,7 +20,7 @@ export const setLayerFields = (screenId: string, layerId: string, fields: Record
 export const liveClear = (screenId: string) => call<LiveScreenView>("live_clear", { screenId });
 /** Every on-air layer of every screen plays out. */
 export const liveClearAll = () => call<LiveScreenView[]>("live_clear_all");
-/** PANIC: everything off air at once, no out-animation. */
+/** Clear all (was PANIC): everything off air at once, no out-animation. */
 export const livePanic = () => call<LiveScreenView[]>("live_panic");
 
 // ---- Studio mode (Preview / Program) ----

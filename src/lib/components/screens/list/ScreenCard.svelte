@@ -35,7 +35,7 @@
   import Trash2 from "lucide-svelte/icons/trash-2";
   import IconButton from "$lib/components/IconButton.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
-  import { copyUrl } from "$lib/stores/server.svelte";
+  import { copyUrl } from "$lib/stores/output-server.svelte";
   import { SCREEN_NAME_MAX, type ScreenSummary } from "$lib/types";
   import { validScreenName } from "../new/format";
   import {
@@ -282,9 +282,9 @@
     min-width: 0;
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
   }
   .card:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
     background: var(--surface-2);
   }
   .card[data-selected] {

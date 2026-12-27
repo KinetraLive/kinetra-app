@@ -240,6 +240,19 @@ fn set_project_ids(
         return Ok(());
     };
     if let Some(c) = cloud_id {
+        // The id it had becomes one it was copied from (render jobs for the original's shows).
+        let old = o
+            .get("cloudId")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        if let Some(old) = old.filter(|old| old != c) {
+            let mut list: Vec<String> = o
+                .get("copiedFrom")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            crate::core::state::note_copied_from(&mut list, old);
+            o.insert("copiedFrom".into(), list.into());
+        }
         o.insert("cloudId".into(), c.into());
     }
     if let Some(r) = remote_id {
@@ -1499,5 +1512,7 @@ mod tests {
         assert_eq!(v["id"], "remote");
         assert_eq!(v["future"], true);
         assert_eq!(v["schemaVersion"], 9);
+        // The id it had is one it was copied from (render jobs for the original's shows).
+        assert_eq!(v["copiedFrom"], serde_json::json!(["old"]));
     }
 }

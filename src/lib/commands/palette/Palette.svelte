@@ -548,7 +548,7 @@
   .row[aria-selected="true"] .dot {
     width: 6px;
     height: 6px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-dot);
     background: currentColor;
   }
   .row[aria-disabled="true"] {

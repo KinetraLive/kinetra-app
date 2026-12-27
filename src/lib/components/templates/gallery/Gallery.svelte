@@ -662,11 +662,11 @@
     padding: var(--s-2) var(--s-2) var(--s-3);
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
     cursor: pointer;
     user-select: none;
   }
   .choice:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
     background: var(--surface-3);
   }
   .choice[aria-selected="true"] {
@@ -724,10 +724,12 @@
   .style {
     padding: 0 6px;
     border-radius: var(--r-control);
-    box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-muted);
     font-size: var(--fs-xs);
     line-height: 18px;
+  }
+  .style:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .style.on {
     box-shadow: inset 0 0 0 1px var(--accent);

@@ -1024,15 +1024,14 @@ fn limit_mode_keeps_sending_on_air_at_the_set_speed() {
     assert_eq!(e.view().project.unwrap().error, None);
     assert_eq!(e.fake.lock().unwrap().versions.len(), 1);
     drop(obs);
-    // Off air: the same amount goes at full speed.
+    // Off air the limit doesn't apply. Set it very low first: wrongly applied, 60 000 B at
+    // 40 kbit/s (5 000 B/s) would take 12 s, so 6 s tells the two apart even on a busy machine.
+    // (A 1 s bound against the 1.2 s limited time failed once under load: #29.)
+    set_on_air_policy(&e.st, crate::core::model::CloudOnAir::Limit, 40);
     e.write("clip2.bin", &bytes(60_000, 6));
     let t = Instant::now();
     e.backup();
-    assert!(
-        t.elapsed() < Duration::from_millis(1000),
-        "{:?}",
-        t.elapsed()
-    );
+    assert!(t.elapsed() < Duration::from_secs(6), "{:?}", t.elapsed());
 }
 
 #[test]

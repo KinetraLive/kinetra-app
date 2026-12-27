@@ -7,7 +7,8 @@
   Keyboard (role slider): ArrowUp/Right +5 %, ArrowDown/Left −5 %, PageUp/PageDown ±25 %, Home 0,
   End 100 %. The first key begins; reaching the top commits, the bottom aborts; Esc or leaving the
   slider aborts. The handle and fill move with transforms only; the server's position is shown
-  when nobody holds the bar.
+  when nobody holds the bar. No box ever reaches outside the track's height (the handle moves in
+  the track's container units), so a drag never makes the stage scroll or shift (e2e/ui/studio-stable.spec.ts).
 
   Props:
     value: number | null     PreviewView.tbar (the server's position, null = no transition)
@@ -61,7 +62,7 @@
   function onpointerdown(e: PointerEvent) {
     if (disabled || e.button !== 0 || !track) return;
     e.preventDefault();
-    track.focus();
+    track.focus({ preventScroll: true });
     track.setPointerCapture?.(e.pointerId);
     dragging = true;
     begin();
@@ -157,7 +158,7 @@
   style:--p={shown}
 >
   <span class="fill" aria-hidden="true"></span>
-  <span class="slide" aria-hidden="true"><span class="handle"></span></span>
+  <span class="handle" aria-hidden="true"></span>
 </div>
 <span class="pos" aria-hidden="true">{pct}%</span>
 
@@ -166,6 +167,8 @@
     --vf-radius: var(--r-control);
     --handle: 20px;
     position: relative;
+    /* The handle travels in the track's own height (cqh), so no box reaches below the track. */
+    container-type: size;
     flex: 1;
     width: 44px;
     min-height: 64px;
@@ -189,18 +192,10 @@
   .fill {
     position: absolute;
     inset: 1px;
-    border-radius: calc(var(--r-control) - 1px);
+    border-radius: var(--r-sm);
     background: var(--accent-soft);
     transform: scaleY(var(--p));
     transform-origin: bottom;
-  }
-  .slide {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: calc(100% - var(--handle));
-    transform: translateY(calc((1 - var(--p)) * 100%));
   }
   .handle {
     position: absolute;
@@ -211,13 +206,14 @@
     border-radius: var(--r-control);
     background: var(--text);
     box-shadow: inset 0 0 0 1px var(--line-strong);
+    transform: translateY(calc((1 - var(--p)) * (100cqh - var(--handle))));
   }
   .held .handle {
     background: var(--accent);
   }
   /* The server's position settles smoothly; a held bar follows the pointer exactly. */
   .tbar:not(.held) .fill,
-  .tbar:not(.held) .slide {
+  .tbar:not(.held) .handle {
     transition: transform var(--dur) var(--ease);
   }
   .pos {
@@ -228,7 +224,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .tbar:not(.held) .fill,
-    .tbar:not(.held) .slide {
+    .tbar:not(.held) .handle {
       transition: none;
     }
   }

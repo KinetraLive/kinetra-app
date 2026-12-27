@@ -1,5 +1,5 @@
 <!--
-  Polls (Ctrl+6): the account's live polls. Left: the list; right: the selected poll (results,
+  Polls (Ctrl+7): the account's live polls. Left: the list; right: the selected poll (results,
   voting link, editor, actions) or a new poll. The quota sits in the header. Free users see the lock
   (no poll request is made).
 -->

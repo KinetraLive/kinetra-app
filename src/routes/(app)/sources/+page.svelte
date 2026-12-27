@@ -82,7 +82,7 @@
   ];
   const tab = $derived<Tab>(page.url.searchParams.get("tab") === "media" ? "media" : "data");
   function setTab(next: Tab) {
-    void goto(next === "media" ? "/sources?tab=media" : "/sources", { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(next === "media" ? "/sources?tab=media" : "/sources", { replace: true, reset: false });
   }
 
   /** Sorted by name; null until loaded (a return visit starts from the kept list). */
@@ -144,7 +144,7 @@
     const want = page.url.searchParams.get("source");
     if (!want) return;
     untrack(() => select(want));
-    void goto("/sources", { replaceState: true, keepFocus: true, noScroll: true });
+    void goto("/sources", { replace: true, reset: false });
   });
 
   /** A save or step in the editor: patch the entry (name may change the order). */

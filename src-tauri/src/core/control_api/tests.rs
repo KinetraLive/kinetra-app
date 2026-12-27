@@ -15,8 +15,12 @@ use crate::core::protocol::Fields;
 use crate::core::remote::state;
 use crate::core::state::AppState;
 
+/// Templates as they aired (`as_run::copies`) through the app.
+mod aired;
 /// docs/control-api.fixture.json.
 mod fixture;
+/// Render jobs for editing tools (`core::render_jobs`).
+mod render;
 /// The service: switch, token, feed, clients, commands (this file: the tree).
 mod service;
 

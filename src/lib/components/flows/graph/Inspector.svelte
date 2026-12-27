@@ -251,7 +251,7 @@
   }
   .glyph.data {
     border: 2px solid var(--text-muted);
-    border-radius: 50%;
+    border-radius: var(--r-dot);
   }
   .pname {
     font-size: var(--fs-sm);

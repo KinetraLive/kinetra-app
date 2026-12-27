@@ -148,6 +148,11 @@ export interface EventPayloads {
   "displays-changed": import("../types").DisplayInfo[];
   /** An output's status changed (shown, display missing, screen missing, pattern on/off). */
   "outputs-changed": import("../types").OutputStatus[];
+  // The Dashboard (wrappers: $lib/api/dashboard).
+  /** Browser sources per screen changed (one connected or left). */
+  "screen-viewers": import("../types").ScreenViewers;
+  /** A news fetch brought new posts. */
+  "news-changed": import("../types").NewsView;
   /** The license, sign-in progress or account changed (display only). Wrappers: $lib/api/license. */
   "license-changed": import("../types").LicenseView;
   /** An AI job started, ended or was canceled. Wrappers: $lib/api/ai. */

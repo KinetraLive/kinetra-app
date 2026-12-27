@@ -4,7 +4,10 @@
 //! timer + MMCSS (`win.rs`), macOS `mach_absolute_time` + `mach_wait_until` + a time-constraint
 //! thread policy (`mac.rs`).
 
-use crate::core::frame_out::FrameRate;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::core::frame_out::{CardTicks, FrameRate};
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -67,6 +70,135 @@ impl Ticker {
             index,
             due_us: due,
             late_us: now_us() - due,
+        }
+    }
+
+    /// Sleeps until `due_us` ([`now_us`]) on this ticker's timer.
+    pub fn sleep_until(&mut self, due_us: i64) {
+        self.timer.sleep_until(due_us);
+    }
+}
+
+/// What paces a frame source.
+#[derive(Clone, Default)]
+pub enum Pacing {
+    /// Its own timer at the source's rate (NDI: receivers follow the sender).
+    #[default]
+    Timer,
+    /// A card's frame clock (DeckLink: the card plays at its own, maybe genlocked, rate):
+    /// `per_frame` ticks per card frame (2 for interlaced modes: one right away, one half a frame
+    /// later). While the card is silent (before playback starts, or if it stops calling back),
+    /// the source runs on its timer.
+    Card {
+        ticks: Arc<CardTicks>,
+        per_frame: u32,
+    },
+}
+
+impl std::fmt::Debug for Pacing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Pacing::Timer => f.write_str("Timer"),
+            Pacing::Card { per_frame, .. } => write!(f, "Card({per_frame} per frame)"),
+        }
+    }
+}
+
+/// The clock of a frame source: a [`Ticker`], or a card's frame clock with the ticker as
+/// fallback ([`Pacing`]).
+pub struct SourceClock {
+    ticker: Ticker,
+    period_us: i64,
+    card: Option<Card>,
+}
+
+struct Card {
+    ticks: Arc<CardTicks>,
+    per_frame: u32,
+    seen: u64,
+    /// Ticks still due in this card frame (interlaced), and when the next one is.
+    sub_left: u32,
+    sub_due: i64,
+    index: i64,
+    /// The card called back recently (else the timer paces).
+    following: bool,
+}
+
+impl SourceClock {
+    pub fn new(rate: FrameRate, pacing: Pacing) -> Result<Self, String> {
+        let card = match pacing {
+            Pacing::Timer => None,
+            Pacing::Card { ticks, per_frame } => Some(Card {
+                seen: ticks.count(),
+                ticks,
+                per_frame: per_frame.max(1),
+                sub_left: 0,
+                sub_due: 0,
+                index: 0,
+                following: false,
+            }),
+        };
+        Ok(Self {
+            ticker: Ticker::new(rate)?,
+            period_us: (rate.period_ns() / 1000).max(1),
+            card,
+        })
+    }
+
+    /// Following the card's clock now (false: the timer, or no card).
+    pub fn following_card(&self) -> bool {
+        self.card.as_ref().is_some_and(|c| c.following)
+    }
+
+    /// Sleeps until the next tick. With a card: the card's next frame (and the field ticks after
+    /// it); when the card is silent for two frames, one tick per source period until it calls
+    /// back again.
+    pub fn wait(&mut self) -> Tick {
+        let period = self.period_us;
+        let Some(c) = self.card.as_mut() else {
+            return self.ticker.wait();
+        };
+        if c.sub_left > 0 {
+            c.sub_left -= 1;
+            let due = c.sub_due;
+            c.sub_due += period;
+            self.ticker.sleep_until(due);
+            c.index += 1;
+            return Tick {
+                index: c.index,
+                due_us: due,
+                late_us: now_us() - due,
+            };
+        }
+        let frame = period * i64::from(c.per_frame);
+        let timeout = if c.following { 2 * frame } else { period };
+        let got = c
+            .ticks
+            .wait_after(c.seen, Duration::from_micros(timeout.max(1) as u64));
+        let now = now_us();
+        c.index += 1;
+        match got {
+            Some(n) => {
+                if !c.following {
+                    tracing::debug!("frames: following the card clock");
+                }
+                // Ticks that piled up while this thread was busy aren't caught up (no burst).
+                c.seen = n;
+                c.following = true;
+                c.sub_left = c.per_frame - 1;
+                c.sub_due = now + period;
+            }
+            None => {
+                if c.following {
+                    tracing::warn!("frames: the card stopped calling back; pacing on the timer");
+                }
+                c.following = false;
+            }
+        }
+        Tick {
+            index: c.index,
+            due_us: now,
+            late_us: 0,
         }
     }
 }
@@ -168,6 +300,64 @@ mod tests {
         }
         let spent = now_us() - t0;
         assert!((50_000..2_000_000).contains(&spent), "{spent} µs");
+    }
+
+    /// A card at 25 fps with 2 ticks per frame (1080i50): the timer until the card calls back,
+    /// then one tick per card tick plus one half a frame later; the timer again once it stops.
+    #[test]
+    fn a_card_paces_the_source_with_field_ticks_and_the_timer_as_fallback() {
+        let ticks = Arc::new(CardTicks::default());
+        let mut clock = SourceClock::new(
+            FrameRate::R50,
+            Pacing::Card {
+                ticks: ticks.clone(),
+                per_frame: 2,
+            },
+        )
+        .unwrap();
+        // Silent card: timer ticks about every 20 ms.
+        let t0 = now_us();
+        clock.wait();
+        clock.wait();
+        assert!(!clock.following_card());
+        let spent = now_us() - t0;
+        assert!((30_000..1_000_000).contains(&spent), "{spent} µs");
+
+        // The card ticks every 40 ms on another thread.
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let card = {
+            let (ticks, stop) = (ticks.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(40));
+                    ticks.tick();
+                }
+            })
+        };
+        // Wait for the first card tick, then pairs: card-aligned, then a field 20 ms later.
+        let mut a = clock.wait();
+        while !clock.following_card() {
+            a = clock.wait();
+        }
+        let b = clock.wait();
+        assert_eq!(b.index, a.index + 1);
+        assert_eq!(b.due_us - a.due_us, 20_000);
+        let c = clock.wait();
+        assert!(clock.following_card());
+        assert!(c.due_us - a.due_us >= 30_000, "{} µs", c.due_us - a.due_us);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        card.join().unwrap();
+
+        // Stopped: after two silent card frames the timer paces again.
+        let t = now_us();
+        while clock.following_card() {
+            clock.wait();
+            assert!(now_us() - t < 2_000_000, "never fell back");
+        }
+        let t = now_us();
+        clock.wait();
+        clock.wait();
+        assert!(now_us() - t < 500_000);
     }
 
     #[test]

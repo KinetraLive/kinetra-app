@@ -1,5 +1,5 @@
 // Commands that pages register only while they are open (the layout editor, the flow editor,
-// Control's PANIC and Clear all), and the shell's own (navigation, palette, theme, …), which the
+// Control's Clear all and Clear every screen), and the shell's own (navigation, palette, theme, …), which the
 // Preferences window (no shell) doesn't register. Keyboard shortcuts registers the ones not registered right now
 // as inert copies (never listed, never run: `when` is false) while it is open, so the binding table
 // knows their default keys and `conflicts()` sees them. Built from the pages' own command

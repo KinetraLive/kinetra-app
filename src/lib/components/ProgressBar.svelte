@@ -63,7 +63,7 @@
     position: relative;
     width: 100%;
     height: 4px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-sm);
     background: var(--surface-3);
     overflow: hidden;
   }

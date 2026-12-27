@@ -1047,6 +1047,7 @@ impl AppState {
     /// New rows: in memory (written coalesced), bound screens re-applied with their on-air
     /// fields forced, auto-advance re-armed, flow triggers. `false` when the rows are the same.
     fn api_put_rows(&self, id: &str, gen: u64, rows: Vec<Fields>) -> bool {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
         let (before, after, index_before, index_after) = {
             let Ok((dir, _w)) = self.screen_guard() else {
                 return false;

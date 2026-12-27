@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../templates/list/matchers";
 import type { AssetInfo, FieldDef, ServerStatus } from "$lib/types";
 
@@ -8,11 +8,9 @@ import type { AssetInfo, FieldDef, ServerStatus } from "$lib/types";
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/fields/ImageChoose.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/fields/ImageChoose.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Set<(p: unknown) => void>>() }));
@@ -38,7 +36,7 @@ const dialog = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 
 import FieldInputs from "$lib/components/fields/FieldInputs.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { assetName, filterAssets, formatBytes, isWebImage, renameIssue, thumbUrl, webThumbUrl } from "./assets";
 import { pickAsset } from "./pick";

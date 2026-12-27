@@ -53,12 +53,12 @@ describe("model", () => {
   it("groups by palette section in order and filters by title, keys and where", () => {
     const rows = [
       row("a", ["Ctrl+G"], { title: "Toggle grid", section: "edit", scope: "screenEditor" }),
-      row("b", ["Ctrl+2"], { title: "Go to Templates", section: "goto" }),
-      row("c", [], { title: "Panic", section: "live", scope: "control" }),
+      row("b", ["Ctrl+3"], { title: "Go to Templates", section: "goto" }),
+      row("c", [], { title: "Clear all", section: "live", scope: "control" }),
     ];
     expect(groupRows(rows, "").map((g) => g.section)).toEqual(["live", "goto", "edit"]);
     expect(groupRows(rows, "grid")[0].rows.map((r) => r.id)).toEqual(["a"]);
-    expect(groupRows(rows, "ctrl+2")[0].rows.map((r) => r.id)).toEqual(["b"]);
+    expect(groupRows(rows, "ctrl+3")[0].rows.map((r) => r.id)).toEqual(["b"]);
     expect(groupRows(rows, "layout editor")[0].rows.map((r) => r.id)).toEqual(["a"]);
     expect(groupRows(rows, "zzz")).toEqual([]);
   });
@@ -113,7 +113,7 @@ beforeEach(() => {
   offs.push(
     registerCommands([
       cmd("shell.theme", "Toggle light / dark theme"),
-      cmd("nav.templates", "Go to Templates", { section: "goto", defaultKeys: ["Ctrl+2"] }),
+      cmd("nav.templates", "Go to Templates", { section: "goto", defaultKeys: ["Ctrl+3"] }),
     ]),
   );
 });
@@ -144,14 +144,14 @@ describe("Keyboard shortcuts list", () => {
     expect(within(rowOf("Preferences…")).getByText("Ctrl+,")).toBeTruthy();
     expect(within(rowOf("Show all commands")).getByText("Ctrl+K")).toBeTruthy();
     const tpl = rowOf("Go to Templates");
-    expect(within(tpl).getByText("Ctrl+2").classList.contains("mono")).toBe(true);
+    expect(within(tpl).getByText("Ctrl+3").classList.contains("mono")).toBe(true);
     expect(within(rowOf("Take or clear Lower third (Main)")).getByText("F1")).toBeTruthy();
     expect(within(rowOf("Take or clear Lower third (Main)")).getByText("In Control")).toBeTruthy();
     // Layout editor, flow editor and Control commands are listed while those pages are closed.
     expect(within(rowOf("Toggle grid")).getByText("Ctrl+G")).toBeTruthy();
     expect(within(rowOf("Toggle grid")).getByText("In the layout editor")).toBeTruthy();
     expect(within(rowOf("Deploy flow")).getByText("Ctrl+Enter")).toBeTruthy();
-    expect(within(rowOf("Panic: cut everything off air")).getByText("Shift+Escape")).toBeTruthy();
+    expect(within(rowOf("Clear all: cut everything off air at once")).getByText("Shift+Escape")).toBeTruthy();
     // …as inert copies: never run, never listed in the palette.
     const grid = commands().find((c) => c.id === "editor.grid");
     expect(grid?.when?.({ route: "screenEditor", project: true, screenId: null, layerIds: [], studio: false })).toBe(false);
@@ -168,7 +168,7 @@ describe("Keyboard shortcuts list", () => {
     await fireEvent.click(within(rowOf("Go to Templates")).getByRole("button", { name: "Add key for Go to Templates" }));
     expect(within(rowOf("Go to Templates")).getByRole("status").textContent).toContain("Esc cancels");
     // Paused: the shell resolves nothing while recording.
-    const probe = new KeyboardEvent("keydown", { key: "2", code: "Digit2", ctrlKey: true });
+    const probe = new KeyboardEvent("keydown", { key: "3", code: "Digit3", ctrlKey: true });
     expect(runShortcut(probe)).toBe(false);
     await fireEvent.keyDown(window, { key: "Escape" });
     await tick();
@@ -177,16 +177,16 @@ describe("Keyboard shortcuts list", () => {
 
     await fireEvent.click(within(rowOf("Go to Templates")).getByRole("button", { name: "Add key for Go to Templates" }));
     await fireEvent.keyDown(window, { key: "t", code: "KeyT", ctrlKey: true, altKey: true });
-    await vi.waitFor(() => expect(bindingOf("nav.templates").keys).toEqual(["Ctrl+2", "Ctrl+Alt+T"]));
-    expect(prefs.value?.keybindings).toEqual({ "nav.templates": ["Ctrl+2", "Ctrl+Alt+T"] });
+    await vi.waitFor(() => expect(bindingOf("nav.templates").keys).toEqual(["Ctrl+3", "Ctrl+Alt+T"]));
+    expect(prefs.value?.keybindings).toEqual({ "nav.templates": ["Ctrl+3", "Ctrl+Alt+T"] });
     await tick();
     expect(within(rowOf("Go to Templates")).getByText("Ctrl+Alt+T")).toBeTruthy();
 
-    await fireEvent.click(within(rowOf("Go to Templates")).getByRole("button", { name: "Remove Ctrl+2 from Go to Templates" }));
+    await fireEvent.click(within(rowOf("Go to Templates")).getByRole("button", { name: "Remove Ctrl+3 from Go to Templates" }));
     await vi.waitFor(() => expect(bindingOf("nav.templates").keys).toEqual(["Ctrl+Alt+T"]));
 
     await fireEvent.click(within(rowOf("Go to Templates")).getByRole("button", { name: "Reset" }));
-    await vi.waitFor(() => expect(bindingOf("nav.templates")).toEqual({ commandId: "nav.templates", keys: ["Ctrl+2"], source: "default" }));
+    await vi.waitFor(() => expect(bindingOf("nav.templates")).toEqual({ commandId: "nav.templates", keys: ["Ctrl+3"], source: "default" }));
   });
 
   it("a layer key is F1–F12 in the project table; anything else shows why", async () => {

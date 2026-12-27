@@ -244,6 +244,7 @@ impl Default for ProjectFile {
             settings: Default::default(),
             id: None,
             cloud_id: None,
+            copied_from: Vec::new(),
         }
     }
 }

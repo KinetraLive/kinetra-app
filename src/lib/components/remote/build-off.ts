@@ -1,5 +1,5 @@
 // `$remote` in builds without remote control (release builds until kinetra-cloud's relay is
-// live; see svelte.config.js and ./build-on.ts): nothing to show, no switch. The core refuses to
+// live; see kit.config.js and ./build-on.ts): nothing to show, no switch. The core refuses to
 // turn it on in such builds too (core::remote::REMOTE_BUILD).
 
 import type { Component } from "svelte";

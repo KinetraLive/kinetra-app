@@ -35,6 +35,9 @@ vi.mock("$lib/components/templates/gallery/presets", async (original) => {
 
 import StyleBrand from "./StyleBrand.svelte";
 
+// StyleBrand loads its preview and the style's own values lazily (docs/TESTING.md).
+await import("./brandPreview");
+
 const PROJECT: Project = {
   path: "D:\\Shows\\News",
   name: "News",

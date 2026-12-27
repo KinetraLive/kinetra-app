@@ -15,6 +15,17 @@ export interface MenuSpec {
   name: string;
   /** "Set hotkey" (absent: not offered). */
   setHotkey?: () => void;
+  /** Items before the MIDI ones (a cue's "Edit cue…") and after them (Edit in Flows, Duplicate,
+   *  Delete…). The menu closes before running one. */
+  first?: MenuAction[];
+  last?: MenuAction[];
+}
+
+export interface MenuAction {
+  id: string;
+  label: string;
+  danger?: boolean;
+  run: () => void;
 }
 
 /** Shift+F10 or the context-menu key. */

@@ -97,12 +97,13 @@ use tokio::runtime::Handle;
 use tokio::sync::broadcast;
 use tokio::task::AbortHandle;
 
+use crate::core::as_run::{cause_scope, AsRun, Cause};
 use crate::core::events::{names, EventSink};
 use crate::core::fieldvals;
 use crate::core::fsx;
 use crate::core::live::{
     bus_diff, is_reserved_screen, preview_of, LayerLive, LiveError, LiveLayerView, LiveScreenView,
-    LiveState, PreviewView, ScreenLive, ScreenPlan, VariantSwitch,
+    LiveState, PreviewView, ScreenLive, ScreenPlan, TemplateDef, VariantSwitch,
 };
 use crate::core::model::{
     LiveEdit, MediaAction, MediaEndAction, MediaPlayback, MediaReadiness, PreviewAfterTake,
@@ -164,7 +165,21 @@ struct RendererReports {
     /// An NDI output's capture page (`cap=1`): counted for readiness, but not one of the
     /// [`LiveHub::program_renderers`] (an NDI output is on air only with a receiver).
     capture: bool,
+    /// One of Kinetra's own display output windows (`out=1`): on air like any Program page, but
+    /// not one of the screen's [`LiveHub::screen_viewers`].
+    window: bool,
     layers: HashMap<String, (u32, bool, Option<String>)>,
+}
+
+/// What kind of Program page a renderer connection is (`/ws` query: `cap=1`, `out=1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RendererKind {
+    /// OBS, vMix, a browser.
+    Viewer,
+    /// An NDI or DeckLink output's capture page.
+    Capture,
+    /// A Kinetra display output window.
+    Window,
 }
 
 #[derive(Default)]
@@ -410,6 +425,8 @@ struct Notifier {
     /// Run after a flush that emitted a changed Program view: content can change without an
     /// on-air change (a take applying staged content), which the live hook doesn't follow.
     view_hook: RwLock<Option<LiveHook>>,
+    /// The as-run stream (`core::as_run`): fed from `note`, which every Program change reaches.
+    asrun: Arc<AsRun>,
 }
 
 impl Notifier {
@@ -427,6 +444,7 @@ impl Notifier {
             cues_hook: RwLock::new(None),
             preview_hook: RwLock::new(None),
             view_hook: RwLock::new(None),
+            asrun: Arc::new(AsRun::new()),
         }
     }
 
@@ -441,6 +459,7 @@ impl Notifier {
     /// its views if they differ from the last ones emitted. Caller holds the state lock (so the
     /// queue order is the order of the changes).
     fn note(&self, state: &LiveState, screen_id: &str) {
+        self.asrun.observe(state, screen_id);
         self.sync_bus(state, screen_id);
         if screen_id.starts_with("__") {
             return;
@@ -552,6 +571,7 @@ impl Notifier {
     }
 
     fn forget(&self, state: &LiveState, screen_id: &str) {
+        self.asrun.observe(state, screen_id);
         lock(&self.last).remove(screen_id);
         lock(&self.last_preview).remove(screen_id);
         self.sync_bus(state, screen_id);
@@ -780,6 +800,17 @@ impl LiveHub {
     /// Browser sources on an outdated browser engine, registered by the output server.
     pub fn browsers(&self) -> &crate::core::browsers::BrowserBook {
         &self.browsers
+    }
+
+    /// The as-run stream (`core::as_run`).
+    pub fn as_run(&self) -> &Arc<AsRun> {
+        &self.notifier.asrun
+    }
+
+    /// Starts or stops recording the as-run stream (the Control API turned on or off).
+    pub fn set_as_run(&self, on: bool) {
+        let state = self.read();
+        self.notifier.asrun.set_on(on, &state);
     }
 
     /// Installs the callback run (with no hub lock held) after a Studio Preview view changed (cues
@@ -1226,6 +1257,23 @@ impl LiveHub {
 
     /// [`renderer_attach`](Self::renderer_attach); `capture`: an NDI output's capture page.
     pub fn renderer_attach_as(&self, screen_id: &str, counted: bool, capture: bool) -> RendererReg {
+        let kind = if capture {
+            RendererKind::Capture
+        } else {
+            RendererKind::Viewer
+        };
+        self.renderer_attach_kind(screen_id, counted, kind)
+    }
+
+    /// [`renderer_attach`](Self::renderer_attach) for a page of the given kind.
+    pub fn renderer_attach_kind(
+        &self,
+        screen_id: &str,
+        counted: bool,
+        kind: RendererKind,
+    ) -> RendererReg {
+        let capture = kind == RendererKind::Capture;
+        let window = kind == RendererKind::Window;
         let id = {
             let mut state = self.write();
             let id = {
@@ -1238,6 +1286,7 @@ impl LiveHub {
                         screen: screen_id.to_string(),
                         counted,
                         capture,
+                        window,
                         layers: HashMap::new(),
                     },
                 );
@@ -1266,6 +1315,19 @@ impl LiveHub {
             .values()
             .filter(|c| c.counted && !c.capture && !is_reserved_screen(&c.screen))
             .count()
+    }
+
+    /// Browser sources connected to each user screen right now (OBS, vMix, a browser): counted
+    /// Program pages that aren't app previews, capture pages or Kinetra's own output windows.
+    /// Screens with none are left out.
+    pub fn screen_viewers(&self) -> std::collections::BTreeMap<String, u32> {
+        let mut out = std::collections::BTreeMap::new();
+        for c in lock(&self.shared.book).conns.values() {
+            if c.counted && !c.capture && !c.window && !is_reserved_screen(&c.screen) {
+                *out.entry(c.screen.clone()).or_insert(0) += 1;
+            }
+        }
+        out
     }
 
     /// Installs the callback run (no hub lock held) when a counted Program renderer connects or
@@ -1664,6 +1726,7 @@ impl LiveHub {
     /// Studio mode every T-bar ends first (`abort` before the `cut`) and every Preview diff is
     /// cleared. Returns the user screens' views.
     pub fn panic(&self) -> Vec<LiveScreenView> {
+        let _cause = cause_scope(Cause::ClearAll);
         let views = {
             let mut state = self.write();
             for id in state.tbar_screens() {
@@ -1722,6 +1785,7 @@ impl LiveHub {
             }
             // Another project: nothing of the old one counts as visible.
             self.scan_fades(&state, true);
+            self.notifier.asrun.observe_reset(&state);
             self.notifier.note_all(&state);
         }
         self.finish(true);
@@ -1905,6 +1969,30 @@ impl LiveHub {
         }
     }
 
+    /// `<template>/<rev>` of every template layer's look now (on air or not), for keeping their
+    /// as-run copies (`as_run::copies::sweep`).
+    pub fn template_revs(&self) -> std::collections::HashSet<String> {
+        // Hashing may read font files: outside the lock.
+        let looks: Vec<(Arc<TemplateDef>, Fields)> = {
+            let st = self.read();
+            st.screens
+                .iter()
+                .flat_map(|s| s.layers.iter())
+                .filter(|l| l.media.is_none() && l.template.template_id.is_some())
+                .map(|l| (l.template.clone(), l.vars.clone()))
+                .collect()
+        };
+        let digest = crate::core::as_run::font_digest;
+        looks
+            .iter()
+            .filter_map(|(def, vars)| {
+                let id = def.template_id.as_deref()?;
+                let rev = crate::core::as_run::template_rev(def, vars, &digest)?;
+                Some(format!("{id}/{rev}"))
+            })
+            .collect()
+    }
+
     /// Ids of the user (non-reserved) screens in the live state.
     pub fn user_screen_ids(&self) -> Vec<String> {
         self.read()
@@ -1947,6 +2035,21 @@ impl LiveHub {
                 send_to(&tx, &screen_id, &[ServerMsg::Remove { layer_id }], false);
             }
         });
+    }
+
+    /// Changes a layer in place and notes its screen, for tests.
+    #[cfg(test)]
+    pub(crate) fn with_layer_for_test(
+        &self,
+        screen_id: &str,
+        layer_id: &str,
+        f: impl FnOnce(&mut LayerLive),
+    ) {
+        let mut state = self.write();
+        if let Ok(l) = state.layer_mut(screen_id, layer_id) {
+            f(l);
+        }
+        self.notifier.note(&state, screen_id);
     }
 
     /// Stages content for a layer (as an `onTake` edit of an on-air layer would), for tests.
@@ -2235,6 +2338,7 @@ impl TaskCtx {
         ) else {
             return;
         };
+        let _cause = cause_scope(Cause::Automation);
         let (screen_id, layer_id) = key;
         let mut fired = false;
         let mut hidden = false;
@@ -2298,6 +2402,7 @@ impl TaskCtx {
         ) else {
             return;
         };
+        let _cause = cause_scope(Cause::Automation);
         let mut hidden = false;
         {
             let mut s = write_lock(&state);

@@ -6,7 +6,7 @@
 //   $effect(() => void ctl.loadDoc(ctl.selectedId)); // bindings and template ids of the selection
 //
 // Live state (on air, pending, field values) comes from the `live` store, kept current by
-// `live-changed`. TAKE/CLEAR/Clear/PANIC update it optimistically and roll back on failure (only
+// `live-changed`. TAKE/CLEAR/Clear/Clear all update it optimistically and roll back on failure (only
 // when nothing newer arrived meanwhile). Field edits are debounced per layer (150 ms) into one
 // `setLayerFields` call and flushed before a TAKE; the field being edited is never overwritten by
 // an incoming update (a local draft wins while focused or unsent). Layout choices write `uiState`.
@@ -44,24 +44,24 @@ import {
 import { getScreen, listSources, listTemplates, stepSource } from "$lib/api/control-calls";
 import { live } from "$lib/stores/live.svelte";
 import { project } from "$lib/stores/project.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
-import {
-  TEST_SCREEN_ID,
-  type AutoAdvance,
-  type ControlViewState,
-  type FlowInfo,
-  type LiveLayerView,
-  type LiveScreenView,
-  type ScreenDoc,
-  type SourceStep,
-  type SourceSummary,
-  type TemplateScreenLayer,
-  type TemplateSummary,
-  type TimerAction,
+import { TEST_SCREEN_ID } from "$lib/test-screen";
+import type {
+  AutoAdvance,
+  ControlViewState,
+  FlowInfo,
+  LiveLayerView,
+  LiveScreenView,
+  ScreenDoc,
+  SourceStep,
+  SourceSummary,
+  TemplateScreenLayer,
+  TemplateSummary,
+  TimerAction,
 } from "$lib/types";
-import { bindingText } from "$lib/components/fields/binding-label";
+import type { bindingText } from "$lib/components/fields/binding-label";
 import { FlowsState } from "$lib/components/flows/flows.svelte";
 import { FlowEditorLauncher } from "$lib/components/flows/launcher.svelte";
 import { LayerEdits } from "./edits";
@@ -420,17 +420,18 @@ export class ControlCtl {
     }
   };
 
-  /** PANIC: everything off air at once, no out-animation. No confirm: it must be instant. */
+  /** Clear all (was PANIC; id live.panic): everything off air at once, no out-animation. No
+   *  confirm: it must be instant. */
   panic = async (): Promise<void> => {
     this.capturing = null;
     this.#optimisticOff([...live.screens.keys()]);
     try {
       for (const v of await livePanic()) live.put(v);
-      toasts.push({ kind: "success", message: "PANIC: every screen is off air." });
+      toasts.push({ kind: "success", message: "Clear all: every screen is off air." });
     } catch (e) {
       // No rollback: what went off air stays off; reload the truth.
       void live.refresh();
-      toasts.push({ kind: "error", message: `PANIC failed: ${toAppError(e).message}` });
+      toasts.push({ kind: "error", message: `Couldn't clear all: ${toAppError(e).message}` });
     }
   };
 
@@ -501,9 +502,12 @@ export class ControlCtl {
     }
   };
 
+  /** Selects a layer row (`<screen>/<layer>`; its fields show under the list), or unselects it.
+   *  One selected layer per screen (design B). */
   toggleExpanded = (key: string): void => {
-    const next = new Set(this.expanded);
-    if (!next.delete(key)) next.add(key);
+    const screen = key.slice(0, key.indexOf("/") + 1);
+    const next = new Set([...this.expanded].filter((k) => !k.startsWith(screen)));
+    if (!this.expanded.has(key)) next.add(key);
     this.expanded = next;
   };
 
@@ -574,11 +578,12 @@ export class ControlCtl {
   }
 
   /** Field key → "Source · Column" (or the list binding's "all rows, sorted by …") for a layer of
-   *  the selected screen (bound = read-only). */
-  boundLabels(layerId: string): Record<string, string> {
+   *  the selected screen (bound = read-only). The caller passes `bindingText`, so the label code
+   *  loads with the lazy layer body, not with Control. */
+  boundLabels(layerId: string, text: typeof bindingText): Record<string, string> {
     const out: Record<string, string> = {};
     for (const [key, b] of Object.entries(this.#docLayer(layerId)?.bindings ?? {})) {
-      out[key] = bindingText(this.sources.find((x) => x.id === b.sourceId) ?? null, b);
+      out[key] = text(this.sources.find((x) => x.id === b.sourceId) ?? null, b);
     }
     return out;
   }

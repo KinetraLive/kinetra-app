@@ -4,7 +4,7 @@
 //
 // 0 (KINETRA_REMOTE unset or 0, as CI release builds are until kinetra-cloud's relay is live):
 // none of the markers may appear; 1: they must (the UI was built in). CI runs it after every
-// release build. Remote control comes in only through svelte.config.js's `$remote` alias.
+// release build. Remote control comes in only through kit.config.js's `$remote` alias.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";

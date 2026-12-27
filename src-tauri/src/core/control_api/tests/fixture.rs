@@ -117,8 +117,37 @@ fn control_api_fixture() {
     std::thread::sleep(Duration::from_millis(50));
 
     let before = e.tree();
+    let mut sub = e.st.live().as_run().subscribe(None);
     e.st.live().show(&e.screen, "l1").unwrap();
     let after = e.tree();
+    // The as-run messages: the take above, then a subscription that missed it.
+    let mut as_run: Value = serde_json::from_str(&sub.rx.try_recv().unwrap().json).unwrap();
+    let run_id = e.st.live().as_run().run_id().to_string();
+    let seq = as_run["seq"].as_u64().unwrap();
+    let since = crate::core::as_run::Since {
+        run_id: run_id.clone(),
+        seq: seq - 1,
+    };
+    let (subscribed, _) = e.st.control_api_subscribe(Some(&since));
+    let mut subscribed: Value = serde_json::from_str(&subscribed).unwrap();
+    // Readable sequence numbers (the examples above made events too).
+    as_run["seq"] = json!(1042);
+    subscribed["next"] = json!(1043);
+    for x in subscribed["on_air"].as_array_mut().unwrap() {
+        x["seq"] = json!(1042);
+    }
+    let outputs = {
+        use crate::core::as_run::{browser_output, Output};
+        let dl = Output {
+            id: "o_dl1".into(),
+            name: "DeckLink Duo 2 (1)".into(),
+            kind: "decklink",
+            screen: Some(e.screen.clone()),
+            delay_us: Some(80_000),
+        };
+        json!({"t": "outputs", "at_us": 0, "outputs": [dl, browser_output()]})
+    };
+    let project_id = e.st.project_cloud_id().and_then(|(_, id)| id).unwrap();
     let ops = state::diff(&before, &after);
 
     let mut welcome = e.st.control_api_welcome();
@@ -150,6 +179,8 @@ fn control_api_fixture() {
             "authFailuresPerMinute": srv::AUTH_FAILURES_MAX,
             "diffGapMs": crate::core::control_api::feed::DIFF_GAP.as_millis() as u64,
             "keepaliveSeconds": crate::server::PING_INTERVAL.as_secs(),
+            "asRunKeepSeconds": crate::core::as_run::KEEP.as_secs(),
+            "asRunKeepMax": crate::core::as_run::KEEP_MAX,
         },
         "closeCodes": {
             "goingAway": close::GOING_AWAY,
@@ -170,7 +201,14 @@ fn control_api_fixture() {
             "resultOk": {"t": "result", "corr": "c1", "ok": true},
             "resultRefused": {"t": "result", "corr": "c2", "ok": false, "code": "not_found", "message": "That graphic doesn't exist."},
             "resync": {"t": "resync"},
+            "subscribe": {"t": "subscribe", "stream": "as_run", "since": {"run_id": run_id, "seq": 1041}},
+            "subscribed": subscribed,
+            "asRun": as_run,
+            "outputs": outputs,
+            "clock": {"t": "clock", "corr": "k1"},
+            "clockReply": {"t": "clock", "corr": "k1", "at_us": 0, "mono_us": 0},
         },
+        "render": render_fixture(),
     });
 
     // Readable, stable placeholders for the random ids, then keys sorted again (maps were
@@ -188,6 +226,8 @@ fn control_api_fixture() {
         (api_flow.as_str(), "goal000001"),
         (tid.as_str(), "scoreboard"),
         (lt.as_str(), "lowerthird"),
+        (run_id.as_str(), "k7Q2mX0a1b"),
+        (project_id.as_str(), "01938f2a-6b1c-7d3e-8f40-5a6b7c8d9e0f"),
     ] {
         text = text.replace(from, to);
     }
@@ -210,8 +250,10 @@ fn control_api_fixture() {
     );
 }
 
-/// Sorts every object's keys and pins media playback times (`playback.at`), so the file doesn't
-/// change between runs.
+/// Sorts every object's keys and pins media playback times (`playback.at`), as-run times and
+/// template revisions, so the file doesn't change between runs. Only values of the pinned kind are
+/// replaced: a revision is a string and a time a number, so a key that merely shares the name
+/// (the `template_rev` refusal's HTTP status, 409) stays as it is.
 fn stabilize(v: &mut Value, key: Option<&str>) {
     match v {
         Value::Object(m) => {
@@ -221,6 +263,13 @@ fn stabilize(v: &mut Value, key: Option<&str>) {
                 if key == Some("playback") && k == "at" {
                     x = json!(1_792_000_000_000u64);
                 }
+                // As-run times and revisions differ per run (and per font build).
+                match k.as_str() {
+                    "at_us" if x.is_u64() => x = json!(1_792_000_000_123_456u64),
+                    "mono_us" if x.is_u64() => x = json!(81_234_567_890u64),
+                    "template_rev" if x.is_string() => x = json!("9f2c41e07ab35d1c"),
+                    _ => {}
+                }
                 stabilize(&mut x, Some(&k));
                 m.insert(k, x);
             }
@@ -228,4 +277,111 @@ fn stabilize(v: &mut Value, key: Option<&str>) {
         Value::Array(a) => a.iter_mut().for_each(|x| stabilize(x, key)),
         _ => {}
     }
+}
+
+#[test]
+fn stabilize_pins_revisions_and_times_but_keeps_statuses_with_the_same_name() {
+    let mut v = json!({
+        "as_run": {"template_rev": "0123456789abcdef", "at_us": 5, "mono_us": 6},
+        "refusals": {"template_rev": 409, "at_us": "text"},
+    });
+    stabilize(&mut v, None);
+    assert_eq!(v["as_run"]["template_rev"], json!("9f2c41e07ab35d1c"));
+    assert_eq!(v["as_run"]["at_us"], json!(1_792_000_000_123_456u64));
+    assert_eq!(v["as_run"]["mono_us"], json!(81_234_567_890u64));
+    assert_eq!(v["refusals"]["template_rev"], json!(409));
+    assert_eq!(v["refusals"]["at_us"], json!("text"));
+}
+
+#[test]
+fn the_fixture_lists_every_render_refusal_with_its_status() {
+    let mut v = json!({ "render": render_fixture() });
+    stabilize(&mut v, None);
+    for (code, status) in crate::core::render_jobs::REFUSALS {
+        assert_eq!(v["render"]["refusals"][*code], json!(*status), "{code}");
+    }
+}
+
+/// The render routes (`core::render_jobs`, `server::control::render`): the feature, routes,
+/// limits, refusals and the frame stream's messages.
+fn render_fixture() -> Value {
+    use crate::core::render_jobs::{
+        end_json, error_json, hold_json, warning_json, EndInfo, Rate, Size, CLIENT_JOB_MAX,
+        DISK_CHECK, IN_FLIGHT_MAX, JOBS_KEPT, MIN_FREE_BYTES, QUEUE_MAX, REFUSALS, SIZE_MAX,
+        STEADY,
+    };
+    let info = EndInfo {
+        rate: Rate { num: 25, den: 1 },
+        size: Size {
+            width: 1920,
+            height: 1080,
+        },
+        template: "lowerthird".into(),
+        template_rev: "9f2c41e05b7d3a18".into(),
+    };
+    let parse = |t: String| serde_json::from_str::<Value>(&t).unwrap();
+    let mut end = parse(end_json(250, &info));
+    end["kinetra"] = json!("1.0.0");
+    let refusals: serde_json::Map<String, Value> = REFUSALS
+        .iter()
+        .map(|(c, s)| (c.to_string(), json!(s)))
+        .collect();
+    let job = "r_7f3a0c91d2";
+    let client_job = "20261218-201503/g17";
+    json!({
+        "feature": "render",
+        "routes": {
+            "submit": "POST /api/render",
+            "list": "GET /api/render",
+            "job": "GET /api/render/{job}",
+            "cancel": "DELETE /api/render/{job}",
+            "frames": "GET /api/render/{job}/frames (WebSocket)",
+        },
+        "limits": {
+            "framesInFlight": IN_FLIGHT_MAX,
+            "jobsWaiting": QUEUE_MAX,
+            "jobsKept": JOBS_KEPT,
+            "minFreeBytes": MIN_FREE_BYTES,
+            "diskCheckSeconds": DISK_CHECK.as_secs(),
+            "steadySeconds": STEADY.as_secs(),
+            "sizeMax": {"width": SIZE_MAX.0, "height": SIZE_MAX.1},
+            "clientJobChars": CLIENT_JOB_MAX,
+            "bodyBytes": srv::render::BODY_MAX,
+        },
+        "refusals": refusals,
+        "jobErrors": ["stream", "disk_full", "failed", "invalid", "unsupported"],
+        "messages": {
+            "job": {
+                "client_job": client_job,
+                "project": "01938f2a-6b1c-7d3e-8f40-5a6b7c8d9e0f",
+                "screen": "s1main01ab",
+                "layer": "s1main01ab.l1",
+                "template": "lowerthird",
+                "template_rev": "9f2c41e05b7d3a18",
+                "rate": {"num": 25, "den": 1},
+                "size": {"width": 1920, "height": 1080},
+                "first_frame_us": 12000,
+                "start_at_us": 1_792_000_000_123_456u64,
+                "frames": {"from": 0, "to": null},
+                "events": [
+                    {"t_us": 0, "kind": "in", "variant": "default", "opacity": 100,
+                     "values": {"name": "Ingrid Vale", "title": "Host"}},
+                    {"t_us": 4_200_000, "kind": "update", "variant": "default", "opacity": 100,
+                     "values": {"name": "Ingrid Vale", "title": "Host, Nordlys Live"}},
+                    {"t_us": 9_000_000, "kind": "out"}
+                ],
+            },
+            "accepted": {"job": job, "client_job": client_job, "state": "queued", "frames_done": 0},
+            "jobDone": {"job": job, "client_job": client_job, "state": "done", "frames_done": 250, "frames": 250},
+            "jobFailed": {"job": job, "client_job": client_job, "state": "failed", "frames_done": 112,
+                          "error": {"code": "stream", "message": "The frame stream closed before the job ended."}},
+            "list": {"jobs": [{"job": job, "client_job": client_job, "state": "rendering", "frames_done": 40}]},
+            "hold": parse(hold_json(250)),
+            "warning": parse(warning_json(112, "The font \"ibm-plex-sans\" has changed since the show; today's version is used.")),
+            "end": end,
+            "error": parse(error_json("disk_full", "Less than 1 GB is free on the drive Kinetra renders on. Free some space and try again.")),
+            "ack": {"t": "ack", "frame": 17},
+            "render": {"t": "render", "at_us": 1_792_000_009_000_000u64, "job": job, "client_job": client_job, "state": "done", "frames_done": 250, "frames": 250},
+        },
+    })
 }

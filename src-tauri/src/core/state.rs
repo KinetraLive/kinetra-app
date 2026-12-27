@@ -64,12 +64,13 @@ use crate::core::fsx;
 use crate::core::live::LiveState;
 use crate::core::live_hub::LiveHub;
 use crate::core::model::{
-    BackupInfo, BackupPrefs, BackupReason, ControlsDoc, InstalledUpdate, MidiPrefs, OscSettings,
-    PanelDoc, Prefs, Project, ProjectFile, ProjectSettings, RecentProject, UiState,
+    BackupInfo, BackupPrefs, BackupReason, ControlsDoc, HintsPrefs, InstalledUpdate, MidiPrefs,
+    OscSettings, PanelDoc, Prefs, Project, ProjectFile, ProjectSettings, RecentProject, UiState,
     BACKUP_INTERVAL_RANGE, BACKUP_RETENTION_RANGE, CLOUD_LIMIT_KBPS, COMMAND_ID_MAX,
-    KEYBINDINGS_CAP, KEYS_PER_COMMAND, MIDI_DEVICES_CAP, MIDI_NAME_MAX, OSC_ALLOW_CAP,
-    OSC_HOST_MAX, PALETTE_RECENT_CAP, PREVIEW_STREAMS, SCREEN_CROP_OVERLAYS,
-    SCREEN_GRID_SIZE_RANGE, UPDATE_NOTES_MAX, UPDATE_VERSION_MAX, ZOOM_RANGE, ZOOM_STEP,
+    CONTROL_STRIP_HEIGHT, HINTS_AUTO_MS, KEYBINDINGS_CAP, KEYS_PER_COMMAND, MIDI_DEVICES_CAP,
+    MIDI_NAME_MAX, OSC_ALLOW_CAP, OSC_HOST_MAX, PALETTE_RECENT_CAP, PREVIEW_STREAMS,
+    SCREEN_CROP_OVERLAYS, SCREEN_GRID_SIZE_RANGE, UPDATE_NOTES_MAX, UPDATE_VERSION_MAX, ZOOM_RANGE,
+    ZOOM_STEP,
 };
 use crate::core::persist::{self, RecentsFile, Store};
 use crate::core::recipes;
@@ -173,10 +174,14 @@ struct Inner {
     remote: crate::core::remote::Remote,
     /// The local Control API (see `core::control_api`).
     control_api: crate::core::control_api::ControlApi,
+    /// Render jobs for editing tools (see `core::render_jobs`).
+    render_jobs: crate::core::render_jobs::RenderJobs,
     /// An update found by the automatic check, waiting to be offered (see `core::update_offer`).
     update_offer: crate::core::update_offer::UpdateOffer,
     /// Opt-in usage data (see `core::telemetry`).
     telemetry: crate::core::telemetry::Telemetry,
+    /// The Dashboard: browser sources per screen, Getting started, news (see `core::dashboard`).
+    dashboard: crate::core::dashboard::Dashboard,
 }
 
 /// A change feedback senders follow without polling ([`AppState::add_change_listener`]).
@@ -336,6 +341,10 @@ pub fn is_command_id(id: &str) -> bool {
 /// command is unbound on purpose).
 pub fn clamp_prefs(mut p: Prefs) -> Prefs {
     p.zoom = p.zoom.and_then(clamp_zoom);
+    p.control_strip.height = p
+        .control_strip
+        .height
+        .map(|h| h.clamp(*CONTROL_STRIP_HEIGHT.start(), *CONTROL_STRIP_HEIGHT.end()));
     p.cloud.limit_kbps = p
         .cloud
         .limit_kbps
@@ -558,6 +567,13 @@ impl AppState {
 
         let mut prefs = load_tracked::<Prefs>(&config_dir, &*events);
         prefs.value = clamp_prefs(prefs.value);
+        crate::core::decklink::stop_unless_auto_start(&mut prefs.value.outputs);
+        // A new install (or defaults after a corrupt file): hints show on their own for a week
+        // from this start. Not for a newer-schema file, which is never written.
+        if prefs.value.hints == HintsPrefs::default() && !prefs.read_only {
+            prefs.value.hints.auto_until_ms = Some(fsx::now_epoch_ms() + HINTS_AUTO_MS);
+            prefs.dirty = true;
+        }
         let recents_file = load_tracked::<RecentsFile>(&config_dir, &*events);
         let recents = Tracked {
             value: recents_file.value.projects,
@@ -607,8 +623,10 @@ impl AppState {
             cloud_projects: Default::default(),
             remote: Default::default(),
             control_api: Default::default(),
+            render_jobs: Default::default(),
             update_offer: Default::default(),
             telemetry: Default::default(),
+            dashboard: Default::default(),
         });
         // Auto-advance and the `layer` / `timerZero` flow triggers follow what is on air, whichever
         // path changed it.
@@ -671,6 +689,9 @@ impl AppState {
         st.outputs_init();
         st.remote_init();
         st.control_api_init();
+        st.live()
+            .as_run()
+            .set_copier(crate::core::as_run::copies::copier(st.downgrade()));
         Ok(st)
     }
 
@@ -728,9 +749,18 @@ impl AppState {
         &self.inner.control_api
     }
 
+    pub(crate) fn render_jobs_store(&self) -> &crate::core::render_jobs::RenderJobs {
+        &self.inner.render_jobs
+    }
+
     /// The update waiting to be offered (see `core::update_offer`).
     pub(crate) fn update_offers(&self) -> &crate::core::update_offer::UpdateOffer {
         &self.inner.update_offer
+    }
+
+    /// The Dashboard's state (see `core::dashboard`).
+    pub(crate) fn dashboard(&self) -> &crate::core::dashboard::Dashboard {
+        &self.inner.dashboard
     }
 
     /// Opt-in usage data (see `core::telemetry`).
@@ -792,7 +822,11 @@ impl AppState {
             if op.dir != dir {
                 return Err(AppError::NoProject);
             }
-            op.file.value.cloud_id = Some(id);
+            let f = &mut op.file.value;
+            if let Some(old) = f.cloud_id.take().filter(|old| *old != id) {
+                note_copied_from(&mut f.copied_from, old);
+            }
+            f.cloud_id = Some(id);
             op.file.dirty = true;
         }
         self.inner.schedule();
@@ -960,7 +994,13 @@ impl AppState {
     /// Replaces prefs (clamped) and schedules a write. Returns the stored value. Emits
     /// `prefs-changed` (cross-window) when anything changed.
     pub fn set_prefs(&self, prefs: Prefs) -> Prefs {
-        let prefs = clamp_prefs(prefs);
+        let mut prefs = clamp_prefs(prefs);
+        {
+            // Getting started's steps only ever get done (a window's older copy can't clear them).
+            let now = read(&self.inner.prefs).value.getting_started;
+            prefs.getting_started.connected |= now.connected;
+            prefs.getting_started.on_air |= now.on_air;
+        }
         let (
             any_changed,
             backup_changed,
@@ -1097,9 +1137,44 @@ impl AppState {
         // Cloud backup: a copied folder gets its own cloud ID; registers in the background.
         self.cloud_project_opened();
         self.web_images_sweep();
+        self.as_run_copies_sweep();
         t.step("cloud and web images");
         tracing::info!("{}", t.line("open project"));
         Ok(project)
+    }
+
+    /// Removes the as-run copies of templates last aired more than 90 days ago that no layer
+    /// shows now (`as_run::copies::sweep`). On its own thread, only when the project has copies.
+    fn as_run_copies_sweep(&self) {
+        use crate::core::as_run::copies;
+        let Ok(dir) = self.project_dir() else {
+            return;
+        };
+        if !dir.join(copies::DIR).is_dir() {
+            return;
+        }
+        let used = self.live().template_revs();
+        let now = crate::core::as_run::now_us();
+        let spawned = std::thread::Builder::new()
+            .name("as-run-sweep".into())
+            .spawn(move || {
+                let n = copies::sweep(&dir, &used, now);
+                if n > 0 {
+                    tracing::info!("as-run: removed {n} old template copies");
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("as-run: couldn't start the cleanup: {e}");
+        }
+    }
+
+    /// Whether `id` names the open project: its id (`cloudId`) or one it was copied from
+    /// (`copiedFrom`), so a render job for a show that ran in the original is accepted.
+    pub fn project_accepts_id(&self, id: &str) -> bool {
+        read(&self.inner.project).as_ref().is_some_and(|p| {
+            let f = &p.file.value;
+            f.cloud_id.as_deref() == Some(id) || f.copied_from.iter().any(|c| c == id)
+        })
     }
 
     /// Removes the copies of web images that nothing uses any more (`web_images::sweep`): no
@@ -1674,6 +1749,17 @@ impl AppState {
     }
 }
 
+/// Records `old` as an id the project was copied from (newest last, at most
+/// [`crate::core::model::COPIED_FROM_MAX`]).
+pub(crate) fn note_copied_from(list: &mut Vec<String>, old: String) {
+    list.retain(|c| *c != old);
+    list.push(old);
+    let over = list
+        .len()
+        .saturating_sub(crate::core::model::COPIED_FROM_MAX);
+    list.drain(..over);
+}
+
 /// A weak [`AppState`]: background tasks hold this so they never keep the state alive.
 #[derive(Clone)]
 pub(crate) struct WeakState(Weak<Inner>);
@@ -2140,7 +2226,9 @@ fn content_flusher_loop(state: Weak<Inner>, rx: Receiver<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::model::{ControlViewState, ScreenEditorView, Theme, UiMode};
+    use crate::core::model::{
+        ControlViewState, HintsPrefs, ScreenEditorView, Theme, UiMode, HINTS_AUTO_MS,
+    };
     use serde_json::Value;
 
     #[derive(Default)]
@@ -2590,6 +2678,92 @@ mod tests {
     }
 
     #[test]
+    fn hints_show_for_a_week_on_new_installs_and_stay_off_for_existing_ones() {
+        // No prefs.json: a new install gets the week from now, written to disk.
+        let tmp = tempfile::tempdir().unwrap();
+        let before = fsx::now_epoch_ms();
+        let (st, _) = state_in(tmp.path(), slow());
+        let h = st.prefs().hints;
+        assert_eq!(h.show, None);
+        let until = h.auto_until_ms.expect("a week from the first start");
+        assert!(until >= before + HINTS_AUTO_MS && until <= fsx::now_epoch_ms() + HINTS_AUTO_MS);
+        st.flush_all();
+        drop(st);
+        // The next start keeps the same week.
+        let (st, _) = state_in(tmp.path(), slow());
+        assert_eq!(st.prefs().hints.auto_until_ms, Some(until));
+
+        // A prefs.json from before hints existed: off, and nothing to add.
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("config");
+        fs::create_dir_all(&cfg).unwrap();
+        fs::write(
+            cfg.join("prefs.json"),
+            r#"{"schemaVersion":1,"theme":"dark"}"#,
+        )
+        .unwrap();
+        let (st, _) = state_in(tmp.path(), slow());
+        assert_eq!(
+            st.prefs().hints,
+            HintsPrefs {
+                show: Some(false),
+                auto_until_ms: None
+            }
+        );
+
+        // The switch wins and is kept; serialized camelCase.
+        fs::write(
+            cfg.join("prefs.json"),
+            r#"{"schemaVersion":1,"hints":{"show":true,"autoUntilMs":5}}"#,
+        )
+        .unwrap();
+        let (st, _) = state_in(tmp.path(), slow());
+        assert_eq!(st.prefs().hints.show, Some(true));
+        let v = serde_json::to_value(st.prefs()).unwrap();
+        assert_eq!(
+            v["hints"],
+            serde_json::json!({"show": true, "autoUntilMs": 5})
+        );
+    }
+
+    #[test]
+    fn control_strip_height_clamped_and_default_omitted() {
+        use crate::core::model::ControlStripPrefs;
+        let strip = |height, collapsed| Prefs {
+            control_strip: ControlStripPrefs { height, collapsed },
+            ..Prefs::default()
+        };
+        assert_eq!(
+            clamp_prefs(strip(Some(10), false)).control_strip.height,
+            Some(48)
+        );
+        assert_eq!(
+            clamp_prefs(strip(Some(9000), false)).control_strip.height,
+            Some(4096)
+        );
+        assert_eq!(
+            clamp_prefs(strip(Some(320), true)).control_strip.height,
+            Some(320)
+        );
+        // Omitted while default; written camelCase otherwise.
+        let v = serde_json::to_value(Prefs::default()).unwrap();
+        assert!(v.get("controlStrip").is_none());
+        let v = serde_json::to_value(strip(Some(320), true)).unwrap();
+        assert_eq!(
+            v["controlStrip"],
+            serde_json::json!({"height": 320, "collapsed": true})
+        );
+        let back: Prefs = serde_json::from_value(v).unwrap();
+        assert_eq!(
+            back.control_strip,
+            ControlStripPrefs {
+                height: Some(320),
+                collapsed: true
+            }
+        );
+    }
+
+    #[test]
     fn zoom_clamped_rounded_and_one_is_absent() {
         assert_eq!(clamp_zoom(1.0), None);
         assert_eq!(clamp_zoom(1.04), None);
@@ -2676,7 +2850,16 @@ mod tests {
         fs::create_dir_all(&cfg).unwrap();
         fs::write(cfg.join("prefs.json"), "{{{{").unwrap();
         let (st, rec) = state_in(tmp.path(), slow());
-        assert_eq!(st.prefs(), Prefs::default());
+        // Defaults, like a new install (whose hints week starts now).
+        let got = st.prefs();
+        assert!(got.hints.auto_until_ms.is_some());
+        assert_eq!(
+            Prefs {
+                hints: HintsPrefs::default(),
+                ..got
+            },
+            Prefs::default()
+        );
         let events = rec.0.lock().unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].0, names::STORE_RECOVERED);

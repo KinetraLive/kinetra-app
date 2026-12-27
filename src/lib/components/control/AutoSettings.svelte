@@ -16,11 +16,17 @@
     active: boolean        auto-advance is on
     onchange: (auto: AutoAdvance) => void
     onclose: (refocus: boolean) => void
+    anchor?: () => Element | undefined   its button: the popover opens in the top layer next to it
+                           (`floating`), so the scrolling sources card never clips it
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const OFF_HELP = "Used when Auto is on.";
   import NumberInput from "$lib/components/NumberInput.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { AUTO_ADVANCE_RANGE, type AutoAdvance } from "$lib/types";
+  import { floating } from "$lib/components/floating";
   import Segmented from "./Segmented.svelte";
 
   let {
@@ -29,12 +35,14 @@
     active,
     onchange,
     onclose,
+    anchor = () => undefined,
   }: {
     name: string;
     value: AutoAdvance;
     active: boolean;
     onchange: (auto: AutoAdvance) => void;
     onclose: (refocus: boolean) => void;
+    anchor?: () => Element | undefined;
   } = $props();
 
   const uid = $props.id();
@@ -66,13 +74,17 @@
 
 <div
   class="pop"
+  {@attach floating(anchor, { align: "end" })}
   role="dialog"
   aria-labelledby="{uid}-title"
   tabindex="-1"
   bind:this={root}
   {onkeydown}
 >
-  <h3 class="section-label title" id="{uid}-title">Auto-advance · {name}</h3>
+  <div class="title-line">
+    <h3 class="section-label title" id="{uid}-title">Auto-advance · {name}</h3>
+    {#if !active}<HelpTip text={OFF_HELP} placement="bottom" />{/if}
+  </div>
   <div class="row">
     <label for="{uid}-every">Every</label>
     <NumberInput
@@ -98,15 +110,21 @@
       onchange={(transition) => onchange({ ...value, transition })}
     />
   </div>
-  {#if !active}<p class="hint">Used when Auto is on.</p>{/if}
+  {#if !active}<Hint text={OFF_HELP} />{/if}
 </div>
 
 <style>
+  .title-line {
+    display: flex;
+    align-items: center;
+  }
   .pop {
-    position: absolute;
+    /* In the top layer (floating), next to its button: no scrolling card or bar clips it. */
+    position: fixed;
+    inset: auto;
     z-index: 20;
-    top: calc(100% + var(--s-1));
-    right: 0;
+    margin: 0;
+    border: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
@@ -138,10 +156,5 @@
   .lbl {
     color: var(--text-muted);
     font-size: var(--fs-sm);
-  }
-  .hint {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
   }
 </style>

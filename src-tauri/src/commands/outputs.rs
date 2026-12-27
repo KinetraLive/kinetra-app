@@ -65,6 +65,41 @@ pub async fn ndi_info(state: State<'_, AppState>) -> AppResult<crate::ndi::NdiIn
         if info.installed {
             state.outputs_ndi_runtime_found();
         }
+        if info.screen_recording == Some(true) {
+            state.outputs_screen_recording_allowed();
+        }
+        Ok(info)
+    })
+    .await
+}
+
+/// Opens System Settings › Privacy & Security › Screen Recording (macOS: NDI outputs need it);
+/// nothing elsewhere.
+#[tauri::command]
+pub async fn open_screen_recording_settings() -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    crate::frames::mac_capture::open_screen_recording_settings();
+    Ok(())
+}
+
+/// Whether DeckLink outputs can run here, Blackmagic Desktop Video, the devices with their modes
+/// and keyers, and a new output's video mode for the system's region. Desktop Video found after
+/// an output failed without it: that output starts.
+#[tauri::command]
+pub async fn decklink_info(
+    state: State<'_, AppState>,
+) -> AppResult<crate::core::model::DeckLinkInfo> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let region = crate::ndi::system_region();
+        let info = crate::decklink::info(
+            &*crate::decklink::system(),
+            region.as_deref(),
+            crate::core::decklink::OFFERED,
+        );
+        if info.installed {
+            state.outputs_decklink_found();
+        }
         Ok(info)
     })
     .await

@@ -2,14 +2,16 @@
   Popup: the layer / cue context menu and its Assign MIDI popover (mounted once on document.body by
   ./host.svelte.ts; reads its state). The menu: "Assign MIDI…" (the assigned source as detail),
   "Remove MIDI" when assigned, "Set hotkey"; in Simple mode only "Set hotkey" and the "Available in
-  Advanced mode" hint (assigned controls keep working). Keyboard: focus starts on the first item;
+  Advanced mode" hint (assigned controls keep working). A cue adds "Edit cue…" first and Edit in
+  Flows, Duplicate and Delete… (confirmed here) last (the spec's `first` / `last`). Keyboard: focus starts on the first item;
   ArrowUp/ArrowDown/Home/End move; Enter/Space choose; Esc closes (focus back on the row); Tab and
   a press outside close. Placed at the point, kept inside the window.
 -->
 <script lang="ts">
   import { tick } from "svelte";
   import { controls } from "./controls.svelte";
-  import { closePopup, popup, showAssign } from "./host.svelte";
+  import { closePopup, confirming, popup, showAssign } from "./host.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { command, mappingsOf, removeTarget, sourceText } from "./model";
   import AssignPopover from "./AssignPopover.svelte";
   import { isAdvanced } from "$lib/stores/mode.svelte";
@@ -37,7 +39,14 @@
     const t = target;
     if (!s || !t) return [];
     // Simple mode hides MIDI (assigned controls keep working; rows keep their MIDI chip).
-    const out: Item[] = [];
+    const wrap = (a: Item): Item => ({
+      ...a,
+      run: () => {
+        closePopup();
+        a.run();
+      },
+    });
+    const out: Item[] = (s.first ?? []).map(wrap);
     if (advanced) out.push({ id: "assign", label: "Assign MIDI…", meta: assigned[0] ? sourceText(assigned[0].source) : undefined, run: showAssign });
     if (advanced && assigned.length > 0)
       out.push({
@@ -60,6 +69,7 @@
         },
       });
     }
+    out.push(...(s.last ?? []).map(wrap));
     return out;
   });
 
@@ -141,6 +151,27 @@
       <AssignPopover {target} name={spec.name} kind={spec.target.kind} onclose={() => closePopup()} />
     {/if}
   </div>
+{/if}
+
+{#if confirming.ask}
+  {@const ask = confirming.ask}
+  <ConfirmDialog
+    title={ask.title}
+    message={ask.message}
+    confirmLabel={ask.confirmLabel}
+    danger
+    busy={confirming.busy}
+    onconfirm={async () => {
+      confirming.busy = true;
+      try {
+        await ask.run();
+      } finally {
+        confirming.busy = false;
+        confirming.ask = null;
+      }
+    }}
+    oncancel={() => (confirming.ask = null)}
+  />
 {/if}
 
 <style>

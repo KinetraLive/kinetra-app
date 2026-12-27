@@ -21,7 +21,7 @@
   import { toAppError } from "$lib/api";
   import IconButton from "$lib/components/IconButton.svelte";
   import { isWebImage, thumbUrl, webThumbUrl } from "$lib/components/assets/assets";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
 
   let {

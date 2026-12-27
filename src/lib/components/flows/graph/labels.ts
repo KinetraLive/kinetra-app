@@ -42,7 +42,7 @@ export const NODE_LABELS: Record<NodeType, string> = {
   "action.take": "Take",
   "action.clear": "Clear layer",
   "action.clearScreen": "Clear screen",
-  "action.clearAll": "Clear all screens",
+  "action.clearAll": "Clear every screen",
   "action.setFields": "Set fields",
   "action.setTimer": "Set timer",
   "action.stepSource": "Step source",

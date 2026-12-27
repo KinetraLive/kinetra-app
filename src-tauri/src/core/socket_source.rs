@@ -883,6 +883,7 @@ impl AppState {
     /// New rows (blocking pool): in memory only, bound screens re-applied with their on-air
     /// fields forced, auto-advance re-armed, flow triggers. `false` when nothing changed.
     fn socket_put_rows(&self, id: &str, gen: u64, rows: Vec<Fields>) -> bool {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
         let (before, after, index_before, index_after) = {
             let Ok((dir, _w)) = self.screen_guard() else {
                 return false;

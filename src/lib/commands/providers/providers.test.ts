@@ -366,13 +366,16 @@ describe("Control's live items", () => {
     expect(ctl.toggle).toHaveBeenCalledWith("s1", "l1");
   });
 
-  it("registered commands: PANIC and Clear all screens confirm; layer keys are hidden toggles", () => {
+  it("registered commands: Clear all (live.panic, found by panic) and Clear every screen confirm; layer keys are hidden toggles", () => {
     const ctl = fakeCtl(screens());
     const cmds = controlCommands(asCtl(ctl), [{ screenId: "s1", screen: "Main", layerId: "l1", name: "Opening keynote" }], [{ id: "f1", label: "Opening" }]);
-    expect(byId(cmds, "live.panic").confirm).toBe(true);
+    const panic = byId(cmds, "live.panic");
+    expect(panic.confirm).toBe(true);
+    expect(titleOf(panic)).toBe("Clear all: cut everything off air at once");
+    expect(panic.keywords).toContain("panic");
     const all = byId(cmds, "live.clearAll");
     expect(all.confirm).toBe(true);
-    expect(titleOf(all)).toBe("Clear all screens");
+    expect(titleOf(all)).toBe("Clear every screen");
     void all.run?.(ctx());
     expect(ctl.clearEvery).toHaveBeenCalled();
     const toggle = byId(cmds, "live.toggle:s1/l1");

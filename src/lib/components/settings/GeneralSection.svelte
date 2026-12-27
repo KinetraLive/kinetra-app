@@ -1,5 +1,7 @@
 <!--
-  Preferences > General: Mode (Simple / Advanced, per machine) and the project's default screen
+  Preferences > General: Mode (Simple / Advanced, per machine), Show hints (per machine; a new
+  install shows them for its first week, `showHints` in stores/prefs.svelte.ts), Show news on
+  Dashboard (per machine, on by default; off = no news request at all) and the project's default screen
   resolution (one line instead while no project is open). The theme and zoom are under Appearance.
   No props.
 -->
@@ -9,10 +11,36 @@
   import Select from "$lib/components/Select.svelte";
   import SettingsRow from "$lib/components/SettingsRow.svelte";
   import SettingsSection from "$lib/components/SettingsSection.svelte";
+  import Switch from "$lib/components/Switch.svelte";
+  import { prefs, showHints } from "$lib/stores/prefs.svelte";
+  import { toasts } from "$lib/stores/toasts.svelte";
+  import { toAppError } from "$lib/api";
   import { setUiMode, uiMode } from "$lib/stores/mode.svelte";
   import { project } from "$lib/stores/project.svelte";
   import type { UiMode } from "$lib/types";
   import { saveProjectSettings } from "./save";
+
+  /** Sets the switch (optimistic; prefs.json is per machine). A failure rolls back and is a toast. */
+  async function setShowHints(show: boolean): Promise<void> {
+    const p = prefs.value;
+    if (!p) return;
+    try {
+      await prefs.update({ ...p, hints: { ...p.hints, show } });
+    } catch (e) {
+      toasts.push({ kind: "error", message: `Couldn't save the setting: ${toAppError(e).message}` });
+    }
+  }
+
+  /** Show news on Dashboard (prefs.news.show, on by default). */
+  async function setShowNews(show: boolean): Promise<void> {
+    const p = prefs.value;
+    if (!p) return;
+    try {
+      await prefs.update({ ...p, news: { show } });
+    } catch (e) {
+      toasts.push({ kind: "error", message: `Couldn't save the setting: ${toAppError(e).message}` });
+    }
+  }
 
   const MODES: { value: UiMode; label: string }[] = [
     { value: "simple", label: "Simple" },
@@ -67,6 +95,26 @@
 <SettingsSection title="General">
   <SettingsRow label="Mode" description="Simple hides Flows, template code, MIDI and APIs.">
     <Segmented label="Mode" options={MODES} value={uiMode()} onchange={(m: UiMode) => void setUiMode(m)} />
+  </SettingsRow>
+  <SettingsRow label="Show hints" description="Short help under settings and panels." for="pref-hints">
+    <Switch
+      id="pref-hints"
+      label="Show hints"
+      hideLabel
+      checked={showHints()}
+      disabled={!prefs.value}
+      onchange={(on) => void setShowHints(on)}
+    />
+  </SettingsRow>
+  <SettingsRow label="Show news on Dashboard" for="pref-news">
+    <Switch
+      id="pref-news"
+      label="Show news on Dashboard"
+      hideLabel
+      checked={prefs.value?.news?.show ?? true}
+      disabled={!prefs.value}
+      onchange={(on) => void setShowNews(on)}
+    />
   </SettingsRow>
   {#if !project.current}
     <p class="none">Open a project to change its settings.</p>

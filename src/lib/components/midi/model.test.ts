@@ -94,7 +94,7 @@ describe("targets", () => {
     expect(targetText(command("cue.go:f1"), k)).toBe("GO Open");
     expect(targetText(command("source.next:src1"), k)).toBe("Next in Sponsors");
     expect(targetText(command("live.clearScreen:s1"), k)).toBe("Clear Main");
-    expect(targetText(command("live.panic"), k)).toBe("Panic");
+    expect(targetText(command("live.panic"), k)).toBe("Clear all");
     expect(targetText(command("live.toggle:s1/gone"), k)).toBe("Take or clear a removed layer");
     expect(targetText({ kind: "value", screenId: "s1", layerId: "l1", target: { kind: "opacity" } }, k)).toBe("Opacity of Guest (Main)");
     expect(targetText({ kind: "value", screenId: "s1", layerId: "l1", target: { kind: "var", key: "speed" } }, k)).toBe("Speed of Guest (Main)");

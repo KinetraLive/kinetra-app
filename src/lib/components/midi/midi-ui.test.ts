@@ -11,6 +11,9 @@ const m = vi.hoisted(() => ({
   midiLearn: vi.fn(async (_on: boolean) => {}),
   getControls: vi.fn(),
   saveControls: vi.fn(async (d: unknown) => d),
+  duplicateFlow: vi.fn(async (id: string) => ({ id: `${id}-copy` })),
+  deleteFlow: vi.fn(async (_id: string) => {}),
+  goto: vi.fn(async (_to: string) => {}),
 }));
 vi.mock("$lib/api/midi", () => ({
   midiLearn: m.midiLearn,
@@ -41,7 +44,8 @@ const SCREENS = [
   },
 ] as unknown as LiveScreenView[];
 vi.mock("$lib/api/live", () => ({ listScreens: async () => SCREENS }));
-vi.mock("$lib/api/flows", () => ({ listFlows: async () => [] }));
+vi.mock("$lib/api/flows", () => ({ listFlows: async () => [], duplicateFlow: m.duplicateFlow, deleteFlow: m.deleteFlow }));
+vi.mock("$app/navigation", () => ({ goto: m.goto }));
 vi.mock("$lib/api/sources", () => ({ listSources: async () => [] }));
 vi.mock("$lib/api/screens", () => ({ getScreen: async () => ({ doc: { id: "s1", layers: [] } }) }));
 vi.mock("$lib/api/templates", () => ({ getTemplateMeta: async () => null }));
@@ -49,7 +53,8 @@ vi.mock("$lib/api/templates", () => ({ getTemplateMeta: async () => null }));
 import Mappings from "$lib/components/settings/midi/Mappings.svelte";
 import { controls } from "./controls.svelte";
 import { prefs } from "$lib/stores/prefs.svelte";
-import { closePopup, openMenu } from "./host.svelte";
+import { closePopup, openControlMenu, openMenu } from "./host.svelte";
+import type { ControlCtl } from "$lib/components/control/control.svelte";
 import { Learn } from "./learn.svelte";
 import { contextMenu } from "./menu";
 import { command } from "./model";
@@ -130,11 +135,11 @@ describe("Mappings", () => {
     expect(screen.getByText("CC 7 · Ch 1 · APC40")).toBeTruthy();
 
     const panel = screen.getByRole("region", { name: "1 conflict" });
-    expect(panel.textContent?.replace(/\s+/g, " ")).toContain("Note 36 · Ch 1 runs nothing: it is assigned to Take or clear Guest (Main), Panic.");
+    expect(panel.textContent?.replace(/\s+/g, " ")).toContain("Note 36 · Ch 1 runs nothing: it is assigned to Take or clear Guest (Main), Clear all.");
     // Lights only for layers and cues.
     expect(screen.getAllByRole("switch", { name: "Lights" })).toHaveLength(1);
 
-    await fireEvent.click(within(panel).getByRole("button", { name: "Change Panic" }));
+    await fireEvent.click(within(panel).getByRole("button", { name: "Change Clear all" }));
     expect(screen.getByText("Press a key, pad or fader…")).toBeTruthy();
     await flush();
     emit("midi-learn", learned({ number: 40, device: "Launchpad" }));
@@ -227,8 +232,8 @@ describe("context menu", () => {
     const saved = m.saveControls.mock.calls[0][0] as ControlsDoc;
     expect(saved.mappings.at(-1)).toMatchObject({ target: command("live.toggle:s1/l1"), feedback: true, source: { number: 36 } });
     expect(within(dialog).getByText("Note 36 · Ch 1 · APC40")).toBeTruthy();
-    // Panic has the same source: neither runs.
-    expect(within(dialog).getByRole("alert").textContent?.replace(/\s+/g, " ")).toContain("Also assigned to Panic. Neither runs until one changes.");
+    // Clear all has the same source: neither runs.
+    expect(within(dialog).getByRole("alert").textContent?.replace(/\s+/g, " ")).toContain("Also assigned to Clear all. Neither runs until one changes.");
     await fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await flush();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -273,6 +278,86 @@ describe("context menu in Simple mode", () => {
       "Remove MIDI",
       "Set hotkey",
     ]);
+    li.remove();
+  });
+});
+
+describe("cue context menu", () => {
+  function setup(readOnly = false) {
+    const flow = { id: "f1", name: "Open show", readOnly, nodes: [{ id: "t", type: "trigger.cue", config: { label: null } }] };
+    const ctl = {
+      selectedId: "s1",
+      capturing: null,
+      startCapture: vi.fn(),
+      removeHotkey: vi.fn(),
+      flowEditor: { show: vi.fn() },
+      flows: { cues: [flow], put: vi.fn(), drop: vi.fn() },
+    };
+    const li = document.createElement("li");
+    li.dataset.cue = "f1";
+    document.body.append(li);
+    return { ctl, li, open: () => openControlMenu(ctl as unknown as ControlCtl, li, { x: 10, y: 10 }) };
+  }
+  const labels = () => within(screen.getByRole("menu", { name: "Actions for Open show" })).getAllByRole("menuitem").map((x) => x.textContent?.trim());
+
+  it("Edit cue… first; Edit in Flows, Duplicate and Delete… last", async () => {
+    m.getControls.mockResolvedValue({ mappings: [] });
+    const { ctl, li, open } = setup();
+    open();
+    await flush();
+    expect(labels()).toEqual(["Edit cue…", "Assign MIDI…", "Set hotkey", "Edit in Flows", "Duplicate", "Delete…"]);
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Edit cue…" }));
+    await flush();
+    expect(ctl.flowEditor.show).toHaveBeenCalledWith({ mode: "edit", id: "f1" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    open();
+    await flush();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Edit in Flows" }));
+    expect(m.goto).toHaveBeenCalledWith("/flows/f1");
+
+    open();
+    await flush();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    await flush();
+    expect(m.duplicateFlow).toHaveBeenCalledWith("f1");
+    expect(ctl.flows.put).toHaveBeenCalledWith({ id: "f1-copy" });
+    li.remove();
+  });
+
+  it("Delete… asks first; Cancel keeps the cue, Delete removes it and its hotkey", async () => {
+    m.getControls.mockResolvedValue({ mappings: [] });
+    m.deleteFlow.mockClear();
+    const { ctl, li, open } = setup();
+    open();
+    await flush();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await flush();
+    let dialog = screen.getByRole("dialog", { name: "Delete Open show?", hidden: true });
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
+    await flush();
+    expect(m.deleteFlow).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+
+    open();
+    await flush();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await flush();
+    dialog = screen.getByRole("dialog", { name: "Delete Open show?", hidden: true });
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Delete", hidden: true }));
+    await flush();
+    expect(m.deleteFlow).toHaveBeenCalledWith("f1");
+    expect(ctl.flows.drop).toHaveBeenCalledWith("f1");
+    expect(ctl.removeHotkey).toHaveBeenCalledWith("flow/f1");
+    li.remove();
+  });
+
+  it("a read-only cue can't be edited or deleted, only duplicated", async () => {
+    m.getControls.mockResolvedValue({ mappings: [] });
+    const { li, open } = setup(true);
+    open();
+    await flush();
+    expect(labels()).toEqual(["Assign MIDI…", "Set hotkey", "Edit in Flows", "Duplicate"]);
     li.remove();
   });
 });

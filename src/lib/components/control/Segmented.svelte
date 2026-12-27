@@ -2,7 +2,8 @@
   Segmented: a compact single-choice toggle (a radio group of buttons), e.g. Grid / Single.
 
   Keyboard: Tab reaches the checked option; ArrowLeft/ArrowRight (and Up/Down) move and choose,
-  Home/End jump. Selection is accent text on --surface-3 (no tally colours).
+  Home/End jump. A pill (design B): the chosen option is a raised pill with a neutral line (no
+  accent, no tally colours).
 
   Props:
     label: string                            accessible name of the group
@@ -61,16 +62,15 @@
     display: inline-flex;
     flex: none;
     gap: 2px;
-    padding: 2px;
+    padding: 3px;
     border-radius: var(--r-control);
     background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .opt {
-    --vf-radius: calc(var(--r-control) - 2px);
-    height: calc(var(--control-h) - 4px);
+    --vf-radius: var(--r-control);
+    height: calc(var(--control-h) - 6px);
     padding: 0 var(--s-3);
-    border-radius: calc(var(--r-control) - 2px);
+    border-radius: var(--r-control);
     color: var(--text-muted);
     font-size: var(--fs-sm);
     font-weight: 500;
@@ -80,7 +80,7 @@
     color: var(--text);
   }
   .opt[aria-checked="true"] {
-    background: var(--surface-3);
+    background: var(--surface-1);
     box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text);
   }

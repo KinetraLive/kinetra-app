@@ -8,7 +8,7 @@ Thanks for wanting to help! Kinetra is maintained by a small team (right now, mo
 - Suggest a feature: open an issue using the feature request form, and describe the problem you're trying to solve, not only the solution.
 - Improve the docs: typos, unclear explanations and missing steps are all welcome fixes.
 - Contribute code: see below.
-- Ask a question or share your setup: use Discord (https://discord.gg/nK4JaEh3) rather than issues.
+- Ask a question or share your setup: use Discord (https://discord.gg/UZyU6NSVHC) rather than issues.
 
 ## Reporting bugs
 

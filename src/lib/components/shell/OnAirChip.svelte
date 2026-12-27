@@ -59,9 +59,10 @@
     flex: none;
     align-items: center;
     gap: var(--s-1);
-    height: var(--control-h-sm);
-    padding: 0 var(--s-2);
+    height: var(--control-h);
+    padding: 0 var(--s-3);
     border-radius: var(--r-control);
+    background: var(--surface-1);
     color: var(--text-muted);
     font-size: var(--fs-sm);
     text-decoration: none;
@@ -71,7 +72,7 @@
     color: var(--text);
   }
   /* On air: the tally colour as a fill (status, never a button): --tally-ink on --tally-program is
-     5.7:1, and the fill stands out from the top bar (5.1:1 dark, 3.4:1 light). */
+     5.7:1, and the fill stands out from the top bar on the canvas (5.9:1 dark, 4.3:1 light). */
   .live {
     background: var(--tally-program);
     color: var(--tally-ink);

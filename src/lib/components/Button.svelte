@@ -12,9 +12,10 @@
     children?: Snippet  label
     ...rest             passed to the element (onclick, aria-*, class, ...)
 
-  Keyboard focus draws the focus ring (`vf`). `primary` is neutral (light on dark, dark on light);
-  `accent` is for TAKE only; `danger` (red text and border, a red
-  tint on hover) only for destructive actions.
+  Keyboard focus draws the focus ring (`vf`). `primary` is the brand fill with dark ink (the page's
+  main action: New template, Open editor…); `accent` is the same fill, kept for TAKE; `secondary`
+  is a ghost (no border, a subtle tint on hover) in the text colour, `ghost` the same in the muted
+  colour; `danger` (red text and border, a red tint on hover) only for destructive actions.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -143,26 +144,18 @@
     background: var(--accent);
   }
 
-  .secondary {
-    background: var(--surface-3);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-  }
-  .secondary:hover:not(:disabled):not([aria-disabled="true"]) {
-    background: color-mix(in srgb, var(--text) 6%, var(--surface-3));
-  }
-  .secondary:active:not(:disabled):not([aria-disabled="true"]) {
-    background: var(--surface-2);
-  }
-
+  /* Ghosts: a tint of the text colour, so the hover reads on every surface. */
   .ghost {
     color: var(--text-muted);
   }
+  .secondary:hover:not(:disabled):not([aria-disabled="true"]),
   .ghost:hover:not(:disabled):not([aria-disabled="true"]) {
-    background: var(--surface-3);
+    background: var(--hover-tint);
     color: var(--text);
   }
+  .secondary:active:not(:disabled):not([aria-disabled="true"]),
   .ghost:active:not(:disabled):not([aria-disabled="true"]) {
-    background: var(--surface-2);
+    background: var(--press-tint);
   }
 
   .danger {
@@ -199,7 +192,7 @@
     width: 14px;
     height: 14px;
     flex: none;
-    border-radius: var(--r-full);
+    border-radius: var(--r-dot);
     border: 2px solid currentColor;
     border-right-color: transparent;
     animation: spin var(--period-spin) linear infinite;

@@ -1,6 +1,7 @@
 <!--
-  Dashboard screens grid: one ScreenCard per screen, auto-filling the full width
-  (repeat(auto-fill, minmax(280px, 1fr))).
+  Dashboard screens grid: one large ScreenCard per screen filling the column (at least 340 px, up
+  to three across), each with its live preview, what is on air, the browser sources connected and
+  Clear.
 
   Props:
     screens: LiveScreenView[]   the user's screens (the dev test screen is filtered out upstream)
@@ -12,10 +13,11 @@
 -->
 <script lang="ts">
   import { LiveThumbs } from "$lib/components/live/thumbs.svelte";
-  import { lanScreenUrl, screenUrl } from "$lib/stores/server.svelte";
+  import { lanScreenUrl, screenUrl } from "$lib/stores/output-server.svelte";
   import type { LiveScreenView, ServerStatus } from "$lib/types";
   import { screenTally } from "./data";
   import ScreenCard from "./ScreenCard.svelte";
+  import { viewers } from "./viewers.svelte";
 
   type Props = {
     screens: LiveScreenView[];
@@ -30,6 +32,7 @@
     running: () => running,
   });
   $effect(() => () => thumbs.destroy());
+  $effect(() => viewers.watch());
 </script>
 
 <ul class="grid">
@@ -45,6 +48,7 @@
         note={thumbs.note(id)}
         width={thumbs.box(id).w}
         selected={selectedId === id}
+        viewers={viewers.counts[id] ?? 0}
         track={thumbs.track(id)}
       />
     </li>
@@ -54,7 +58,7 @@
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(clamp(340px, 32%, 640px), 1fr));
     gap: var(--s-5) var(--s-4);
     margin: 0;
     /* Room for the tally line and the focus ring outside each card. */

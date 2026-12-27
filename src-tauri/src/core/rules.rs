@@ -750,6 +750,7 @@ impl AppState {
 
     /// The planner woke: re-plan the watched schedules, fire what is due, sleep again.
     fn planner_tick(&self, gen: u64) {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
         {
             let mut e = lock(&self.rules().inner);
             if e.wake.as_ref().is_none_or(|w| w.gen != gen) {
@@ -990,6 +991,8 @@ impl AppState {
             tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
             let Some(st) = weak.upgrade() else { return };
             let _ = tokio::task::spawn_blocking(move || {
+                let _cause =
+                    crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
                 let mine = {
                     let mut e = lock(&st.rules().inner);
                     let mine = e.clears.get(&task_key).is_some_and(|c| c.gen == gen);

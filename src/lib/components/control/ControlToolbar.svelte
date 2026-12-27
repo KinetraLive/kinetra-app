@@ -1,18 +1,18 @@
 <!--
-  ControlToolbar: the Control page's top bar.
-    Grid / Single · Columns (grid only) · Screens menu (show / hide) · Studio mode (a switch; its
-    settings button comes with the studio chunk) · Live edit On take / Immediate (in Studio mode: "Edits go to
-    Preview")
-    · Clear screen (the selected screen, animated) + menu "Clear every screen" · Automation off (a switch; while on, an amber pill with the
-    text) · PANIC (instant cut, its key Shift+Esc unless rebound, no confirm; outlined while nothing is on
-    air, solid red while anything is).
+  ControlToolbar: the Control page's bar (design B: a card on the canvas).
+    View Single | Grid · in the single view the screen tabs (ScreenTabs) · Show or hide screens (an
+    icon menu) · More (Live edit On take / Immediate outside Studio mode, Columns in the grid view)
+    · Studio mode (a switch; its settings button comes with the studio chunk) · Automation (a
+    switch, on = running; while off, an amber pill) · Clear screen (the selected screen, animated) + its menu:
+    "Clear every screen" (animated) and, last, "Clear all" (was PANIC: every screen off air at once,
+    no animation, no confirm; destructive, with its key, Shift+Esc unless rebound, which works from
+    anywhere in Control).
   Every choice is written to the project's ui-state through the controller.
 
-  One line, always: PANIC never wraps. When the bar is too narrow it collapses step by step, the
-  least important first: (1) the hint texts, (2) Columns, (3) View and Live edit, (4) the Screens
-  menu's text (its icon stays). What collapsed (Columns, View, Live edit) moves into a "More"
-  menu. The fit is measured only when the bar's width or what it holds changes (one
-  ResizeObserver; layout reads then, never at rest).
+  One line, always: Clear screen never wraps. The screen tabs give up their width first (they scroll);
+  when the rest still doesn't fit the bar collapses step by step: (1) "Clear screen" reads "Clear",
+  (2) View moves into the More menu. The fit is measured only when the bar's width or what it
+  holds changes (one ResizeObserver; layout reads then, never at rest).
 
   Props:
     ctl: ControlCtl
@@ -20,16 +20,15 @@
 <script lang="ts">
   import Eraser from "lucide-svelte/icons/eraser";
   import EyeOff from "lucide-svelte/icons/eye-off";
-  import OctagonAlert from "lucide-svelte/icons/octagon-alert";
   import Button from "$lib/components/Button.svelte";
-  import NumberInput from "$lib/components/NumberInput.svelte";
   import type { ControlView, LiveEdit } from "$lib/types";
   import { GRID_COLUMNS, onAirCount, type ControlCtl } from "./control.svelte";
   import { PANIC_KEYS } from "./hotkeys";
   import { keysFor } from "$lib/commands/bindings.svelte";
-  import { ariaKeys, shortKeys } from "$lib/commands/keys";
+  import { shortKeys } from "$lib/commands/keys";
   import Menu, { type MenuItem } from "./Menu.svelte";
   import Segmented from "./Segmented.svelte";
+  import ScreenTabs from "./ScreenTabs.svelte";
   import Ellipsis from "lucide-svelte/icons/ellipsis";
   import { tick } from "svelte";
 
@@ -37,7 +36,7 @@
 
   /** How far the bar has collapsed (see the header): 0 = everything shows. */
   let level = $state(0);
-  const MAX_LEVEL = 4;
+  const MAX_LEVEL = 2;
   let bar: HTMLDivElement | undefined = $state();
   let fitting = false;
   /** A fit was asked for while one ran: run again when it ends. */
@@ -94,7 +93,7 @@
   }
   // What the bar holds changes its width too (and so do the web fonts, once they are in).
   $effect(() => {
-    void [ctl.ui.view, ctl.studio.on, ctl.studio.ui, hiddenCount, ctl.ui.liveEdit, ctl.ui.automationOff, ctl.screens.length];
+    void [ctl.ui.view, ctl.studio.on, ctl.studio.ui, ctl.ui.automationOff, ctl.screens.length];
     void fit();
   });
   $effect(() => {
@@ -114,8 +113,8 @@
   const panicKey = $derived(keysFor("live.panic", PANIC_KEYS)[0] ?? null);
 
   const VIEWS: { value: ControlView; label: string }[] = [
-    { value: "grid", label: "Grid" },
     { value: "single", label: "Single" },
+    { value: "grid", label: "Grid" },
   ];
   const EDITS: { value: LiveEdit; label: string }[] = [
     { value: "onTake", label: "On take" },
@@ -137,13 +136,22 @@
   const anyOnAir = $derived(ctl.screens.some((s) => onAirCount(s) > 0));
   const clearItems = $derived<MenuItem[]>([
     { id: "every", label: "Clear every screen", disabled: !anyOnAir, onselect: ctl.clearEvery },
+    // Always enabled: an emergency control is there to press, whatever Control thinks is on air.
+    {
+      id: "all",
+      label: "Clear all",
+      meta: panicKey ? shortKeys(panicKey) : undefined,
+      metaMono: true,
+      danger: true,
+      onselect: ctl.panic,
+    },
   ]);
   const sel = $derived(ctl.selected);
   const studio = $derived(ctl.studio);
 
-  /** The collapsed controls, in the More menu. */
+  /** Live edit (outside Studio mode), Columns (grid view) and, collapsed, View. */
   const moreItems = $derived<MenuItem[]>([
-    ...(level >= 3
+    ...(level >= 2
       ? VIEWS.map((v) => ({
           id: `view-${v.value}`,
           label: `${v.label} view`,
@@ -151,15 +159,7 @@
           onselect: () => ctl.setView(v.value),
         }))
       : []),
-    ...(level >= 2 && ctl.ui.view === "grid"
-      ? Array.from({ length: GRID_COLUMNS.max - GRID_COLUMNS.min + 1 }, (_, i) => GRID_COLUMNS.min + i).map((n) => ({
-          id: `cols-${n}`,
-          label: `${n} ${n === 1 ? "column" : "columns"}`,
-          checked: ctl.ui.gridColumns === n,
-          onselect: () => ctl.setColumns(n),
-        }))
-      : []),
-    ...(level >= 3 && !studio.on
+    ...(!studio.on
       ? EDITS.map((e) => ({
           id: `edit-${e.value}`,
           label: `Live edit: ${e.label}`,
@@ -167,50 +167,54 @@
           onselect: () => ctl.setLiveEdit(e.value),
         }))
       : []),
+    ...(ctl.ui.view === "grid"
+      ? Array.from({ length: GRID_COLUMNS.max - GRID_COLUMNS.min + 1 }, (_, i) => GRID_COLUMNS.min + i).map((n) => ({
+          id: `cols-${n}`,
+          label: `${n} ${n === 1 ? "column" : "columns"}`,
+          checked: ctl.ui.gridColumns === n,
+          onselect: () => ctl.setColumns(n),
+        }))
+      : []),
   ]);
+  const editHint = $derived(ctl.ui.liveEdit === "onTake" ? "Live edit: edits to on-air layers wait for Take" : "Live edit: edits go to air at once");
 </script>
 
 <div class="bar" bind:this={bar} data-collapse={level}>
-  {#if level < 3}
+  {#if level < 2}
     <Segmented label="View" options={VIEWS} value={ctl.ui.view} onchange={ctl.setView} />
   {/if}
 
-  {#if ctl.ui.view === "grid" && level < 2}
-    <span class="group">
-      <label class="lbl" for="{uid}-cols">Columns</label>
-      <NumberInput
-        id="{uid}-cols"
-        value={ctl.ui.gridColumns}
-        min={GRID_COLUMNS.min}
-        max={GRID_COLUMNS.max}
-        digits={1}
-        onchange={ctl.setColumns}
-      />
-    </span>
+  {#if ctl.ui.view === "single"}
+    <ScreenTabs screens={ctl.visible} selectedId={ctl.selectedId} onselect={ctl.select} />
   {/if}
 
   <Menu
-    label="Show or hide screens"
-    text={level < 4 ? "Screens" : undefined}
+    label={hiddenCount > 0 ? `Show or hide screens (${hiddenCount} hidden)` : "Show or hide screens"}
     heading="Shown in Control"
     items={screenItems}
     disabled={ctl.screens.length === 0}
   >
     {#snippet icon()}<EyeOff size={14} />{/snippet}
   </Menu>
-  {#if hiddenCount > 0 && level < 1}<span class="hint">{hiddenCount} hidden</span>{/if}
+  {#if moreItems.length > 0}
+    <span class="more" title={studio.on ? undefined : editHint}>
+      <Menu label="More Control options" items={moreItems}>
+        {#snippet icon()}<Ellipsis size={14} />{/snippet}
+      </Menu>
+    </span>
+  {/if}
 
-  <span class="sep" aria-hidden="true"></span>
+  <span class="spacer"></span>
 
   <span class="group tight">
-    <span class="sw" class:on={studio.on}>
-      <label for="{uid}-studio" id="{uid}-studio-label">Studio mode</label>
+    <span class="sw" title={studio.on ? "Edits go to Preview; TAKE puts them on air" : undefined}>
+      <label for="{uid}-studio">Studio</label>
       <button
         id="{uid}-studio"
         type="button"
         role="switch"
         class="switch vf"
-        aria-labelledby="{uid}-studio-label"
+        aria-label="Studio mode"
         aria-checked={studio.on}
         onclick={studio.toggle}
       >
@@ -220,27 +224,23 @@
     {#if studio.ui}<studio.ui.StudioSettingsMenu {studio} />{/if}
   </span>
 
-  <span class="group">
-    {#if studio.on}
-      {#if level < 1}<span class="hint">Edits go to Preview; TAKE puts them on air</span>{/if}
-    {:else if level < 3}
-      <span class="lbl" aria-hidden="true">Live edit</span>
-      <Segmented label="Live edit" options={EDITS} value={ctl.ui.liveEdit} onchange={ctl.setLiveEdit} />
-      {#if level < 1}
-        <span class="hint">
-          {ctl.ui.liveEdit === "onTake" ? "Edits to on-air layers wait for Take" : "Edits go to air at once"}
-        </span>
-      {/if}
-    {/if}
+  <span class="sep" aria-hidden="true"></span>
+
+  <!-- The Switch component's look, inline: this bar is in the route's initial chunk. -->
+  <span class="auto" class:off={ctl.ui.automationOff} title="Off stops automatic triggers; cues and hotkeys still work">
+    <label for="{uid}-auto" id="{uid}-auto-label">Automation</label>
+    <button
+      id="{uid}-auto"
+      type="button"
+      role="switch"
+      class="switch vf"
+      aria-labelledby="{uid}-auto-label"
+      aria-checked={!ctl.ui.automationOff}
+      onclick={() => ctl.setAutomationOff(!ctl.ui.automationOff)}
+    >
+      <span class="thumb" aria-hidden="true"></span>
+    </button>
   </span>
-
-  {#if moreItems.length > 0}
-    <Menu label="More Control options" items={moreItems}>
-      {#snippet icon()}<Ellipsis size={14} />{/snippet}
-    </Menu>
-  {/if}
-
-  <span class="spacer"></span>
 
   <span class="group tight">
     <Button
@@ -249,50 +249,24 @@
       aria-label={sel ? `Clear ${sel.screen.name}` : "Clear screen"}
     >
       {#snippet icon()}<Eraser size={14} />{/snippet}
-      Clear screen
+      {level >= 1 ? "Clear" : "Clear screen"}
     </Button>
     <Menu label="More clear options" items={clearItems} align="end" />
   </span>
-
-  <!-- The Switch component's look, inline: this bar is in the route's initial chunk. -->
-  <span class="auto" class:on={ctl.ui.automationOff} title="Stops automatic triggers; cues and hotkeys still work">
-    <label for="{uid}-auto" id="{uid}-auto-label">Automation off</label>
-    <button
-      id="{uid}-auto"
-      type="button"
-      role="switch"
-      class="switch vf"
-      aria-labelledby="{uid}-auto-label"
-      aria-checked={ctl.ui.automationOff}
-      onclick={() => ctl.setAutomationOff(!ctl.ui.automationOff)}
-    >
-      <span class="thumb" aria-hidden="true"></span>
-    </button>
-  </span>
-
-  <!-- Outlined while nothing is on air, solid red while anything is (same size and place). -->
-  <Button
-    variant="danger"
-    class={anyOnAir ? "panic live" : "panic"}
-    onclick={ctl.panic}
-    aria-keyshortcuts={panicKey ? ariaKeys(panicKey) : undefined}
-    title="Cut everything off air at once"
-  >
-    {#snippet icon()}<OctagonAlert size={14} />{/snippet}
-    Panic {#if panicKey}<span class="key mono">{shortKeys(panicKey)}</span>{/if}
-  </Button>
 </div>
 
 <style>
+  /* A card on the canvas (design B). */
   .bar {
     display: flex;
+    flex: none;
     flex-wrap: nowrap;
     min-width: 0;
     align-items: center;
-    gap: var(--s-2) var(--s-3);
-    min-height: calc(var(--row-h) + var(--s-4));
-    padding: var(--s-2) var(--s-4);
-    border-bottom: 1px solid var(--line);
+    gap: var(--s-2);
+    min-height: calc(var(--control-h) + var(--s-4));
+    padding: var(--s-2);
+    border-radius: var(--r-panel);
     background: var(--surface-1);
   }
   .group {
@@ -303,19 +277,12 @@
   .group.tight {
     gap: var(--s-1);
   }
-  .lbl {
-    color: var(--text-muted);
-    font-size: var(--fs-sm);
-  }
-  .hint {
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
-    white-space: nowrap;
-  }
   .bar > :global(*) {
     flex-shrink: 0;
   }
-  .bar > .spacer {
+  /* The screen tabs give up their width first (they scroll). */
+  .bar > .spacer,
+  .bar > :global(.tabs) {
     flex-shrink: 1;
   }
   .sep {
@@ -325,13 +292,14 @@
   }
   .spacer {
     flex: 1;
+    min-width: 0;
   }
   .auto {
     display: inline-flex;
     align-items: center;
     height: var(--control-h);
     padding: 0 var(--s-2);
-    border-radius: var(--r-full);
+    border-radius: var(--r-control);
     font-size: var(--fs-sm);
   }
   .auto,
@@ -341,64 +309,45 @@
   .sw {
     display: inline-flex;
     align-items: center;
-    font-size: var(--fs-sm);
+    padding-left: var(--s-2);
+    color: var(--text-muted);
+    font-weight: 500;
   }
-  .sw.on {
-    color: var(--accent-text);
+  .auto {
+    color: var(--text-muted);
+    font-weight: 500;
   }
 
-  .auto.on {
+  .auto.off {
     color: var(--warning);
     box-shadow: inset 0 0 0 1px var(--warning);
   }
+  /* Neutral switches (design B): on = a light track in the dark theme, a dark one in the light. */
   .switch {
-    --vf-radius: var(--r-full);
+    --vf-radius: var(--r-round);
     position: relative;
-    width: 32px;
-    height: 18px;
-    border-radius: var(--r-full);
+    width: 34px;
+    height: 20px;
+    border-radius: var(--r-round);
     background: var(--surface-3);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
+    box-shadow: inset 0 0 0 1px var(--line-control);
   }
   .switch[aria-checked="true"] {
-    background: var(--accent);
+    background: var(--text);
     box-shadow: none;
   }
   .thumb {
     position: absolute;
-    top: 3px;
-    left: 3px;
+    top: 4px;
+    left: 4px;
     width: 12px;
     height: 12px;
-    border-radius: var(--r-full);
-    background: var(--text);
+    border-radius: var(--r-round);
+    background: var(--text-muted);
     transition: transform var(--dur) var(--ease);
   }
   .switch[aria-checked="true"] .thumb {
-    background: var(--accent-ink);
+    background: var(--surface-1);
     transform: translateX(14px);
-  }
-  .key {
-    font-size: var(--fs-xs);
-    opacity: 0.8;
-  }
-
-  /* PANIC is an emergency control, always on the first line: a full-strength --danger outline while
-     nothing is on air (5.7:1 dark, 5.9:1 light on --surface-1), a filled --danger button while
-     anything is. Only the paint changes, never the size. */
-  .bar :global(.btn.panic) {
-    box-shadow: inset 0 0 0 1px var(--danger);
-  }
-  .bar :global(.btn.panic.live) {
-    background: var(--danger);
-    box-shadow: none;
-    color: var(--danger-ink);
-  }
-  .bar :global(.btn.panic.live:hover:not(:disabled)) {
-    background: var(--danger-hover);
-    box-shadow: none;
-  }
-  .bar :global(.btn.panic.live:active:not(:disabled)) {
-    background: var(--danger);
   }
 </style>

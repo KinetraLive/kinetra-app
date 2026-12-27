@@ -45,7 +45,7 @@
     sortTemplates,
   } from "$lib/components/templates/list/format";
   import { fetchKept, keep, kept } from "$lib/stores/projectData";
-  import { screenUrl, server } from "$lib/stores/server.svelte";
+  import { screenUrl, server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   // Not from $lib/types: this route needs only the id, not that module's runtime half.
   import { PREVIEW_SCREEN_ID, TEMPLATE_UPDATED } from "$lib/templates-common";

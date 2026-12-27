@@ -167,9 +167,11 @@
     border: 0;
     border-radius: var(--r-control);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text);
     text-align: left;
+  }
+  .tile:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .tile:hover:not(:disabled) {
     background: var(--surface-3);

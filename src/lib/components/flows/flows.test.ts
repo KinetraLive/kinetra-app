@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   FlowInfo,
   FlowNode,
@@ -18,16 +18,14 @@ import type {
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/control/PanelDivider.svelte"),
-    import("$lib/components/control/commands.svelte"),
-    import("$lib/components/recipes/Automation.svelte"),
-    import("$lib/components/flows/LinearEditor.svelte"),
-    import("$lib/components/control/LayerBody.svelte"),
-    import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/control/PanelDivider.svelte"),
+  import("$lib/components/control/commands.svelte"),
+  import("$lib/components/recipes/Automation.svelte"),
+  import("$lib/components/flows/LinearEditor.svelte"),
+  import("$lib/components/control/LayerBody.svelte"),
+  import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Handler>() }));
@@ -88,7 +86,7 @@ vi.stubGlobal("ResizeObserver", FakeObserver);
 import ControlPage from "../../../routes/(app)/control/+page.svelte";
 import { live } from "$lib/stores/live.svelte";
 import { project } from "$lib/stores/project.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
 import { toLinear } from "./linear";

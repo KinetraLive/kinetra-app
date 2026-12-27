@@ -35,7 +35,7 @@ fn invalid(message: impl Into<String>) -> Refused {
 }
 
 /// Optional commands this version has (`welcome.features`).
-pub const FEATURES: &[&str] = &["studio_take", "automation", "timer", "run_flow"];
+pub const FEATURES: &[&str] = &["studio_take", "automation", "timer", "run_flow", "as_run"];
 
 /// Every action [`run`] knows (`docs/CONTROL_API.md` "Commands"; the fixture lists an example of each).
 pub const ACTIONS: &[&str] = &[

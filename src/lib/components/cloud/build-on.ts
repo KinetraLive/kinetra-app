@@ -1,5 +1,5 @@
 // `$cloud` in builds with cloud backup (KINETRA_CLOUD=1, `pnpm dev` and tests; see
-// svelte.config.js): the top bar's part, the palette's history, the quit check and Preferences ›
+// kit.config.js): the top bar's part, the palette's history, the quit check and Preferences ›
 // Cloud backup, all loaded lazily (the picker's "In the cloud" is `$cloud-picker`). Builds without it resolve
 // `$cloud` to ./build-off.ts, so none of this (or its text) is in them; CI checks that
 // (scripts/check-cloud-build.mjs). Both modules export the same names and types. The core

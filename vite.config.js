@@ -1,6 +1,8 @@
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import process from "node:process";
+import kit from "./kit.config.js";
+import { noVersionChecks } from "./scripts/no-version-checks.mjs";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -40,7 +42,7 @@ function withoutLoaded(_file, deps, { hostId, hostType }) {
   };
   walk(hostId);
   const host = bundle[hostId];
-  if (host.type === "chunk" && host.isEntry && /[\\/]generated[\\/]client(-optimized)?[\\/]app\.js$/.test(host.facadeModuleId ?? "")) {
+  if (host.type === "chunk" && host.isEntry && /[\\/]generated[\\/](build[\\/])?client(-optimized)?[\\/]app\.js$/.test(host.facadeModuleId ?? "")) {
     return deps.filter((d) => d.endsWith(".css"));
   }
   return deps.filter((d) => !loaded.has(d));
@@ -48,7 +50,7 @@ function withoutLoaded(_file, deps, { hostId, hostType }) {
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [sveltekit(), captureBundle],
+  plugins: [noVersionChecks(), sveltekit(kit), captureBundle],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

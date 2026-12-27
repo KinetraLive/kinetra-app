@@ -140,9 +140,9 @@ export function targetText(t: ControlTarget, k: Lookups): string {
     case "live.clearScreen":
       return `Clear ${n.screen(arg)}`;
     case "live.clearAll":
-      return "Clear all";
+      return "Clear every screen";
     case "live.panic":
-      return "Panic";
+      return "Clear all";
     default:
       return id;
   }

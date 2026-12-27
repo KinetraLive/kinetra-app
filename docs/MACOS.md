@@ -13,6 +13,7 @@ live polls, AI templates, display outputs, MIDI and OSC control, sign-in and lic
 | Feature | On macOS today |
 |---|---|
 | **NDI® output** (sending a screen as an NDI® source) | Not available yet. Use browser sources or a display output, or receive NDI® from a Windows computer running Kinetra. |
+| **DeckLink output** (playing a screen out of a Blackmagic DeckLink card) | Experimental, in Kinetra Canary only. Preferences › Outputs lists your cards, but playing to them isn't available yet. Use a Windows computer running Kinetra Canary for DeckLink output. |
 | **Choosing an output's audio device** | A display output's sound plays on the Mac's current sound output (System Settings › Sound). |
 | **Recovering a crashed output window** | Not available yet: if an output page stops, turn the output off and on. |
 

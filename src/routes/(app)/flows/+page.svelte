@@ -113,7 +113,7 @@
   $effect(() => {
     if (!page.url.searchParams.has("new")) return;
     void openNew();
-    void goto("/flows", { replaceState: true, keepFocus: true, noScroll: true });
+    void goto("/flows", { replace: true, reset: false });
   });
 
   // ---- Rename / duplicate / delete ----

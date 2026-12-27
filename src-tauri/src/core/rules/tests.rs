@@ -466,9 +466,15 @@ fn a_boundary_wakes_the_planner_and_updates_on_air_layers() {
     // On air under onTake: forced (not staged).
     assert!(!e.st.live().layer_view(&s.id, "l1").unwrap().pending);
     assert_eq!(e.field(&s.id, "l1", "next_title"), "");
+    // The tick applies the bound screens first and sends schedule-changed after that, so the
+    // layer can show the new item a moment before the event exists: wait for the event too.
+    wait_until("the schedule view", || {
+        e.rec
+            .named(names::SCHEDULE_CHANGED)
+            .last()
+            .is_some_and(|v| v["nowId"] == "c")
+    });
     let views = e.rec.named(names::SCHEDULE_CHANGED);
-    assert!(!views.is_empty());
-    assert_eq!(views.last().unwrap()["nowId"], "c");
     assert!(views.last().unwrap()["nextId"].is_null());
     // Next boundary: C's end; after it nothing is ahead and no task is left. The tick updates
     // the layer before it re-plans, so wait for the new wake.

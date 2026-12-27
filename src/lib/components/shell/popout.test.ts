@@ -46,6 +46,7 @@ const asWindow = (label: string) => (g.__TAURI_INTERNALS__ = { metadata: { curre
 
 beforeAll(async () => {
   await import("./PopHeader.svelte");
+  await import("./StatusCard.svelte");
   await import("./OnAirChip.svelte"); // the top bar's lazy on-air chip
 });
 beforeEach(() => {

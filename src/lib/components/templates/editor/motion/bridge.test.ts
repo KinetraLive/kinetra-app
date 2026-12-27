@@ -57,7 +57,7 @@ describe("PreviewBridge", () => {
     bridge.override("plate", { translate: "4px 0px" });
     expect(sent).toEqual([
       { m: { t: "seek", state: "out", ms: 120 }, origin: ORIGIN },
-      { m: { t: "play" }, origin: ORIGIN },
+      { m: { t: "play", rate: 1 }, origin: ORIGIN },
       { m: { t: "override", name: "plate", props: { translate: "4px 0px" } }, origin: ORIGIN },
     ]);
   });

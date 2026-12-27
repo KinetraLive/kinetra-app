@@ -263,8 +263,10 @@
     padding: var(--s-3);
     border-radius: var(--r-control);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
     cursor: pointer;
+  }
+  .kind:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .kind[data-selected] {
     background: var(--selected-bg);

@@ -17,6 +17,9 @@
     part: "tallies" | "acts" | "notes"
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const ONAIR_HELP = "Your changes show in Preview until you take.";
   import LogIn from "lucide-svelte/icons/log-in";
   import LogOut from "lucide-svelte/icons/log-out";
   import Button from "$lib/components/Button.svelte";
@@ -73,7 +76,8 @@
 {:else if layer.onAir}
   <div class="onair" role="status">
     <TallyDot state="program" label="On air" />
-    <p>On air. Your changes show in Preview until you take.</p>
+    <p>On air<HelpTip text={ONAIR_HELP} /></p>
+    <Hint text={ONAIR_HELP} />
     <span class="onair-acts">
       <Button size="sm" disabled={!cue?.staged} onclick={() => updateOnAir(screenId, layer.id, layer.name)}>Update on air</Button>
       <Button size="sm" variant="danger" disabled={!cue?.staged} onclick={() => discard(screenId, layer.id, layer.name)}>Discard changes</Button>

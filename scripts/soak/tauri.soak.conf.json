@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kinetra Soak",
+  "identifier": "no.rorvikmedieteknikk.kinetra.soak",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kinetra Soak",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "center": true,
+        "visible": false
+      }
+    ]
+  }
+}

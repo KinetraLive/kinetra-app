@@ -11,15 +11,13 @@ import type { FlowInfo, FlowNode, LiveScreenView, NewFlow, RecipeInstance, UiSta
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/flows/list/summaries.svelte"),
-    import("$lib/components/flows/list/NewFlowDialog.svelte"),
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/recipes/RecipeGallery.svelte"),
-    import("$lib/components/flows/list/FirstFlow.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/flows/list/summaries.svelte"),
+  import("$lib/components/flows/list/NewFlowDialog.svelte"),
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/recipes/RecipeGallery.svelte"),
+  import("$lib/components/flows/list/FirstFlow.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Set<Handler>>() }));
@@ -242,7 +240,7 @@ describe("/flows page", () => {
     nav.url = new URL("http://localhost/flows?new");
     render(FlowsPage);
     expect(await screen.findByRole("dialog", { name: "New flow" })).toBeTruthy();
-    expect(nav.goto).toHaveBeenCalledWith("/flows", expect.objectContaining({ replaceState: true }));
+    expect(nav.goto).toHaveBeenCalledWith("/flows", expect.objectContaining({ replace: true, reset: false }));
   });
 
   it("empty: Create your first flow and Add recipe", async () => {

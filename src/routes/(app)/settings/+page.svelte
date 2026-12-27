@@ -15,7 +15,7 @@
     redirectSettings(location.hash, {
       canGoBack: history.length > 1,
       back: () => history.back(),
-      replace: (href) => void goto(href, { replaceState: true }),
+      replace: (href) => void goto(href, { replace: true }),
     }),
   );
 </script>

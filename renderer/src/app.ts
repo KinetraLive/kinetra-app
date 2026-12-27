@@ -18,6 +18,8 @@ export class App {
   private st: Studio | undefined;
   /** Every message received while the studio chunk loads, in order. */
   private q: ServerMsg[] | undefined;
+  /** A chunk loading (messages queued meanwhile); render mode waits for it. */
+  busy: Promise<unknown> | undefined;
   /** The Layer class: the media chunk's once loaded (it handles every layer from then on). */
   private L: typeof Layer | undefined;
 
@@ -67,9 +69,10 @@ export class App {
    */
   private load(m: ServerMsg, p: Promise<unknown>) {
     const q: ServerMsg[] = (this.q = [m]);
-    p.catch((e) => console.warn("renderer:", e))
+    this.busy = p
+      .catch((e) => console.warn("renderer:", e))
       .then(() => {
-        this.q = undefined;
+        this.q = this.busy = undefined;
         for (const x of q) if (this.st || !STUDIO.test(x.t)) this.handle(x);
       });
   }

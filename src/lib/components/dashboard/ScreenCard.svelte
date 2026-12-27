@@ -1,7 +1,8 @@
 <!--
   One screen on the dashboard: a live thumbnail of the REAL /screen/<id> URL (scaled down from the
-  screen's native size over the transparency checkerboard), a tally dot + name, the mono URL and a
-  copy button. A selectable object: viewfinder brackets on keyboard focus (of its link) and while
+  screen's native size over the transparency checkerboard), a tally dot + name, what is on air,
+  how many browser sources are connected, Clear (animates the screen's graphics out), the mono URL
+  and a copy button. A selectable object: viewfinder brackets on keyboard focus (of its link) and while
   `selected`. The whole card is the link; the copy button sits above it.
 
   The grid (ScreensGrid) decides whether the iframe exists (`live`); this component never creates
@@ -16,15 +17,20 @@
     note: string | null      muted line over the checkerboard when not live ("Preview paused")
     width: number            thumbnail box width in px (for the scale)
     selected?: boolean
+    viewers: number          browser sources connected now (OBS, vMix, a browser)
     track: Attachment        observer registration for the thumbnail box (from the grid)
 -->
 <script lang="ts">
   import { revealOnLoad } from "$lib/components/live/reveal";
+  import { toAppError } from "$lib/api";
+  import { liveClear } from "$lib/api/live";
+  import Button from "$lib/components/Button.svelte";
+  import { toasts } from "$lib/stores/toasts.svelte";
   import type { Attachment } from "svelte/attachments";
   import Copy from "lucide-svelte/icons/copy";
   import IconButton from "$lib/components/IconButton.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
-  import { copyUrl } from "$lib/stores/server.svelte";
+  import { copyUrl } from "$lib/stores/output-server.svelte";
   import type { LiveScreenView } from "$lib/types";
   import { TALLY_LABELS, type ScreenTally } from "./data";
 
@@ -37,9 +43,10 @@
     note: string | null;
     width: number;
     selected?: boolean;
+    viewers?: number;
     track: Attachment<HTMLElement>;
   };
-  let { view, url, lanUrl, tally, live, note, width, selected = false, track }: Props = $props();
+  let { view, url, lanUrl, tally, live, note, width, selected = false, viewers = 0, track }: Props = $props();
 
   const uid = $props.id();
   const info = $derived(view.screen);
@@ -47,6 +54,19 @@
   const nativeH = $derived(info.height || 1080);
   const scale = $derived(width > 0 ? width / nativeW : 0);
   const shown = $derived(lanUrl ?? url);
+  const onAir = $derived(view.layers.filter((l) => l.onAir));
+
+  let clearing = $state(false);
+  async function clear() {
+    clearing = true;
+    try {
+      await liveClear(info.id);
+    } catch (e) {
+      toasts.push({ kind: "error", message: `Couldn't clear ${info.name}: ${toAppError(e).message}` });
+    } finally {
+      clearing = false;
+    }
+  }
 </script>
 
 <article
@@ -81,6 +101,15 @@
       <a id="{uid}-name" class="open" href="/screens/{info.id}">{info.name}</a>
       <span class="res mono">{nativeW}×{nativeH}</span>
     </div>
+    <div class="state">
+      <span class="air" class:none={onAir.length === 0}>
+        {#if onAir.length}{onAir.map((l) => l.name).join(", ")}{:else}Nothing on air{/if}
+      </span>
+      <span class="viewers" data-viewers={viewers}>{viewers > 0 ? `${viewers} connected` : "Nothing connected"}</span>
+      <span class="clear">
+        <Button size="sm" disabled={onAir.length === 0 || clearing} onclick={clear} aria-label="Clear {info.name}">Clear</Button>
+      </span>
+    </div>
     <div class="url-row">
       <span class="url mono" title={shown ?? undefined}>{shown ?? `/screen/${info.id}`}</span>
       <IconButton
@@ -103,9 +132,9 @@
     flex-direction: column;
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
   }
   .card:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
     background: var(--surface-2);
   }
   .card[data-selected] {
@@ -206,6 +235,35 @@
     flex: none;
     color: var(--text-muted);
     font-size: var(--fs-xs);
+  }
+  .state {
+    /* Above the link's hit area, so Clear works. */
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    min-width: 0;
+    min-height: var(--control-h-sm);
+    font-size: var(--fs-sm);
+  }
+  .air {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .air.none,
+  .viewers {
+    color: var(--text-muted);
+  }
+  .viewers {
+    flex: none;
+  }
+  .clear {
+    flex: none;
   }
   .url-row {
     /* Above the link's hit area, so the copy button and URL selection work. */

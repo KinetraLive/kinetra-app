@@ -61,7 +61,7 @@ import type { NewFlow } from "$lib/types";
 import Menu from "$lib/components/control/Menu.svelte";
 import { ControlCtl } from "$lib/components/control/control.svelte";
 import { live } from "$lib/stores/live.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 
 // ---- Fixtures -----------------------------------------------------------------------------------
@@ -249,11 +249,18 @@ const expand = async (id: string) => {
 };
 const strip = () => document.body;
 
-// The strip loads its panels and the gallery as lazy chunks on first use. Load them once here, so a
-// test never waits on a chunk being transformed (over the 1 s waits on a busy machine, in a full run).
+// The strip loads its panels, the gallery and the remove / fix dialogs as lazy chunks on first use.
+// Load them once here, so a test never waits on a chunk being transformed (over the 1 s waits on a
+// busy machine, in a full run).
 beforeAll(async () => {
   const lazy = await import("./lazy");
-  await Promise.all([lazy.loadSchedulePanel(), lazy.loadSlideshowPanel(), lazy.loadGallery()]);
+  await Promise.all([
+    lazy.loadSchedulePanel(),
+    lazy.loadSlideshowPanel(),
+    lazy.loadGallery(),
+    lazy.loadRemove(),
+    lazy.loadFix(),
+  ]);
   await (await import("$lib/components/control/Menu.svelte")).loadMenuList();
 }, 30_000);
 
@@ -331,7 +338,7 @@ describe("automation strip", () => {
 
   it("nothing here: says so and offers Add automation… and New rule", async () => {
     const ctl = await mount([], []);
-    expect(screen.getByText("Nothing runs on its own here.")).toBeTruthy();
+    expect(screen.getByText(/No automation yet./)).toBeTruthy();
     // Once: the header's button hides while the empty block offers it.
     expect(screen.getAllByRole("button", { name: "Add automation…" }).length).toBe(1);
     const show = vi.spyOn(ctl.flowEditor, "show").mockResolvedValue();

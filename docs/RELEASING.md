@@ -5,7 +5,7 @@ Two channels, built by GitHub Actions in `KinetraLive/kinetra-app`, uploaded to 
 
 | | Stable | Canary |
 |---|---|---|
-| Trigger | a tag `vX.Y.Z` on `main` | nightly at 03:00 UTC when `main` changed since the published canary, or by hand (Actions › Canary release › Run workflow, `main` only) |
+| Trigger | a tag `vX.Y.Z` on `main` | by hand only (Actions › Canary release › Run workflow, `main` only); no schedule |
 | Version | `X.Y.Z` (must equal `tauri.conf.json` `version`) | `X.Y.Z-canary.YYYYMMDD.N` (`X.Y.Z` from `tauri.conf.json`, `N` = the workflow run number) |
 | App | Kinetra · `no.rorvikmedieteknikk.kinetra` | Kinetra Canary · `no.rorvikmedieteknikk.kinetra.canary` (own config folder, keychain service `Kinetra Canary`, default output port 7771, canary icon): installs next to stable and never shares sign-in, license or settings |
 | `KINETRA_CHANNEL` | `stable` | `canary` (update feed `latest-canary.json`; a beta that ends blocks canary builds) |
@@ -18,8 +18,7 @@ out with Windows alone when the macOS job fails, and the manifest then lists Win
 
 ## Workflows (`.github/workflows/`)
 
-- `canary.yml`: nightly (03:00 UTC; skipped when `main` is still at the commit in
-  `releases/canary/latest.json`) or manual (always builds; refuses any branch but `main`) →
+- `canary.yml`: by hand only, no schedule (refuses any branch but `main`) →
   `build.yml` (channel canary) → `publish.yml`. One publish at a time per channel.
 - `stable.yml`: tag `v*` → checks the tag is on `main` and equals the config version → build →
   publish.
@@ -114,7 +113,7 @@ Before uploading:
 - the version doesn't exist in R2 yet.
 
 **Remote control** ships only in builds with `KINETRA_REMOTE=1` (the core: `src-tauri/build.rs`
-`kinetra_remote` cfg; the UI: svelte.config.js's `$remote` alias). Release builds take it from the
+`kinetra_remote` cfg; the UI: kit.config.js's `$remote` alias). Release builds take it from the
 repository variable `KINETRA_REMOTE` (unset = 0) until kinetra-cloud's relay (M6a) is live; set the
 variable to 1 then (and add remote control to CHANGELOG's Unreleased notes in the same change).
 After each release build `scripts/check-remote-build.mjs` checks the frontend build: no remote
@@ -192,17 +191,21 @@ minutes, the access token after 60–90, and the signs happen at the end of `tau
 
 ## How to release
 
-**Release notes** (`CHANGELOG.md`, plain text, one paragraph per line; what users gain, never
-internal changes): "Unreleased" is the next canary's notes and holds only what's new since the
-canary that is out, so the update panel stays short. Write it before each canary; once the canary
-has shipped, move its paragraphs into "Next stable release" and leave "Unreleased" empty. "Next
-stable release" collects everything since the last stable release (canaries never show it).
+**Release notes** (`CHANGELOG.md`; its header has the writing rules: an optional `### Major`
+first, then `### New`, `### Changed`, `### Fixed` groups, one short `- ` line per item, `**bold**` for a renamed thing's new name, nothing
+internal; the update dialog shows the groups, the bold and web addresses as links,
+`updates/notes.ts`; at most 4,000 characters a version, `MAX_NOTES`; a section stops at a
+`<!-- full list -->` line, `release-lib.mjs` `highlights`; a stable release shows 15–20
+highlights, see Stable below):
+"Unreleased" is the next canary's notes and holds only what's new since the canary that is out,
+so the update dialog stays short. Write it before each canary; once the canary has shipped,
+move its items into "Next stable release" and leave "Unreleased" empty. "Next stable release"
+collects everything since the last stable release (canaries never show it).
 
-**Canary:** merge to `main`; the next nightly run (03:00 UTC) publishes it. For one now: Actions ›
-"Canary release" › Run workflow (branch `main`). It builds, tests, uploads and points
+**Canary:** merge to `main`, then Actions › "Canary release" › Run workflow (branch `main`); a
+merge alone never publishes one. It builds, tests, uploads and points
 `latest-canary.json` at it (about 15–25 min). The run compares the Unreleased notes with the
-published canary's: unchanged or empty notes stop a manual run, and the nightly one skips the
-build (with a warning) until notes are written, so users never see commit subjects.
+published canary's: unchanged or empty notes stop the run, so users never see commit subjects.
 
 **Stable:**
 1. Run `cargo audit` in `src-tauri/` and recheck the ignored advisories in
@@ -210,7 +213,12 @@ build (with a warning) until notes are written, so users never see commit subjec
 2. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`
    (`pnpm run version:set 0.2.0` does all three) and add a `## 0.2.0` section to `CHANGELOG.md`
    (the "Next stable release" section, plus "Unreleased" if a change hasn't been in a canary,
-   rewritten for it; then start a new empty "Next stable release").
+   rewritten for it; then start a new empty "Next stable release"). The update dialog gets only
+   the highlights: about 15–20 lines in all across New, Changed and Fixed, picked for what users
+   notice most, then the plain line "Full changelog: kinetra.live/changelog". Then a
+   `<!-- full list -->` line and the full list below it, in the same groups: the release script
+   stops at the marker, so the full list stays in `CHANGELOG.md` only. Don't raise the 4,000-character cap (`MAX_NOTES`) to fit more (owner,
+   2026-12-18).
 3. Merge to `main`.
 4. Tag: `git tag -a v0.2.0 -m "Kinetra 0.2.0" && git push origin v0.2.0`.
 5. Watch the "Stable release" workflow; it verifies the download at the end.

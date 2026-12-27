@@ -2,7 +2,7 @@
   A pop-out window's header (in place of the top bar and sidebar; a lazy chunk of AppShell):
   the page's name on the left (a Control part's "<screen> · Layers", `popTitle`), Pop in on the
   right (the main window goes to this page, or to Control for a part, and this window closes,
-  `pop_in`). The Automation off pill is AppShell's, as in the main window.
+  `pop_in`). Automation shows in the main window's status card.
   Props:
     pathname: string   the page shown
 -->

@@ -325,7 +325,7 @@
     left: 0;
     right: 0;
     height: 2px;
-    border-radius: 1px;
+    border-radius: var(--r-sm);
     background: var(--accent);
     pointer-events: none;
   }

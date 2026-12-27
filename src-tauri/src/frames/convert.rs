@@ -21,7 +21,7 @@ use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
 
 use super::gpu::texture;
 use super::FrameError;
-use crate::core::frame_out::{AlphaMode, PixelFormat};
+use crate::core::frame_out::{AlphaMode, Lent, PixelFormat};
 
 /// Staging slots: one being written by the GPU, one being read (the GPU finishes a 1080p frame in
 /// ~1–2 ms, well inside a tick). Each is 5.9 MB of system memory at 1080p UYVA, created on first
@@ -349,6 +349,40 @@ impl Converter {
         ctx: &ID3D11DeviceContext,
         out: &mut [u8],
     ) -> Result<Collected, FrameError> {
+        let mut offset = 0usize;
+        self.collect_with(ctx, &mut |p| copy_plane(p, out, &mut offset))
+    }
+
+    /// [`Converter::collect`] straight into lent memory (a card frame; one-pass formats only:
+    /// BGRA), only the lent rows. A picture of another size is an error and writes nothing.
+    pub fn collect_into(
+        &mut self,
+        ctx: &ID3D11DeviceContext,
+        lent: &mut Lent,
+    ) -> Result<Collected, FrameError> {
+        if self.passes.len() != 1 {
+            return Err(FrameError::Gpu(
+                "direct read-back needs a one-pass format".into(),
+            ));
+        }
+        self.collect_with(ctx, &mut |p| {
+            if lent.fill(p.data, p.pitch, p.row, p.rows) {
+                Ok(())
+            } else {
+                Err(FrameError::Gpu(format!(
+                    "the picture is {}×{} bytes, the frame {}×{}",
+                    p.row, p.rows, lent.stride, lent.height
+                )))
+            }
+        })
+    }
+
+    /// The newest finished slot's planes, handed to `sink` while mapped.
+    fn collect_with(
+        &mut self,
+        ctx: &ID3D11DeviceContext,
+        sink: &mut dyn FnMut(&Plane) -> Result<(), FrameError>,
+    ) -> Result<Collected, FrameError> {
         let mut order: Vec<(usize, u64)> = self
             .slots
             .iter()
@@ -360,7 +394,7 @@ impl Converter {
         }
         order.sort_by_key(|o| std::cmp::Reverse(o.1));
         for &(i, seq) in &order {
-            if self.read(ctx, i, out, false)? {
+            if self.read(ctx, i, false, sink)? {
                 for s in &mut self.slots {
                     if s.pending.is_some_and(|q| q <= seq) {
                         s.pending = None;
@@ -386,25 +420,25 @@ impl Converter {
             .iter()
             .position(|s| s.pending == Some(slot_seq))
             .ok_or_else(|| FrameError::Gpu("slot".into()))?;
-        self.read(ctx, i, out, true)?;
+        let mut offset = 0usize;
+        self.read(ctx, i, true, &mut |p| copy_plane(p, out, &mut offset))?;
         self.slots[i].pending = None;
         Ok(())
     }
 
-    /// Maps slot `i`'s staging textures and copies them into `out`. `false` if still drawing.
+    /// Maps slot `i`'s staging textures and hands each to `sink`. `false` if still drawing.
     fn read(
         &self,
         ctx: &ID3D11DeviceContext,
         i: usize,
-        out: &mut [u8],
         wait: bool,
+        sink: &mut dyn FnMut(&Plane) -> Result<(), FrameError>,
     ) -> Result<bool, FrameError> {
         let flags = if wait {
             0
         } else {
             D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32
         };
-        let mut offset = 0usize;
         for (p, staging) in self.passes.iter().zip(&self.slots[i].staging) {
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
             match unsafe { ctx.Map(staging, 0, D3D11_MAP_READ, flags, Some(&mut m)) } {
@@ -414,7 +448,7 @@ impl Converter {
             }
             let row = p.w as usize * p.bpp;
             let rows = p.h as usize;
-            if m.pData.is_null() || (m.RowPitch as usize) < row || out.len() < offset + row * rows {
+            if m.pData.is_null() || (m.RowPitch as usize) < row {
                 unsafe { ctx.Unmap(staging, 0) };
                 return Err(FrameError::Gpu(
                     windows::core::Error::from(E_FAIL).to_string(),
@@ -427,15 +461,40 @@ impl Converter {
                     m.RowPitch as usize * (rows - 1) + row,
                 )
             };
-            for y in 0..rows {
-                let s = y * m.RowPitch as usize;
-                out[offset + y * row..offset + (y + 1) * row].copy_from_slice(&src[s..s + row]);
-            }
+            let r = sink(&Plane {
+                data: src,
+                pitch: m.RowPitch as usize,
+                row,
+                rows,
+            });
             unsafe { ctx.Unmap(staging, 0) };
-            offset += row * rows;
+            r?;
         }
         Ok(true)
     }
+}
+
+/// One mapped read-back plane: `rows` rows of `row` bytes, `pitch` bytes apart.
+struct Plane<'a> {
+    data: &'a [u8],
+    pitch: usize,
+    row: usize,
+    rows: usize,
+}
+
+/// Appends a plane's rows to `out` at `offset` (packed, no padding).
+fn copy_plane(p: &Plane, out: &mut [u8], offset: &mut usize) -> Result<(), FrameError> {
+    if out.len() < *offset + p.row * p.rows {
+        return Err(FrameError::Gpu(
+            windows::core::Error::from(E_FAIL).to_string(),
+        ));
+    }
+    for y in 0..p.rows {
+        let s = y * p.pitch;
+        out[*offset + y * p.row..*offset + (y + 1) * p.row].copy_from_slice(&p.data[s..s + p.row]);
+    }
+    *offset += p.row * p.rows;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,12 +1,11 @@
-# Canary: nightly at 03:00 UTC when main has changed since the canary that is out and
-# CHANGELOG.md's Unreleased notes are new, or by hand
-# (Run workflow, main only) → X.Y.Z-canary.YYYYMMDD.N, fast tests, Kinetra Canary builds,
-# uploaded to releases/canary/<version>/ and updates/latest-canary.json. docs/RELEASING.md.
+# Canary: by hand only (Actions › Canary release › Run workflow, main only), when
+# CHANGELOG.md's Unreleased notes are new → X.Y.Z-canary.YYYYMMDD.N, fast tests, Kinetra
+# Canary builds, uploaded to releases/canary/<version>/ and updates/latest-canary.json.
+# docs/RELEASING.md.
 name: Canary release
 
+# No schedule: a canary goes out only when someone starts it.
 on:
-  schedule:
-    - cron: "0 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,10 +18,10 @@ concurrency:
 
 jobs:
   version:
+    if: github.repository == 'KinetraLive/kinetra-app'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
-      changed: ${{ steps.notes.outputs.build }}
     steps:
       - name: Main only
         if: github.ref != 'refs/heads/main'
@@ -31,52 +30,27 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: "24" }
-      - id: changed
-        name: Has main changed since the published canary?
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          # A manual run always builds; the nightly one only when main moved.
-          prev=$(curl -fsS https://download.kinetra.live/releases/canary/latest.json 2>/dev/null             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=JSON.parse(s).commit;if(/^[0-9a-f]{7,40}$/.test(c))process.stdout.write(c)}catch{}})' || true)
-          if [ "$EVENT" = "schedule" ] && [ "$prev" = "$GITHUB_SHA" ]; then
-            echo "main is still at the published canary ($prev): nothing to build"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
       - id: notes
         name: Release notes updated?
         # CHANGELOG.md's Unreleased section holds only what's new in this canary and must change
-        # for each one (docs/RELEASING.md), so users never see commit subjects. A manual run
-        # stops; the nightly one skips the build until notes are written.
-        if: steps.changed.outputs.changed == 'true'
-        env:
-          EVENT: ${{ github.event_name }}
+        # for each one (docs/RELEASING.md), so users never see commit subjects.
         run: |
           curl -fsS https://download.kinetra.live/releases/canary/latest.json -o "$RUNNER_TEMP/prev.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/prev.json"
           issue=$(node .github/scripts/release.mjs notes-check --previous "$RUNNER_TEMP/prev.json")
           case "$issue" in
             ok) echo "Release notes: updated" ;;
-            empty) msg="CHANGELOG.md has no Unreleased notes: users would see commit subjects. Write them before releasing." ;;
-            unchanged) msg="CHANGELOG.md's Unreleased notes are the same as the published canary's. Update them before releasing." ;;
-            *) msg="Couldn't check the release notes ($issue)." ;;
+            empty) echo "::error::CHANGELOG.md has no Unreleased notes: users would see commit subjects. Write them before releasing."; exit 1 ;;
+            unchanged) echo "::error::CHANGELOG.md's Unreleased notes are the same as the published canary's. Update them before releasing."; exit 1 ;;
+            *) echo "::error::Couldn't check the release notes ($issue)."; exit 1 ;;
           esac
-          if [ -n "${msg:-}" ]; then
-            if [ "$EVENT" = "workflow_dispatch" ]; then echo "::error::$msg"; exit 1; fi
-            echo "::warning::$msg No canary tonight."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
       - id: v
-        if: steps.notes.outputs.build == 'true'
         env:
           RUN: ${{ github.run_number }}
         run: node .github/scripts/release.mjs version --channel canary --run "$RUN"
 
   build:
     needs: version
-    if: needs.version.outputs.changed == 'true'
+    if: github.repository == 'KinetraLive/kinetra-app'
     uses: ./.github/workflows/build.yml
     # id-token: Windows code signing signs in to Azure with OIDC (build.yml's windows job).
     permissions: { contents: read, id-token: write }
@@ -84,6 +58,7 @@ jobs:
     secrets: inherit
 
   publish:
+    if: github.repository == 'KinetraLive/kinetra-app'
     needs: [version, build]
     uses: ./.github/workflows/publish.yml
     with: { channel: canary, version: "${{ needs.version.outputs.version }}" }

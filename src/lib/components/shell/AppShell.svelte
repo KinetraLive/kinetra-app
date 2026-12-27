@@ -1,8 +1,9 @@
 <!--
   The app frame. A grid: the top bar across the full width, below it the sidebar and the content.
-  Panels are flush and separated by 1px lines; chrome (top bar, rail) on --surface-1, content on
-  --bg. The sidebar column is --rail-w (icon rail; its hover overlay floats above the content, so
-  the content never reflows) or --sidebar-w when pinned.
+  Design B: the top bar and the sidebar sit on the canvas (--bg) with no dividers. The sidebar
+  column (--nav-w, which the top bar also reads) is --rail-w (icon rail; its hover overlay floats
+  above the content, so the content never reflows) or --sidebar-w when pinned or when the window
+  is at least 1600 px wide (Sidebar's WIDE_PX).
 
   Owns the shell's ONE keydown listener, on window in the capture phase so it runs before any
   element (CodeMirror included): every key goes through the command registry and the binding table
@@ -10,12 +11,11 @@
   prevented and propagation stopped, so an editor never also acts on it. Nothing runs while the
   palette is open (it handles its own keys, Esc included). Ctrl+K / Ctrl+P / Ctrl+Shift+P are the
   default keys of "palette.open", which opens the command palette (a lazy chunk, loaded on first
-  open). Registers the shell's commands (navigation, theme, sidebar pin, Automation off / on, Apply
+  open). Registers the shell's commands (navigation, theme, sidebar pin, Turn automation on / off, Apply
   style…) and
   provides the command context's `route` and `project`. Shows `flow-log` toasts (a Log action's "Toast") on every
   page, and `control-conflict` toasts (a MIDI input assigned twice ran nothing; links to Preferences >
-  MIDI & OSC). While Automation is off (ui-state `control.automationOff`) an amber "Automation off" pill
-  sits in the middle of the top bar, linking to Control. On a route change the content scrolls
+  MIDI & OSC). Automation on / off shows in the sidebar's status card. On a route change the content scrolls
   back to the top and nothing animates: no page entry, and while the switch settles
   (SWITCH_STILL_MS) <html data-switching> turns off every CSS transition and animation in the app
   (owner's decision 2026-11-14; previews are iframes and keep theirs). The page goes
@@ -205,7 +205,6 @@
     {:else}
       <TopBar />
     {/if}
-    {#if automationOff}<a class="auto-off vf" href="/control">Automation off</a>{/if}
   </div>
   {#if !pop}<Sidebar />{/if}
   <main class="content" bind:this={content}>
@@ -226,15 +225,22 @@
 
 <style>
   .shell {
+    --nav-w: var(--rail-w);
     display: grid;
-    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+    grid-template-columns: var(--nav-w) minmax(0, 1fr);
     grid-template-rows: var(--topbar-h) minmax(0, 1fr);
     height: 100%;
     background: var(--bg);
   }
   /* Pinning changes the column instantly (no width animation); hover expansion never does. */
   .shell[data-sidebar="pinned"] {
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    --nav-w: var(--sidebar-w);
+  }
+  /* Sidebar's WIDE_PX: labelled from 1600 px. */
+  @media (min-width: 1600px) {
+    .shell {
+      --nav-w: var(--sidebar-w);
+    }
   }
   .shell.pop {
     grid-template-columns: minmax(0, 1fr);
@@ -246,21 +252,6 @@
     /* Above the sidebar overlay and the content, so the project menu overlaps both. */
     position: relative;
     z-index: 4;
-  }
-  .auto-off {
-    --vf-radius: var(--r-full);
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    padding: 2px var(--s-3);
-    border-radius: var(--r-full);
-    box-shadow: inset 0 0 0 1px var(--warning);
-    color: var(--warning);
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    text-decoration: none;
-    transform: translate(-50%, -50%);
-    white-space: nowrap;
   }
   .content {
     min-width: 0;

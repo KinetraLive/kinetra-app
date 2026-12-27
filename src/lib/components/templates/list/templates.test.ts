@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetAll } from "$lib/stores/projectData";
 import { project } from "$lib/stores/project.svelte";
 import type { Project } from "$lib/types";
@@ -72,14 +72,12 @@ vi.stubGlobal("ResizeObserver", FakeRO);
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/ai/AiEntry.svelte"),
-    import("$lib/components/templates/list/CreateFirst.svelte"),
-    import("$lib/components/templates/gallery/Gallery.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/ai/AiEntry.svelte"),
+  import("$lib/components/templates/list/CreateFirst.svelte"),
+  import("$lib/components/templates/gallery/Gallery.svelte"),
+]);
 
 const running: ServerStatus = {
   state: "running",

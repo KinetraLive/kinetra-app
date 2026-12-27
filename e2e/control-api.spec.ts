@@ -127,7 +127,7 @@ test("a client takes, edits and follows the state; the renderer shows it", async
   const c = await Client.connect(own.base, token);
   const welcome = await c.next((m) => m.t === "welcome");
   expect(welcome.protocol).toBe(1);
-  expect(welcome.features).toEqual(["studio_take", "automation", "timer", "run_flow"]);
+  expect(welcome.features).toEqual(["studio_take", "automation", "timer", "run_flow", "as_run"]);
   const snap = await c.next((m) => m.t === "snapshot");
   const l1 = `${doc.id}.l1`;
   const layers = (snap.state as { layers: Record<string, { on_air: boolean; name: string }> }).layers;

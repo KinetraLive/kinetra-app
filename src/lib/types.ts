@@ -296,6 +296,14 @@ export interface BackupPrefs {
 export const BACKUP_INTERVAL_RANGE = { min: 1, max: 240 } as const;
 export const BACKUP_RETENTION_RANGE = { min: 1, max: 100 } as const;
 
+/** `Prefs.hints` (mirrors model.rs). */
+export interface HintsPrefs {
+  /** The switch, once the user set it; absent = shown until `autoUntilMs`. */
+  show?: boolean;
+  /** Epoch ms when a new install stops showing hints on its own. */
+  autoUntilMs?: number;
+}
+
 export interface Prefs {
   theme: Theme;
   backup: BackupPrefs;
@@ -314,6 +322,12 @@ export interface Prefs {
    * prefs.json) starts "simple", an existing prefs.json without it loads as "advanced".
    */
   uiMode?: UiMode;
+  /**
+   * The short helper lines under settings and panels ("Show hints"; off = a "?" tooltip). The
+   * server always returns it: a new install shows them until `autoUntilMs` (7 days after the
+   * first start), an existing prefs.json without it loads `{show: false}`.
+   */
+  hints?: HintsPrefs;
   /** WebView zoom of the app windows (main + Preferences), 0.5–2 in steps of 0.1; absent = 1. */
   zoom?: number;
   /** Display outputs on this machine (≤ 8). Absent = none. Validated and clamped server-side. */
@@ -328,7 +342,56 @@ export interface Prefs {
   views?: ViewsPrefs;
   /** Automatic update checks and the update dialog on this machine. Absent = defaults. */
   updates?: UpdatePrefs;
+  /** Preferences › General "Show news on Dashboard". Absent = on. */
+  news?: NewsPrefs;
+  /** The Dashboard's Getting started card on this computer (never exported). Absent = nothing yet. */
+  gettingStarted?: GettingStartedPrefs;
+  /** Control's strip under the stage (cues, sources) on this machine. Absent = defaults. */
+  controlStrip?: ControlStripPrefs;
 }
+
+/** `Prefs.controlStrip` (model.rs `ControlStripPrefs`). */
+export interface ControlStripPrefs {
+  /** px (48–4096), as dragged on the divider above it; absent = as tall as its content (≤ 40 %). */
+  height?: number;
+  /** Only the headers show. */
+  collapsed?: boolean;
+}
+
+/** `Prefs.news`: the Dashboard's "From kinetra.live" card. Off = no request at all. */
+export interface NewsPrefs {
+  show: boolean;
+}
+
+/** `Prefs.gettingStarted`: steps the core saw happen on this computer, and the card's Hide. The
+ *  two steps only ever get done (`set_prefs` keeps them). */
+export interface GettingStartedPrefs {
+  hidden?: boolean;
+  /** A browser source (OBS, vMix, a browser) connected to a screen. */
+  connected?: boolean;
+  /** A graphic went on air. */
+  onAir?: boolean;
+}
+
+/** One post of the kinetra.live news feed (`news_get`, `news-changed`). */
+export interface NewsItem {
+  title: string;
+  /** Always https://kinetra.live/… */
+  link: string;
+  /** RFC 3339. */
+  date: string;
+  category: string | null;
+}
+
+export interface NewsView {
+  /** Newest first, at most 3; empty = no card. */
+  items: NewsItem[];
+  /** Epoch ms of the fetch; null with nothing cached. */
+  fetchedAt: number | null;
+}
+
+/** Browser sources (OBS, vMix, a browser) connected per user screen; screens with none left out. */
+export type ScreenViewers = Record<string, number>;
 
 /** `Prefs.updates`. */
 export interface UpdatePrefs {
@@ -668,13 +731,122 @@ export interface NdiLive {
 
 /** `ndi_info`: whether NDI outputs can run here and what a new one starts with. */
 export interface NdiInfo {
-  /** Windows only for now. */
+  /** Windows; a Mac in Canary builds (Beta, Apple silicon, macOS 14+). */
   available: boolean;
+  /** The Mac's permission note, or why NDI can't run on this Mac. */
+  note: string | null;
+  /** macOS: Kinetra may record the screen; null elsewhere or where NDI can't run. */
+  screenRecording: boolean | null;
   /** The NDI Runtime is installed (a file check; nothing loaded). */
   installed: boolean;
   downloadUrl: string;
   /** 50 in Europe, 59.94 elsewhere (the system's region). */
   defaultRate: NdiRate;
+}
+
+/** A DeckLink output's video mode (the card plays exactly this). */
+export type DeckLinkMode =
+  | "1080i50"
+  | "1080i59.94"
+  | "1080i60"
+  | "1080p25"
+  | "1080p29.97"
+  | "1080p30"
+  | "1080p50"
+  | "1080p59.94"
+  | "1080p60"
+  | "720p50"
+  | "720p59.94"
+  | "720p60"
+  | "2160p25"
+  | "2160p29.97"
+  | "2160p30"
+  | "2160p50"
+  | "2160p59.94"
+  | "2160p60";
+export const DECKLINK_MODES: readonly DeckLinkMode[] = [
+  "1080i50",
+  "1080i59.94",
+  "1080i60",
+  "1080p25",
+  "1080p29.97",
+  "1080p30",
+  "1080p50",
+  "1080p59.94",
+  "1080p60",
+  "720p50",
+  "720p59.94",
+  "720p60",
+  "2160p25",
+  "2160p29.97",
+  "2160p30",
+  "2160p50",
+  "2160p59.94",
+  "2160p60",
+];
+
+/** Fill only (graphics on black), fill + key on the paired connector, or the card's own keyer
+ * over its SDI input. */
+export type DeckLinkKeying = "none" | "external" | "internal";
+
+/** A DeckLink output's settings (`OutputConfig.decklink`). */
+export interface DeckLinkOutputSettings {
+  /** `DeckLinkDevice.id`; null = not chosen yet. */
+  device: string | null;
+  /** The device's name when chosen (for "not connected"). */
+  deviceName: string | null;
+  mode: DeckLinkMode;
+  keying: DeckLinkKeying;
+  /** Internal keying: 0–255. */
+  keyLevel: number;
+  /** Fill alpha for the keyers: premultiplied (shaped). False = straight (unshaped). */
+  premultiplied: boolean;
+  /** Start with Kinetra; off = stopped after every start. */
+  autoStart: boolean;
+}
+
+export const DECKLINK_OUTPUTS_MAX = 4;
+
+export type DeckLinkReference = "none" | "locked" | "notLocked";
+
+/** What a DeckLink output's card does now (`OutputStatus.decklink`). */
+export interface DeckLinkLive {
+  running: boolean;
+  reference: DeckLinkReference;
+  /** Since the output started. */
+  late: number;
+  dropped: number;
+  /** The screen's shape differs from the mode's (letterboxed). */
+  letterboxed: boolean;
+}
+
+/** A DeckLink device (or sub-device) that can play out. */
+export interface DeckLinkDevice {
+  id: string;
+  name: string;
+  model: string;
+  internalKeying: boolean;
+  externalKeying: boolean;
+  /** Modes it plays fill only / with its keyer on. */
+  modes: DeckLinkMode[];
+  keyModes: DeckLinkMode[];
+}
+
+/** `decklink_info`: whether DeckLink outputs can run here, Desktop Video and the devices. */
+export interface DeckLinkInfo {
+  /** Offered in this build: canary builds only for now. False: nothing else is filled in. */
+  offered: boolean;
+  /** Windows only for now. */
+  available: boolean;
+  /** Blackmagic Desktop Video's DeckLink API was found. */
+  installed: boolean;
+  apiVersion: string | null;
+  devices: DeckLinkDevice[];
+  downloadUrl: string;
+  /** 1080i50 in Europe, 1080i59.94 elsewhere. */
+  defaultMode: DeckLinkMode;
+  /** Why outputs can't run here (when `available` is false), or a listing problem. */
+  message: string | null;
 }
 
 /**
@@ -688,7 +860,7 @@ export interface NdiInfo {
 export interface OutputConfig {
   /** nanoid(10). */
   id: string;
-  kind: "display" | "ndi";
+  kind: "display" | "ndi" | "decklink";
   /** 1–40 characters, unique ignoring case ("Output 1"). */
   name: string;
   /** Shown when on and its display is connected and a project is open. */
@@ -717,6 +889,8 @@ export interface OutputConfig {
   audio?: { enabled: boolean; device: string | null };
   /** NDI outputs only. */
   ndi?: NdiOutputSettings;
+  /** DeckLink outputs only. */
+  decklink?: DeckLinkOutputSettings;
 }
 
 export const OUTPUTS_MAX = 8;
@@ -735,7 +909,9 @@ export type OutputState =
   /** The window couldn't be created / the display is used by another output. */
   | "failed"
   /** An NDI output, but the NDI Runtime isn't installed. */
-  | "ndiMissing";
+  | "ndiMissing"
+  /** A DeckLink output, but Blackmagic Desktop Video isn't installed. */
+  | "deckLinkMissing";
 
 /** Live status per output (`list_outputs` / `outputs-changed`, on change only). */
 export interface OutputStatus {
@@ -751,6 +927,8 @@ export interface OutputStatus {
   message: string | null;
   /** NDI outputs (always present for them): receivers and tally while sending. */
   ndi?: NdiLive;
+  /** DeckLink outputs (always present for them): what the card does. */
+  decklink?: DeckLinkLive;
 }
 
 export type TestPattern = "bars" | "grid" | "safe" | "name";
@@ -781,8 +959,10 @@ export interface ControlViewState {
    */
   hotkeys: Record<string, string>;
   /**
-   * Automation off (next to PANIC): no automatic trigger fires, auto-advance holds, a countdown
-   * with `end: hide` stays on air. Cues and hotkeys still run. Persisted per project.
+   * The Automation switch next to Clear screen, turned off (the switch shows the inverse; the
+   * field keeps its name so older projects load unchanged): no automatic trigger fires,
+   * auto-advance holds, a countdown with `end: hide` stays on air. Cues and hotkeys still run.
+   * Persisted per project.
    */
   automationOff: boolean;
   /** Width of Control's right panel in px (dragged; 280..=640 server-side); absent = default. */
@@ -1290,7 +1470,7 @@ export interface OutdatedRenderer {
 // ---- Live state (mirrors core/live.rs views and core/protocol.rs) ---------------------------
 
 /** Screen and layer of the hardcoded output test. */
-export const TEST_SCREEN_ID = "test";
+export { TEST_SCREEN_ID } from "./test-screen";
 export const TEST_LAYER_ID = "lower-third";
 
 export type FieldType =
@@ -2400,19 +2580,8 @@ export interface ScheduleDoc {
 /** Computed status (also `data-status` on air). */
 export type ItemStatus = "previous" | "now" | "next" | "delayed" | "upcoming" | "cancelled";
 
-/** Columns a schedule exposes to bindings; `countdown` is a timer state (bind it to a timer). */
-export const SCHEDULE_COLUMNS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: "title", label: "Title" },
-  { key: "subtitle", label: "Subtitle" },
-  { key: "location", label: "Location" },
-  { key: "start", label: "Start" },
-  { key: "end", label: "End" },
-  { key: "day", label: "Day" },
-  { key: "new_start", label: "New start" },
-  { key: "label", label: "Status label" },
-  { key: "status", label: "Status" },
-  { key: "countdown", label: "Countdown" },
-];
+/** Columns a schedule exposes to bindings (in its own module so Control loads only this). */
+export { SCHEDULE_COLUMNS } from "./schedule-columns";
 
 export interface ScheduleItemView {
   id: string;

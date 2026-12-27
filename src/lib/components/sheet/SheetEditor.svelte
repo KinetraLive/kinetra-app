@@ -63,7 +63,7 @@
   import IconButton from "$lib/components/IconButton.svelte";
   import { assetName, thumbUrl } from "$lib/components/assets/assets";
   import { isMultiCell } from "$lib/components/sources/paste";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { SourceColumn } from "$lib/types";
   import { History } from "./history";
@@ -1151,13 +1151,13 @@
     bottom: 3px;
     left: 0;
     width: 3px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-dot);
     background: var(--accent);
   }
   .grip {
     display: inline-flex;
     padding: 2px;
-    border-radius: 2px;
+    border-radius: var(--r-sm);
     color: var(--text-muted);
     cursor: grab;
     opacity: 0.5;
@@ -1190,7 +1190,7 @@
     flex: none;
     width: 32px;
     height: 22px;
-    border-radius: 2px;
+    border-radius: var(--r-sm);
     background: var(--surface-2);
     object-fit: contain;
   }

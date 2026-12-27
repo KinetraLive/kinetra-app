@@ -266,7 +266,7 @@
     bottom: 3px;
     left: 0;
     width: 2px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-dot);
     background: var(--accent);
     content: "";
   }

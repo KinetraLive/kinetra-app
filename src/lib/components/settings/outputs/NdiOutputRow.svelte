@@ -22,8 +22,9 @@
   import Select from "$lib/components/Select.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
+  import StageTag from "./StageTag.svelte";
   import { BACKGROUNDS, patchOutput, removeOutput, statusLine, withBackground, withNdi, type BackgroundKind } from "$lib/components/outputs/model";
-  import { NDI_URL, openExternal } from "$lib/components/outputs/ndi-links";
+  import { NDI_URL, SCREEN_RECORDING_OFF, openExternal, openScreenRecording } from "$lib/components/outputs/ndi-links";
   import { isAdvanced } from "$lib/stores/mode.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { NDI_RATES, type NdiOutputSettings, type NdiRate, type OutputConfig, type OutputStatus } from "$lib/types";
@@ -101,6 +102,7 @@
       />
     </span>
     <span class="kind">NDI®</span>
+    <StageTag label="Beta" />
     <span class="status {line.tone}" role="status">
       {#if line.tone === "program" || line.tone === "preview"}
         <TallyDot state={line.tone} />
@@ -111,6 +113,10 @@
       {#if status?.state === "ndiMissing"}
         <a class="link" href={downloadUrl} onclick={(e) => void openExternal(e, downloadUrl)}>
           Download <ExternalLink size={12} aria-hidden="true" />
+        </a>
+      {:else if status?.state === "failed" && status.message === SCREEN_RECORDING_OFF}
+        <a class="link" href="#screen-recording" onclick={(e) => void openScreenRecording(e)}>
+          Open System Settings <ExternalLink size={12} aria-hidden="true" />
         </a>
       {/if}
     </span>

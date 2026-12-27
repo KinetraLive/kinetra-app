@@ -616,3 +616,587 @@ fn the_flow_route_fires_the_api_call_trigger() {
     let (s, b) = e.post(&format!("/api/flows/{flow}/run"));
     assert_eq!((s, b["code"].clone()), (409, json!("disarmed")));
 }
+
+/// Messages up to and including the first one with `t` (diffs, results and others skipped).
+fn recv_until(e: &Env, ws: &mut Ws, t: &str) -> Value {
+    loop {
+        let v = e.recv(ws).unwrap();
+        if v["t"] == t {
+            return v;
+        }
+    }
+}
+
+#[test]
+fn the_as_run_stream_subscribe_replay_and_clock() {
+    let e = env();
+    let mut ws = e.connect(&e.token).unwrap();
+    e.send(
+        &mut ws,
+        json!({"t": "hello", "protocol": 1, "client": "edit/1.0"}),
+    );
+    let w = e.recv(&mut ws).unwrap();
+    assert_eq!(w["t"], "welcome");
+    assert!(w["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f == "as_run"));
+    assert_eq!(w["project"]["name"], "Nordlys Live");
+    let pid = w["project"]["id"].as_str().unwrap().to_string();
+    assert_eq!(pid.len(), 36, "the project's id: {pid}");
+    let run = w["run_id"].as_str().unwrap().to_string();
+    assert!(w["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["kind"] == "browser" && o["delay_us"].is_null()));
+    assert_eq!(e.recv(&mut ws).unwrap()["t"], "snapshot");
+
+    // Clock: answered at once.
+    e.send(&mut ws, json!({"t": "clock", "corr": "k1"}));
+    let c = recv_until(&e, &mut ws, "clock");
+    assert_eq!(c["corr"], "k1");
+    assert!(c["at_us"].as_u64().unwrap() > 1_700_000_000_000_000);
+    assert!(c["mono_us"].as_u64().is_some());
+
+    // Not subscribed: a take sends no as-run message.
+    e.st.live().show(&e.screen, "l1").unwrap();
+    e.st.live().hide(&e.screen, "l1").unwrap();
+
+    e.send(
+        &mut ws,
+        json!({"t": "subscribe", "stream": "as_run", "since": null}),
+    );
+    let s = recv_until(&e, &mut ws, "subscribed");
+    assert_eq!(s["stream"], "as_run");
+    assert_eq!(s["run_id"], run.as_str());
+    assert_eq!(s["project"]["id"], pid.as_str());
+    assert_eq!(s["gap"], false);
+    assert_eq!(
+        s["next"], 3,
+        "the two events before the subscription were recorded"
+    );
+    assert_eq!(s["on_air"], json!([]));
+
+    // A take through the API: `in`, cause `api`.
+    e.send(
+        &mut ws,
+        json!({"t": "command", "corr": "c1", "action": "take", "args": {"layer": e.key()}}),
+    );
+    let ev = recv_until(&e, &mut ws, "as_run");
+    assert_eq!(ev["kind"], "in");
+    assert_eq!(ev["seq"], 3);
+    assert_eq!(ev["layer"], e.key().as_str());
+    assert_eq!(ev["layer_name"], "Lower third");
+    assert_eq!(ev["cause"], "api");
+    assert!(ev["template"].as_str().is_some());
+    assert_eq!(ev["template_rev"].as_str().map(str::len), Some(16));
+    drop(ws);
+
+    // Away: the operator clears it. Back with `since`: exactly the missed event.
+    e.st.live().hide(&e.screen, "l1").unwrap();
+    let mut ws = e.connect(&e.token).unwrap();
+    e.send(
+        &mut ws,
+        json!({"t": "hello", "protocol": 1, "client": "edit/1.0"}),
+    );
+    e.send(
+        &mut ws,
+        json!({"t": "subscribe", "stream": "as_run", "since": {"run_id": run, "seq": 3}}),
+    );
+    let s = recv_until(&e, &mut ws, "subscribed");
+    assert_eq!(s["gap"], false);
+    let ev = recv_until(&e, &mut ws, "as_run");
+    assert_eq!(
+        (ev["seq"].as_u64(), ev["kind"].as_str()),
+        (Some(4), Some("out"))
+    );
+    assert_eq!(ev["cause"], "operator");
+
+    // Another run's id: a gap.
+    e.send(
+        &mut ws,
+        json!({"t": "subscribe", "stream": "as_run", "since": {"run_id": "older0run", "seq": 1}}),
+    );
+    assert_eq!(recv_until(&e, &mut ws, "subscribed")["gap"], true);
+
+    // An unknown stream closes with 4400 (state diffs and snapshots may still arrive first).
+    e.send(&mut ws, json!({"t": "subscribe", "stream": "chat"}));
+    let closed = loop {
+        match e.recv(&mut ws) {
+            Ok(v) if v["t"] == "diff" || v["t"] == "snapshot" => continue,
+            other => break other,
+        }
+    };
+    assert_eq!(closed, Err(Some(close::BAD_MESSAGE)));
+}
+
+// ---- Render jobs -------------------------------------------------------------------------------
+
+mod render_jobs {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+    use crate::core::as_run::copies;
+    use crate::core::model::ServerStatus;
+    use crate::core::render_jobs::tests::MockHost;
+    use crate::core::render_jobs::{RenderHost, IN_FLIGHT_MAX};
+
+    /// The mock capture set, the output server's port known, and the lower third taken once
+    /// (its copy kept): a job body for it, out after `out_ms`.
+    fn setup(e: &Env, out_ms: u64) -> (Arc<MockHost>, Value) {
+        setup_with(e, out_ms, MockHost::new(out_ms as f64 + 300.0))
+    }
+
+    /// [`setup`] with a given mock capture.
+    fn setup_with(e: &Env, out_ms: u64, host: Arc<MockHost>) -> (Arc<MockHost>, Value) {
+        e.st.set_render_host(Some(host.clone() as Arc<dyn RenderHost>));
+        let port: u16 = e.base.rsplit(':').next().unwrap().parse().unwrap();
+        e.st.outputs_set_server(&ServerStatus::Running {
+            port,
+            url: format!("http://{}", e.base),
+            lan_url: None,
+            outdated_renderers: Vec::new(),
+        });
+        let tid = e.st.get_screen(&e.screen).unwrap().doc.meta.layers[0]
+            .kind
+            .template_id()
+            .unwrap()
+            .to_string();
+        e.st.live().show(&e.screen, "l1").unwrap();
+        let dir = e.st.project_dir().unwrap().join(copies::DIR).join(&tid);
+        let rev = (0..500)
+            .find_map(|_| {
+                let r = std::fs::read_dir(&dir).ok().and_then(|d| {
+                    d.flatten()
+                        .find(|x| x.path().join("aired.json").is_file())
+                        .map(|x| x.file_name().to_string_lossy().into_owned())
+                });
+                if r.is_none() {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                r
+            })
+            .expect("the copy");
+        let body = json!({
+            "client_job": "g1",
+            "project": e.st.project_cloud_id().and_then(|(_, id)| id).unwrap(),
+            "screen": e.screen,
+            "layer": e.key(),
+            "template": tid,
+            "template_rev": rev,
+            "rate": {"num": 25, "den": 1},
+            "size": {"width": 256, "height": 144},
+            "start_at_us": 1_792_000_000_000_000u64,
+            "events": [
+                {"t_us": 0, "kind": "in", "values": {"name": "Ingrid Vale"}},
+                {"t_us": out_ms * 1000, "kind": "out"}
+            ]
+        });
+        (host, body)
+    }
+
+    fn frames(e: &Env, job: &str) -> Ws {
+        e.rt.block_on(async {
+            let mut req = format!("ws://{}/api/render/{job}/frames", e.base)
+                .into_client_request()
+                .unwrap();
+            req.headers_mut().insert(
+                "Authorization",
+                HeaderValue::from_str(&format!("Bearer {}", e.token)).unwrap(),
+            );
+            tokio_tungstenite::connect_async(req).await.unwrap().0
+        })
+    }
+
+    /// The next frame message (a PNG's frame count 1, a hold's until) or text, within `wait`.
+    enum Got {
+        Png,
+        Text(Value),
+        Nothing,
+        /// With the close code, if there was a close frame.
+        Closed(Option<u16>),
+    }
+
+    fn next(e: &Env, ws: &mut Ws, wait: Duration) -> Got {
+        e.rt.block_on(async {
+            loop {
+                match tokio::time::timeout(wait, ws.next()).await {
+                    Err(_) => return Got::Nothing,
+                    Ok(Some(Ok(WsMsg::Binary(_)))) => return Got::Png,
+                    Ok(Some(Ok(WsMsg::Text(t)))) => {
+                        return Got::Text(serde_json::from_str(&t).unwrap())
+                    }
+                    Ok(Some(Ok(WsMsg::Close(c)))) => {
+                        return Got::Closed(c.map(|c| u16::from(c.code)))
+                    }
+                    Ok(None) | Ok(Some(Err(_))) => return Got::Closed(None),
+                    Ok(Some(Ok(_))) => continue,
+                }
+            }
+        })
+    }
+
+    fn state(e: &Env, job: &str) -> Value {
+        e.req(reqwest::Method::GET, &format!("/api/render/{job}"), None)
+            .1
+    }
+
+    fn wait_state(e: &Env, job: &str, want: &str) -> Value {
+        for _ in 0..500 {
+            let v = state(e, job);
+            if v["state"] == want {
+                return v;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("job never {want}: {}", state(e, job));
+    }
+
+    #[test]
+    fn only_this_computer_may_render() {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+        assert!(render::is_local(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        assert!(render::is_local(IpAddr::V6(Ipv6Addr::LOCALHOST)));
+        assert!(render::is_local("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(!render::is_local("192.168.1.20".parse().unwrap()));
+        assert!(!render::is_local("100.101.102.103".parse().unwrap()));
+    }
+
+    #[test]
+    fn without_a_capture_the_routes_are_unsupported() {
+        let e = env();
+        let (status, v) = e.req(reqwest::Method::POST, "/api/render", Some(json!({})));
+        assert_eq!((status, v["code"].as_str()), (501, Some("unsupported")));
+        let (status, _) = e.req(reqwest::Method::GET, "/api/render", None);
+        assert_eq!(status, 501);
+    }
+
+    #[test]
+    fn a_job_waits_for_its_stream_then_back_pressure_holds_it_at_16_frames() {
+        let e = env();
+        let (host, body) = setup(&e, 10_000);
+        let (status, v) = e.req(reqwest::Method::POST, "/api/render", Some(body));
+        assert_eq!(status, 202, "{v}");
+        let job = v["job"].as_str().unwrap().to_string();
+        assert_eq!(v["state"], "queued");
+        assert_eq!(v["client_job"], "g1");
+
+        // Nothing renders before the stream opens.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(host.opened.load(Ordering::SeqCst), 0);
+        assert_eq!(state(&e, &job)["state"], "queued");
+
+        let mut ws = frames(&e, &job);
+        wait_state(&e, &job, "rendering");
+        let mut got = 0;
+        while got < IN_FLIGHT_MAX {
+            match next(&e, &mut ws, Duration::from_secs(5)) {
+                Got::Png => got += 1,
+                Got::Text(v) if v["t"] == "hold" => got += 1,
+                Got::Text(v) if v["t"] == "warning" => {}
+                _ => panic!("expected {IN_FLIGHT_MAX} frames, got {got}"),
+            }
+        }
+        // The first message is a PNG (checked by the order above: a hold can't come first since
+        // every mock frame differs); then nothing until an ack.
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_millis(300)),
+            Got::Nothing
+        ));
+        let drawn = host.drawn.load(Ordering::SeqCst);
+        e.send(&mut ws, json!({"t": "ack", "frame": 0}));
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_secs(5)),
+            Got::Png
+        ));
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_millis(300)),
+            Got::Nothing
+        ));
+        assert!(host.drawn.load(Ordering::SeqCst) <= drawn + 2);
+        for _ in 0..500 {
+            if state(&e, &job)["frames_done"] == 17 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(state(&e, &job)["frames_done"], 17);
+
+        // A second stream for the same job is refused.
+        let refused = e.rt.block_on(async {
+            let mut req = format!("ws://{}/api/render/{job}/frames", e.base)
+                .into_client_request()
+                .unwrap();
+            req.headers_mut().insert(
+                "Authorization",
+                HeaderValue::from_str(&format!("Bearer {}", e.token)).unwrap(),
+            );
+            match tokio_tungstenite::connect_async(req).await {
+                Err(tokio_tungstenite::tungstenite::Error::Http(r)) => r.status().as_u16(),
+                other => panic!("{:?}", other.map(|_| ())),
+            }
+        });
+        assert_eq!(refused, 503);
+
+        // Closing the stream fails the job with `stream`.
+        e.rt.block_on(ws.close(None)).ok();
+        let v = wait_state(&e, &job, "failed");
+        assert_eq!(v["error"]["code"], "stream");
+    }
+
+    #[test]
+    fn an_acknowledged_job_runs_to_end_and_is_done() {
+        let e = env();
+        let (_, body) = setup(&e, 1_000);
+        let v = e.req(reqwest::Method::POST, "/api/render", Some(body)).1;
+        let job = v["job"].as_str().unwrap().to_string();
+        let mut ws = frames(&e, &job);
+        let mut frame = 0u64;
+        let end = loop {
+            match next(&e, &mut ws, Duration::from_secs(5)) {
+                Got::Png => frame += 1,
+                Got::Text(v) if v["t"] == "hold" => frame = v["until"].as_u64().unwrap(),
+                Got::Text(v) if v["t"] == "end" => break v,
+                Got::Text(v) if v["t"] == "warning" => continue,
+                Got::Text(v) => panic!("{v}"),
+                Got::Nothing | Got::Closed(_) => panic!("the stream stopped at frame {frame}"),
+            }
+            e.send(&mut ws, json!({"t": "ack", "frame": frame - 1}));
+        };
+        assert_eq!(end["frames"], 33);
+        assert_eq!(end["alpha"], "straight");
+        assert_eq!(end["size"], json!({"width": 256, "height": 144}));
+        assert_eq!(frame, 33);
+        let v = wait_state(&e, &job, "done");
+        assert_eq!(v["frames"], 33);
+        // The stream stays open after `end` until the client closes it.
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_millis(300)),
+            Got::Nothing
+        ));
+        e.rt.block_on(ws.close(None)).ok();
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_secs(5)),
+            Got::Closed(_)
+        ));
+        let list = e.req(reqwest::Method::GET, "/api/render", None).1;
+        assert_eq!(list["jobs"][0]["job"], job.as_str());
+    }
+
+    /// A lower third out at 6 s on a page that is still until then: frame 0, a hold up to 150,
+    /// 8 frames of the out, `end` at 158. Ten messages: the job ends without any ack.
+    fn held(e: &Env) -> (Arc<MockHost>, Value) {
+        setup_with(e, 6_000, MockHost::with(6_300.0, 6_000.0, f64::INFINITY))
+    }
+
+    fn post_job(e: &Env, body: &Value) -> String {
+        let (status, v) = e.req(reqwest::Method::POST, "/api/render", Some(body.clone()));
+        assert_eq!(status, 202, "{v}");
+        v["job"].as_str().unwrap().to_string()
+    }
+
+    /// Reads up to and including the last message (`end` or `error`): (PNGs, holds, last).
+    fn read_to_last(e: &Env, ws: &mut Ws) -> (usize, Vec<u64>, Value) {
+        let (mut pngs, mut holds) = (0, Vec::new());
+        loop {
+            match next(e, ws, Duration::from_secs(5)) {
+                Got::Png => pngs += 1,
+                Got::Text(v) if v["t"] == "hold" => holds.push(v["until"].as_u64().unwrap()),
+                Got::Text(v) if v["t"] == "warning" => {}
+                Got::Text(v) => return (pngs, holds, v),
+                Got::Nothing => panic!("nothing after {pngs} PNGs"),
+                Got::Closed(c) => panic!("closed ({c:?}) after {pngs} PNGs"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_that_acks_seconds_after_the_job_ended_still_reads_end() {
+        let e = env();
+        let (_, body) = held(&e);
+        let job = post_job(&e, &body);
+        let mut ws = frames(&e, &job);
+        // Kinetra is done (everything sent) while the client is still busy with the hold.
+        wait_state(&e, &job, "done");
+        std::thread::sleep(Duration::from_secs(3));
+        e.send(&mut ws, json!({"t": "ack", "frame": 0}));
+        e.send(&mut ws, json!({"t": "ack", "frame": 75}));
+        std::thread::sleep(Duration::from_millis(300));
+        let (pngs, holds, last) = read_to_last(&e, &mut ws);
+        assert_eq!((pngs, holds), (9, vec![150]));
+        assert_eq!(last["t"], "end", "{last}");
+        assert_eq!(last["frames"], 158);
+        // More acks after `end` are fine; the stream stays open until the client closes it.
+        e.send(&mut ws, json!({"t": "ack", "frame": 157}));
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_millis(500)),
+            Got::Nothing
+        ));
+        e.rt.block_on(ws.close(None)).ok();
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_secs(5)),
+            Got::Closed(_)
+        ));
+    }
+
+    #[test]
+    fn a_client_that_acks_seconds_after_the_job_failed_still_reads_error() {
+        let e = env();
+        // The page fails at frame 150, after the hold.
+        let (_, body) = setup_with(&e, 6_000, MockHost::with(6_300.0, 6_000.0, 6_000.0));
+        let job = post_job(&e, &body);
+        let mut ws = frames(&e, &job);
+        let v = wait_state(&e, &job, "failed");
+        assert_eq!(v["error"]["code"], "failed");
+        std::thread::sleep(Duration::from_secs(3));
+        e.send(&mut ws, json!({"t": "ack", "frame": 0}));
+        std::thread::sleep(Duration::from_millis(300));
+        let (pngs, _, last) = read_to_last(&e, &mut ws);
+        assert_eq!(pngs, 1);
+        assert_eq!(last["t"], "error", "{last}");
+        assert_eq!(last["code"], "failed");
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_millis(500)),
+            Got::Nothing
+        ));
+        e.rt.block_on(ws.close(None)).ok();
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_secs(5)),
+            Got::Closed(_)
+        ));
+    }
+
+    #[test]
+    fn silent_or_vanished_clients_hold_up_neither_the_next_job_nor_shutdown() {
+        let e = env();
+        let (_, body) = held(&e);
+        // A: ends, then its client goes silent (reads nothing, closes nothing).
+        let a = post_job(&e, &body);
+        let mut silent = frames(&e, &a);
+        wait_state(&e, &a, "done");
+        // B: ends, then its client vanishes without a close.
+        let b = post_job(&e, &body);
+        let vanished = frames(&e, &b);
+        wait_state(&e, &b, "done");
+        drop(vanished);
+        // C renders at once: neither A nor B holds the slot.
+        let c = post_job(&e, &body);
+        let mut ws = frames(&e, &c);
+        let (_, _, last) = read_to_last(&e, &mut ws);
+        assert_eq!(last["t"], "end");
+        wait_state(&e, &c, "done");
+
+        // Stopping the server closes the silent stream at once (going away).
+        if let Some(stop) = e.stop.lock().unwrap().take() {
+            let _ = stop.send(());
+        }
+        let started = std::time::Instant::now();
+        let closed = loop {
+            match next(&e, &mut silent, Duration::from_secs(5)) {
+                Got::Png | Got::Text(_) => continue,
+                other => break other,
+            }
+        };
+        assert!(
+            matches!(closed, Got::Closed(Some(1001))),
+            "the silent stream wasn't closed as going away"
+        );
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn after_the_last_message_the_stream_closes_once_the_client_is_quiet_for_the_limit() {
+        let e = env();
+        e.st.set_render_linger(Duration::from_millis(700));
+        let (_, body) = held(&e);
+        let job = post_job(&e, &body);
+        let mut ws = frames(&e, &job);
+        let (_, _, last) = read_to_last(&e, &mut ws);
+        assert_eq!(last["t"], "end");
+
+        // Each text or binary message starts the limit again: open for 2 s of acks.
+        let busy = std::time::Instant::now();
+        while busy.elapsed() < Duration::from_secs(2) {
+            e.send(&mut ws, json!({"t": "ack", "frame": 157}));
+            assert!(
+                matches!(next(&e, &mut ws, Duration::from_millis(300)), Got::Nothing),
+                "closed while the client was acking"
+            );
+        }
+        // A binary message counts too; after it, pongs don't: it closes one limit later.
+        e.rt.block_on(ws.send(WsMsg::Binary(vec![1u8].into())))
+            .unwrap();
+        let quiet = std::time::Instant::now();
+        let closed = loop {
+            assert!(quiet.elapsed() < Duration::from_secs(5), "never closed");
+            e.rt.block_on(ws.send(WsMsg::Pong(Vec::new().into())))
+                .unwrap();
+            match next(&e, &mut ws, Duration::from_millis(150)) {
+                Got::Nothing => continue,
+                other => break other,
+            }
+        };
+        assert!(matches!(closed, Got::Closed(Some(1000))));
+        let after = quiet.elapsed();
+        assert!(
+            after >= Duration::from_millis(500),
+            "closed after {after:?}"
+        );
+        assert!(
+            after < Duration::from_millis(1500),
+            "closed after {after:?}"
+        );
+    }
+
+    #[test]
+    fn the_quiet_limit_never_applies_before_the_last_message() {
+        let e = env();
+        e.st.set_render_linger(Duration::from_millis(300));
+        let (_, body) = setup(&e, 10_000);
+        let job = post_job(&e, &body);
+        let mut ws = frames(&e, &job);
+        for _ in 0..IN_FLIGHT_MAX {
+            assert!(matches!(
+                next(&e, &mut ws, Duration::from_secs(5)),
+                Got::Png
+            ));
+        }
+        // Waiting for acks with the window full: no limit, however quiet the client is.
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_millis(1500)),
+            Got::Nothing
+        ));
+        assert_eq!(state(&e, &job)["state"], "rendering");
+        e.send(&mut ws, json!({"t": "ack", "frame": 0}));
+        assert!(matches!(
+            next(&e, &mut ws, Duration::from_secs(5)),
+            Got::Png
+        ));
+    }
+
+    #[test]
+    fn cancelling_a_rendering_job_ends_its_stream() {
+        let e = env();
+        let (_, body) = setup(&e, 10_000);
+        let job = e.req(reqwest::Method::POST, "/api/render", Some(body)).1["job"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut ws = frames(&e, &job);
+        wait_state(&e, &job, "rendering");
+        let (status, v) = e.req(reqwest::Method::DELETE, &format!("/api/render/{job}"), None);
+        assert_eq!(status, 200, "{v}");
+        let closed = loop {
+            match next(&e, &mut ws, Duration::from_secs(5)) {
+                Got::Png | Got::Text(_) => continue,
+                other => break other,
+            }
+        };
+        assert!(matches!(closed, Got::Closed(Some(1000))));
+        wait_state(&e, &job, "cancelled");
+        let (status, _) = e.req(reqwest::Method::GET, "/api/render/r_nothing", None);
+        assert_eq!(status, 404);
+    }
+}

@@ -103,10 +103,9 @@
     max-width: 360px;
     height: var(--control-h);
     padding: 0 var(--s-2);
-    border-radius: var(--r-full);
+    border-radius: var(--r-control);
     font-size: var(--fs-sm);
-    box-shadow: inset 0 0 0 1px var(--line);
-    background: transparent;
+    background: var(--surface-1);
     color: var(--text);
     cursor: pointer;
   }

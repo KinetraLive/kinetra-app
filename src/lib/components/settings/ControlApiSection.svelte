@@ -23,7 +23,7 @@
   import SettingsSection from "$lib/components/SettingsSection.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { relativeTime } from "$lib/components/picker/format";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { ControlApiView } from "$lib/types";
   import { toAppError } from "$lib/api";

@@ -29,6 +29,9 @@
   Props: SchedulePanelProps (./lazy.ts).
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const KEYS_HELP = "Keys: N starts the next item, D delays it 5 minutes, Ctrl+Z undoes.";
   import { tick } from "svelte";
   import Ellipsis from "lucide-svelte/icons/ellipsis";
   import Undo2 from "lucide-svelte/icons/undo-2";
@@ -325,7 +328,7 @@
     {#if nextItem}
       <div class="card big-targets" data-next={nextItem.id}>
         <div class="card-head">
-          <span class="section-label">Up next</span>
+          <span class="section-label">Up next<HelpTip text={KEYS_HELP} /></span>
           {@render badge(nextItem, true)}
         </div>
         <div class="card-title">{title(nextItem.id)}</div>
@@ -334,11 +337,11 @@
           {#if locationOf(nextItem.id)}<span class="muted">· {locationOf(nextItem.id)}</span>{/if}
         </div>
         <div class="actions">
-          <Button variant="primary" aria-keyshortcuts="N" onclick={() => act({ do: "startNow", itemId: nextItem.id })}>
-            Start now <kbd class="mono">N</kbd>
+          <Button variant="primary" aria-keyshortcuts="N" title="Start now · N" onclick={() => act({ do: "startNow", itemId: nextItem.id })}>
+            Start now
           </Button>
-          <Button aria-keyshortcuts="D" onclick={() => act({ do: "delay", itemId: nextItem.id, minutes: 5 })}>
-            +5 min <kbd class="mono">D</kbd>
+          <Button aria-keyshortcuts="D" title="Delay 5 minutes · D" onclick={() => act({ do: "delay", itemId: nextItem.id, minutes: 5 })}>
+            +5 min
           </Button>
         </div>
       </div>
@@ -401,7 +404,7 @@
         </li>
       {/each}
     </ol>
-    <p class="hint"><kbd class="mono">N</kbd> start next · <kbd class="mono">D</kbd> delay next +5 · <kbd class="mono">Ctrl+Z</kbd> undo</p>
+    <Hint text={KEYS_HELP} />
   {/if}
 </section>
 
@@ -435,7 +438,6 @@
     padding: var(--s-3);
     border-radius: var(--r-panel);
     background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
   }
   /* Live actions get large hit targets. */
   .big-targets {
@@ -478,13 +480,6 @@
     flex-wrap: wrap;
     gap: var(--s-2);
     padding-top: var(--s-2);
-  }
-  kbd {
-    padding: 0 4px;
-    border-radius: 4px;
-    box-shadow: inset 0 0 0 1px currentColor;
-    font-size: var(--fs-xs);
-    opacity: 0.75;
   }
   .nowline {
     display: flex;
@@ -623,11 +618,6 @@
   }
   .pad {
     padding: var(--s-2) 0;
-  }
-  .hint {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
   }
   @media (prefers-reduced-motion: reduce) {
     .quick {

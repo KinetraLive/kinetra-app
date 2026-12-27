@@ -29,7 +29,7 @@
   import ImageChoose from "$lib/components/fields/ImageChoose.svelte";
   import { offered } from "$lib/components/styles/styles";
   import { project } from "$lib/stores/project.svelte";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import type { BrandKit, StyleInfo } from "$lib/types";
   import TransparentToggle from "$lib/components/variables/TransparentToggle.svelte";
   import { alphaOf as alphaSuffix } from "$lib/components/variables/color";

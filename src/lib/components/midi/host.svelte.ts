@@ -4,8 +4,11 @@
 // Closing returns focus to the row it was opened from.
 
 import { mount } from "svelte";
+import { goto } from "$app/navigation";
 import type { ControlCtl } from "$lib/components/control/control.svelte";
 import { cueText } from "$lib/components/flows/cue";
+import { duplicate, remove } from "$lib/components/flows/ops";
+import { isAdvanced } from "$lib/stores/mode.svelte";
 import { controls } from "./controls.svelte";
 import type { MenuSpec } from "./menu";
 import Popup from "./Popup.svelte";
@@ -16,6 +19,12 @@ export const popup = $state<{ spec: MenuSpec | null; mode: "menu" | "assign"; x:
   x: 0,
   y: 0,
 });
+
+/** A confirmation the menu asked for (a cue's Delete…), shown by the Popup after the menu closes. */
+export const confirming = $state<{
+  ask: { title: string; message: string; confirmLabel: string; run: () => Promise<void> } | null;
+  busy: boolean;
+}>({ ask: null, busy: false });
 
 let mounted = false;
 let anchor: HTMLElement | null = null;
@@ -67,13 +76,39 @@ export function openControlMenu(ctl: ControlCtl, row: HTMLElement, at: { x: numb
   if (!flowId) return;
   const flow = ctl.flows.cues.find((f) => f.id === flowId);
   const key = `flow/${flowId}`;
+  const name = flow ? (cueText(flow) ?? flow.name) : flowId;
+  // A cue from a newer app version can't be edited or deleted here (its duplicate can).
+  const editable = !!flow && !flow.readOnly;
   openMenu(
     {
       target: { kind: "cue", flowId },
-      name: flow ? (cueText(flow) ?? flow.name) : flowId,
+      name,
       setHotkey: () => {
         if (ctl.capturing !== key) ctl.startCapture(key);
       },
+      first: editable ? [{ id: "edit", label: "Edit cue…", run: () => void ctl.flowEditor.show({ mode: "edit", id: flowId }) }] : [],
+      last: [
+        // Simple mode hides the flow editor.
+        ...(isAdvanced() ? [{ id: "open", label: "Edit in Flows", run: () => void goto(`/flows/${flowId}`) }] : []),
+        ...(flow ? [{ id: "duplicate", label: "Duplicate", run: () => void duplicate(ctl.flows, flowId) }] : []),
+        ...(editable
+          ? [
+              {
+                id: "delete",
+                label: "Delete…",
+                danger: true,
+                run: () => {
+                  confirming.ask = {
+                    title: `Delete ${name}?`,
+                    message: "The cue and its hotkey are removed. This can't be undone.",
+                    confirmLabel: "Delete",
+                    run: () => remove(ctl, flowId),
+                  };
+                },
+              },
+            ]
+          : []),
+      ],
     },
     row,
     at,

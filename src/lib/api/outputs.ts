@@ -1,7 +1,7 @@
 // Display outputs: displays, output status, test patterns. Configs live in prefs (`prefs.outputs`,
 // saved with the prefs store); the core reconciles windows on every prefs change.
 
-import type { DisplayInfo, NdiInfo, OutputStatus, TestPattern } from "../types";
+import type { DeckLinkInfo, DisplayInfo, NdiInfo, OutputStatus, TestPattern } from "../types";
 import { call } from "./index";
 
 /** The connected displays (enumerates now; cheap). */
@@ -22,3 +22,8 @@ export const allOutputsOff = () => call<void>("all_outputs_off");
 /** Whether NDI outputs can run here, whether the NDI Runtime is installed, its download link and a
  * new NDI output's frame rate for this region. Cheap (a file check). */
 export const ndiInfo = () => call<NdiInfo>("ndi_info");
+/** macOS: System Settings › Privacy & Security › Screen Recording (NDI outputs need it). */
+export const openScreenRecordingSettings = () => call<void>("open_screen_recording_settings");
+/** Whether DeckLink outputs can run here, Blackmagic Desktop Video, the devices with their modes
+ * and keyers, and a new output's video mode for this region. Lists the devices now (a few ms). */
+export const decklinkInfo = () => call<DeckLinkInfo>("decklink_info");

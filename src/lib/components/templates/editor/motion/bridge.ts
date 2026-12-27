@@ -81,13 +81,21 @@ export class PreviewBridge {
   #next = 1;
   #pending = new Map<number, Pending>();
   #onReady: () => void;
+  #onKey: (key: " " | "m") => void;
 
   /** `frame`: the preview iframe; `origin`: the output server's origin (null while stopped);
-   *  `onReady`: the edit chunk loaded (after every page load: seek again then). */
-  constructor(frame: () => HTMLIFrameElement | null | undefined, origin: () => string | null, onReady: () => void = () => {}) {
+   *  `onReady`: the edit chunk loaded (after every page load: seek again then); `onKey`:
+   *  Space or M was pressed while the preview had focus. */
+  constructor(
+    frame: () => HTMLIFrameElement | null | undefined,
+    origin: () => string | null,
+    onReady: () => void = () => {},
+    onKey: (key: " " | "m") => void = () => {},
+  ) {
     this.#frame = frame;
     this.#origin = origin;
     this.#onReady = onReady;
+    this.#onKey = onKey;
   }
 
   /** Starts listening; returns the stop. */
@@ -111,6 +119,7 @@ export class PreviewBridge {
     const m = e.data as { t?: string; id?: number } | null;
     if (!m || typeof m !== "object") return;
     if (m.t === "ready") return this.#onReady();
+    if (m.t === "key") return this.#onKey((m as { key?: unknown }).key === "m" ? "m" : " ");
     const p = typeof m.id === "number" ? this.#pending.get(m.id) : undefined;
     if (!p) return;
     clearTimeout(p.timer);
@@ -141,8 +150,9 @@ export class PreviewBridge {
   seek(s: Seek) {
     this.#post({ t: "seek", state: s.state, ms: s.ms });
   }
-  play() {
-    this.#post({ t: "play" });
+  /** The preview plays on by itself from the last seek at `rate` (no seek per frame). */
+  play(rate = 1) {
+    this.#post({ t: "play", rate });
   }
   pause() {
     this.#post({ t: "pause" });
@@ -150,6 +160,10 @@ export class PreviewBridge {
   /** Hands the preview back to the renderer (its own state, animations settled). */
   release() {
     this.#post({ t: "release" });
+  }
+  /** Hides the named elements in the preview (the eye); `[]` shows them all. */
+  hide(names: readonly string[]) {
+    this.#post({ t: "hide", names: [...names] });
   }
   /** Holds `props` (CSS property → value) on the named elements; `null` drops it. */
   override(name: string, props: Record<string, string> | null) {

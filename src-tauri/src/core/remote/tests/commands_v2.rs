@@ -21,6 +21,18 @@ impl Env {
         self.command_p(corr, action, args, EVERY, self.seq())
     }
 
+    /// Like [`Self::p2`], then waits until the state diff the command caused has arrived, so the
+    /// next command's `seen_seq` covers this change (else the server rightly calls it stale).
+    fn p2_seen(&self, corr: &str, action: &str, args: Value) -> Value {
+        let r = self.p2(corr, action, args);
+        if r["ok"] == true {
+            wait_until("the command's diff", || {
+                self.of("diff").iter().any(|d| d["cause"] == corr)
+            });
+        }
+        r
+    }
+
     fn row_ids(&self, source: &str) -> Vec<String> {
         self.tree()["sources"][source]["rows"]
             .as_array()
@@ -46,7 +58,7 @@ impl Env {
 fn timer_starts_pauses_and_resets_like_control() {
     let (e, _) = setup(ALL);
     e.live();
-    let r = e.p2(
+    let r = e.p2_seen(
         "t1",
         "timer",
         json!({"layer": "l2", "field": "clock", "op": "start"}),
@@ -57,7 +69,7 @@ fn timer_starts_pauses_and_resets_like_control() {
         "{}",
         e.field("l2", "clock")
     );
-    let r = e.p2(
+    let r = e.p2_seen(
         "t2",
         "timer",
         json!({"layer": "l2", "field": "clock", "op": "pause"}),

@@ -19,7 +19,7 @@
   import { tick } from "svelte";
   import { LiveThumbs } from "$lib/components/live/thumbs.svelte";
   import { gridColumns, moveIndex } from "$lib/components/grid/keys";
-  import { lanScreenUrl, screenUrl } from "$lib/stores/server.svelte";
+  import { lanScreenUrl, screenUrl } from "$lib/stores/output-server.svelte";
   import type { LiveScreenView, ScreenSummary, ServerStatus } from "$lib/types";
   import { tallyOf } from "./format";
   import ScreenCard from "./ScreenCard.svelte";

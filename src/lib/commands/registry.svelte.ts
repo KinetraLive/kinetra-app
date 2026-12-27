@@ -118,7 +118,7 @@ export interface Command {
   disabled?: (ctx: CommandContext) => string | null;
   /** Added to the search score in this context (live actions in Control rank first). */
   rank?: (ctx: CommandContext) => number;
-  /** A live action (Take, Clear, GO, Update, Panic, Next): repeats are ignored and its keys never
+  /** A live action (Take, Clear, GO, Update, Clear all, Next): repeats are ignored and its keys never
    * fire while typing (unless `whileTyping`). */
   live?: boolean;
   /** Fires on key repeat (e.g. nudges). Never with `live`. */
@@ -132,7 +132,7 @@ export interface Command {
   hidden?: boolean;
   /** Plain-key bindings (no Ctrl/Alt) never fire while typing; this also blocks Ctrl/Alt ones. */
   notWhileTyping?: boolean;
-  /** Its keys fire even while typing, plain keys and `live` included (PANIC, the palette, Ctrl+,). */
+  /** Its keys fire even while typing, plain keys and `live` included (Clear all, the palette, Ctrl+,). */
   whileTyping?: boolean;
   /** Either `run`, or `next` for a follow-up step (the palette shows the sub-list / text input). */
   run?: (ctx: CommandContext) => void | Promise<void>;

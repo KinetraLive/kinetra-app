@@ -4,7 +4,7 @@
 //
 // stable: none of the badge's markers may appear (no canary text, class or color);
 // canary: they must (the badge was built in). CI runs it after every release build.
-// The badge comes in only through svelte.config.js's `$channel-badge` alias.
+// The badge comes in only through kit.config.js's `$channel-badge` alias.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";

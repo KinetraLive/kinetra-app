@@ -50,6 +50,38 @@ describe("notes", () => {
     expect(lib.changelogSection(changelog, "0.2.0")).toBe("- Fixed it");
     expect(lib.changelogSection(changelog, "0.1.0")).toBe("First");
     expect(lib.changelogSection(changelog, "0.1")).toBe("");
+    // "### New" / "### Changed" / "### Fixed" groups stay inside their version.
+    const grouped = "## Unreleased\n\n### New\n- Polls.\n\n### Fixed\n- Menus.\n\n## 0.1.0\nFirst\n";
+    expect(lib.changelogSection(grouped, "Unreleased")).toBe("### New\n- Polls.\n\n### Fixed\n- Menus.");
+  });
+
+  it("puts only the highlights above <!-- full list --> into the notes", () => {
+    const log = [
+      "## Unreleased",
+      "### New",
+      "- Canary thing.",
+      "",
+      "## 1.0.0",
+      "### New",
+      "- Polls.",
+      "",
+      "Full changelog: kinetra.live/changelog",
+      "",
+      "  <!-- Full List -->  ",
+      "### New",
+      "- Polls.",
+      "- Everything else.",
+      "",
+      "## 0.9.0",
+      "Older.",
+    ].join("\r\n");
+    const notes = lib.releaseNotes({ channel: "stable", version: "1.0.0", changelog: log, fallback: "" });
+    expect(notes).toBe("### New\n- Polls.\n\nFull changelog: kinetra.live/changelog");
+    // The full list stays in the section; a section without the marker is all notes.
+    expect(lib.changelogSection(log, "1.0.0")).toContain("- Everything else.");
+    expect(lib.releaseNotes({ channel: "canary", version: "", changelog: log, fallback: "" })).toBe("### New\n- Canary thing.");
+    expect(lib.highlights("- A\n<!-- full list -->")).toBe("- A");
+    expect(lib.highlights("<!-- something else -->\n- A")).toBe("<!-- something else -->\n- A");
     expect(lib.releaseNotes({ channel: "stable", version: "0.2.0", changelog, fallback: "tag" })).toBe("- Fixed it");
     expect(lib.releaseNotes({ channel: "stable", version: "0.3.0", changelog, fallback: "Kinetra 0.3.0\n" })).toBe("Kinetra 0.3.0");
     expect(() => lib.releaseNotes({ channel: "stable", version: "0.3.0", changelog, fallback: " " })).toThrow(/CHANGELOG/);

@@ -18,7 +18,7 @@
 // air or outputs are showing). Without the answer the backend exits on a second close within 5 s.
 //
 // A click (`menu` { id }) runs the command through the registry's rules (`when`, `disabled`), like
-// the palette but without recording Recent. Clear all and Panic run at once, like their keys: an
+// the palette but without recording Recent. Clear every screen and Clear all run at once, like their keys: an
 // operator picking them from the Show menu means it (the palette's second Enter guards against a
 // mistyped search, which a menu click isn't).
 

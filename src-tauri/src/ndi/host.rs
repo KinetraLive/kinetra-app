@@ -1,4 +1,4 @@
-//! The NDI® outputs' host (Windows): one frame source and one NDI sender per planned NDI output
+//! The NDI® outputs' host (Windows and macOS): one frame source and one NDI sender per planned NDI output
 //! (`core::outputs::plan_ndi`), started and stopped by reconciles on the blocking pool.
 //!
 //! A changed plan (screen, size, rate, alpha, port, name, groups) restarts that output's source;
@@ -11,6 +11,11 @@
 //! [`RESTARTS_MAX`] times per [`RESTART_WINDOW`]; after that it stays stopped and reports
 //! [`PAGE_CRASHING`] until its plan changes (turned off and on, another screen, rate…), like
 //! display output windows.
+//!
+//! **macOS** (Beta, Canary builds, Apple silicon, macOS 14+): the source captures a hidden page with
+//! ScreenCaptureKit (`frames::mac_source`), which needs the Screen Recording permission; without
+//! it the output reports [`SCREEN_RECORDING_OFF`]. The WebView2 environment options below are
+//! Windows'.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -18,8 +23,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use crate::core::model::NdiLive;
+#[cfg(target_os = "macos")]
+use crate::core::outputs::SCREEN_RECORDING_OFF;
 use crate::core::outputs::{NdiHost, NdiPlan, NDI_MISSING};
-use crate::frames::{Adapter, FrameSource, Outlet, Page, SourceConfig};
+#[cfg(windows)]
+use crate::frames::{Adapter, Page};
+use crate::frames::{FrameSource, Outlet, SourceConfig};
 
 use super::sender::{NdiSender, OnChange, SendMode, SenderStats};
 use super::{NdiError, Runtime};
@@ -35,7 +44,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Recent restarts of one output; `true` when one more is allowed at `now` (and records it).
-fn allow_restart(history: &mut VecDeque<Instant>, now: Instant) -> bool {
+pub fn allow_restart(history: &mut VecDeque<Instant>, now: Instant) -> bool {
     while history
         .front()
         .is_some_and(|t| now.duration_since(*t) >= RESTART_WINDOW)
@@ -85,10 +94,13 @@ pub const APP_BROWSER_ARGS: &str =
 pub struct NdiOutputs {
     me: Weak<Self>,
     /// The capture pages' WebView2 user data folder.
+    #[cfg_attr(not(windows), allow(dead_code))]
     data_dir: PathBuf,
     /// Share the app's browser process when possible.
+    #[cfg_attr(not(windows), allow(dead_code))]
     app_env: Option<AppEnvironment>,
     /// Sharing was refused once: own environment from then on.
+    #[cfg_attr(not(windows), allow(dead_code))]
     own_env: std::sync::atomic::AtomicBool,
     notify: OnChange,
     /// Asks the core for a reconcile (a capture page failed). Never blocks.
@@ -135,13 +147,33 @@ impl NdiOutputs {
             e => e.to_string(),
         })?;
         let (me, id) = (self.me.clone(), plan.id.clone());
-        let on_failed: crate::frames::capture::OnFailed = Arc::new(move || {
+        let on_failed: crate::frames::OnFailed = Arc::new(move || {
             crate::core::telemetry::error(crate::core::telemetry::ErrorKind::OutputFailed);
             if let Some(me) = me.upgrade() {
                 lock(&me.crashed).insert(id.clone());
                 (me.restart)();
             }
         });
+        #[cfg(target_os = "macos")]
+        let source = {
+            if !crate::frames::mac_capture::screen_recording_allowed() {
+                return Err(SCREEN_RECORDING_OFF.to_string());
+            }
+            FrameSource::start(
+                SourceConfig {
+                    url: plan.url.clone(),
+                    width: plan.width,
+                    height: plan.height,
+                    rate: plan.rate,
+                    format: plan.format,
+                    alpha: plan.alpha,
+                    background: plan.background,
+                },
+                Some(on_failed),
+            )
+            .map_err(|e| format!("Couldn't start: {e}"))?
+        };
+        #[cfg(windows)]
         let config = |env: Option<&AppEnvironment>| SourceConfig {
             page: Page::Url(plan.url.clone()),
             width: plan.width,
@@ -160,10 +192,12 @@ impl NdiOutputs {
         // capture then adds one renderer process, ~57 MB, instead of a whole browser, ~170 MB);
         // WebView2 refuses mismatched options at once, and from then on the capture pages use
         // their own environment.
+        #[cfg(windows)]
         let shared = self
             .app_env
             .as_ref()
             .filter(|_| !self.own_env.load(std::sync::atomic::Ordering::Relaxed));
+        #[cfg(windows)]
         let source = match shared {
             Some(env) => match FrameSource::start(config(Some(env)), Some(on_failed.clone())) {
                 Ok(s) => Ok(s),

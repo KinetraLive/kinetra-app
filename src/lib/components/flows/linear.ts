@@ -196,7 +196,7 @@ export function stepText(s: StepConf, k: Lookups): string {
     case "action.clearScreen":
       return `Clear ${n.screen(s.config.screenId)}`;
     case "action.clearAll":
-      return "Clear all screens";
+      return "Clear every screen";
     case "action.setFields":
       return `Set ${Object.keys(s.config.fields).join(", ") || "fields"} of ${n.layer(s.config.screenId, s.config.layerId)}`;
     case "action.setTimer": {

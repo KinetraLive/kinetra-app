@@ -11,7 +11,8 @@
 
 import { on } from "$lib/api";
 import { listScreens } from "$lib/api/live";
-import { TEST_SCREEN_ID, type LiveLayerView, type LiveScreenView } from "$lib/types";
+import { TEST_SCREEN_ID } from "$lib/test-screen";
+import type { LiveLayerView, LiveScreenView } from "$lib/types";
 import { project } from "./project.svelte";
 
 const isReserved = (id: string) => id === TEST_SCREEN_ID || id.startsWith("__");

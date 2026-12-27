@@ -1,5 +1,5 @@
 {
-  "extends": "./.svelte-kit/tsconfig.json",
+  "extends": "$app/tsconfig",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
@@ -10,10 +10,10 @@
     "sourceMap": true,
     "strict": true,
     "moduleResolution": "bundler"
-  }
-  // Path aliases are handled by https://svelte.dev/docs/kit/configuration#alias
-  // except $lib which is handled by https://svelte.dev/docs/kit/configuration#files
-  //
-  // If you want to overwrite includes/excludes, make sure to copy over the relevant includes/excludes
-  // from the referenced tsconfig.json - TypeScript does not merge them in
+  },
+  // SvelteKit 3 needs include / exclude here (TypeScript doesn't merge them from the base): the
+  // app, its tests and the Vite config, as SvelteKit 2 listed them. Aliases ($lib, $remote, …)
+  // come from kit.config.js through the base.
+  "include": ["src", "test", "vite.config.js", "kit.config.js"],
+  "exclude": ["src/service-worker"]
 }

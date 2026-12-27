@@ -15,6 +15,8 @@
 //!   --mode async|sync            (default async)   --adapter gpu|warp
 //!   --secs N (default 30)        --warmup N (default 5)
 //!   --png PATH                   write one received frame (straight RGBA)
+//!   --check                      exit with an error when pure red / green arrive wrong (± 3)
+//!                                or memory is over the NDI budget (core::outputs)
 //! ```
 //!
 //! Prints one JSON report: send-call time (the SpeedHQ encode in sync mode), tick → sent, CPU of
@@ -22,9 +24,76 @@
 //! (frames, NDI drops, counter repeats/skips, alpha and color at known pixels, latency) and the
 //! thread count before, during and after (zero cost when off).
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
-    eprintln!("ndi_probe runs on Windows only");
+    eprintln!("ndi_probe runs on Windows and macOS");
+}
+
+/// macOS (`kinetra_lib::ndi::mac_probe`): the capture's pictures per second, ticks, drops, colors
+/// and alpha, then an NDI loopback when the NDI Runtime is installed. AppKit and WebKit need the
+/// main thread's run loop, so the probe runs on its own thread while the main thread serves it.
+/// `ndi_probe [--out <folder>] [--secs N] [--rate 50|59.94|…] [--min-fps F]`; exit code 1 when
+/// a check fails. Without `--out` the report goes to a new "Kinetra NDI probe …" folder on the
+/// Desktop, as with the app's `--ndi-probe`.
+#[cfg(target_os = "macos")]
+fn main() {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |k: &str| {
+        args.iter()
+            .position(|a| a == k)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let mut o = kinetra_lib::ndi::mac_probe::Options {
+        out_dir: Some(
+            arg("--out")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(kinetra_lib::ndi::mac_probe::desktop_dir),
+        ),
+        ..Default::default()
+    };
+    if let Some(s) = arg("--secs").and_then(|s| s.parse().ok()) {
+        o.secs = s;
+    }
+    if let Some(r) = arg("--rate").and_then(|r| kinetra_lib::core::frame_out::FrameRate::parse(&r))
+    {
+        o.rate = r;
+    }
+    o.min_fps = arg("--min-fps").and_then(|f| f.parse().ok());
+    // SAFETY: AppKit set up on the main thread before anything else uses it.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![
+            AnyClass::get(c"NSApplication").expect("AppKit"),
+            sharedApplication
+        ];
+        // NSApplicationActivationPolicyAccessory: no Dock icon, no menu bar.
+        let _: bool = msg_send![&*app, setActivationPolicy: 1isize];
+    }
+    let done = std::sync::Arc::new(std::sync::Mutex::new(None::<bool>));
+    let d2 = done.clone();
+    std::thread::spawn(move || {
+        let out = kinetra_lib::ndi::mac_probe::run(&o);
+        *d2.lock().unwrap_or_else(|e| e.into_inner()) = Some(out.passed);
+    });
+    loop {
+        if let Some(passed) = *done.lock().unwrap_or_else(|e| e.into_inner()) {
+            std::process::exit(if passed { 0 } else { 1 });
+        }
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let date: Retained<AnyObject> = msg_send![
+                AnyClass::get(c"NSDate").expect("Foundation"),
+                dateWithTimeIntervalSinceNow: 0.02f64
+            ];
+            let rl: Retained<AnyObject> = msg_send![
+                AnyClass::get(c"NSRunLoop").expect("Foundation"),
+                currentRunLoop
+            ];
+            let _: () = msg_send![&*rl, runUntilDate: &*date];
+        });
+    }
 }
 
 #[cfg(windows)]
@@ -78,7 +147,7 @@ mod probe {
     // Pages
 
     /// The test page: transparent, an opaque green block (100..300, 100..300), a 50 % red block
-    /// (400..600, 100..300), a bar moving with time, and the drawn frame's time (ms, 24 bits of
+    /// (400..600, 100..300), an opaque red block (700..900, 100..300), a bar moving with time, and the drawn frame's time (ms, 24 bits of
     /// `timeOrigin + rAF time`) as binary squares on row 40 (white = 1), so the receiver can measure
     /// each output frame's content-time step. The outer 8 px stay clear (capture border check).
     fn test_page(rate: FrameRate) -> String {
@@ -88,9 +157,10 @@ mod probe {
     html,body{{margin:0;background:transparent;overflow:hidden}}
     #g{{position:absolute;left:100px;top:100px;width:200px;height:200px;background:rgb(0,255,0)}}
     #r{{position:absolute;left:400px;top:100px;width:200px;height:200px;background:rgba(255,0,0,0.5)}}
+    #p{{position:absolute;left:700px;top:100px;width:200px;height:200px;background:rgb(255,0,0)}}
     #m{{position:absolute;left:0;top:900px;width:120px;height:60px;background:#1e90ff;will-change:transform}}
     .b{{position:absolute;top:40px;width:16px;height:16px;background:#000}}
-    </style></head><body><div id="g"></div><div id="r"></div><div id="m"></div><div id="bits"></div><script>
+    </style></head><body><div id="g"></div><div id="r"></div><div id="p"></div><div id="m"></div><div id="bits"></div><script>
     const bits=document.getElementById('bits'),m=document.getElementById('m'),el=[];
     for(let i=0;i<24;i++){{const d=document.createElement('div');d.className='b';d.style.left=(16+i*16)+'px';bits.appendChild(d);el.push(d)}}
     function f(t){{const n=Math.floor(performance.timeOrigin+t)%16777216;
@@ -731,6 +801,8 @@ mod probe {
         let dropped = outlet.dropped.load(Ordering::Relaxed) - dropped0;
         let mem_end = private_mb();
         let webview_mb: f64 = tree.iter().map(|p| private_mb_of(*p)).sum();
+        let total_mb = mem_end + webview_mb;
+        let budget = kinetra_lib::core::outputs::ndi_memory_budget_mb(1).unwrap_or(f64::MAX);
 
         let mut received = String::new();
         if let Some(child) = child.as_mut() {
@@ -760,10 +832,11 @@ mod probe {
             settle(linger * 1000)
         );
 
+        let within = total_mb <= budget;
         println!(
             r#"{{"page":"{page_kind}","size":"{w}x{h}","rate":"{}","format":"{format:?}","alpha":"{alpha:?}","mode":"{mode:?}","adapter":"{adapter:?}","gpu":"{gpu_name}","secs":{secs},"warmup":{warmup},"total":{total},
     "sendCallMs":{},"tickToSentMs":{},
-    "cpuCores":{{"probe":{},"webview2":{}}},"privateMb":{{"start":{mem_start:.1},"end":{mem_end:.1},"webview2":{webview_mb:.1}}},
+    "cpuCores":{{"probe":{},"webview2":{}}},"privateMb":{{"start":{mem_start:.1},"end":{mem_end:.1},"webview2":{webview_mb:.1},"total":{total_mb:.1},"budget":{budget:.0},"withinBudget":{within}}},
     "counters":{{"ticks":{},"captured":{},"repeated":{},"late":{},"missed":{},"sent":{sent},"skippedNoReceiver":{skipped},"droppedBeforeSend":{dropped}}},"receivers":{receivers},
     "threads":{{"before":{threads_before},"during":{threads_during},"after":{threads_after}}},"cycles":{cycles_json},
     "received":{}}}"#,
@@ -783,11 +856,44 @@ mod probe {
                 received.trim()
             },
         );
+        if args.iter().any(|a| a == "--check") {
+            let mut failed = Vec::new();
+            if !received.contains(r#""colorsOk":true"#) {
+                failed.push("pure red / green arrived wrong (or weren't checked)".to_string());
+            }
+            if total_mb > budget {
+                failed.push(format!(
+                    "{total_mb:.0} MB is over the NDI budget of {budget:.0} MB"
+                ));
+            }
+            if !failed.is_empty() {
+                return Err(failed.join("; "));
+            }
+        }
         Ok(())
     }
 
     // ---------------------------------------------------------------------------------------------
     // Receiver side (a second process, so its decode doesn't count against the probe's CPU)
+
+    /// RGB of pixel (x, y) in a UYVY/UYVA frame (BT.709 limited range).
+    fn rgb_at(d: &[u8], stride: usize, x: usize, y: usize) -> [u8; 3] {
+        let q = y * stride + (x / 2) * 4;
+        let u = (f32::from(d[q]) - 128.0) * 255.0 / 224.0;
+        let v = (f32::from(d[q + 2]) - 128.0) * 255.0 / 224.0;
+        let yy = (f32::from(d[q + 1 + 2 * (x % 2)]) - 16.0) * 255.0 / 219.0;
+        let c = |f: f32| f.round().clamp(0.0, 255.0) as u8;
+        [
+            c(yy + 1.5748 * v),
+            c(yy - 0.1873 * u - 0.4681 * v),
+            c(yy + 1.8556 * u),
+        ]
+    }
+
+    /// Whether every channel is within 3 of the target (the YUV round trip's rounding).
+    fn near(c: [u8; 3], target: [u8; 3]) -> bool {
+        c.iter().zip(target).all(|(a, b)| a.abs_diff(b) <= 3)
+    }
 
     /// Y of pixel (x, y) in a UYVY/UYVA frame.
     fn y_at(d: &[u8], stride: usize, x: usize, y: usize) -> u8 {
@@ -1180,8 +1286,13 @@ mod probe {
                             }
                         }
                     }
+                    // Pure green and pure red must arrive as themselves (a wide-gamut monitor's
+                    // color profile shifted them, issue #49).
+                    let green = rgb_at(d, stride, 200, 200);
+                    let red = rgb_at(d, stride, 800, 200);
+                    let colors_ok = near(green, [0, 255, 0]) && near(red, [255, 0, 0]);
                     checks = format!(
-                        r#"{{"clearAlpha":{},"greenAlpha":{},"greenY":{},"halfRedAlpha":{},"halfRedY":{},"edgeMaxAlpha":{edge}}}"#,
+                        r#"{{"clearAlpha":{},"greenAlpha":{},"greenY":{},"halfRedAlpha":{},"halfRedY":{},"edgeMaxAlpha":{edge},"greenRgb":{green:?},"redRgb":{red:?},"colorsOk":{colors_ok}}}"#,
                         a(5, 500),
                         a(200, 200),
                         y_at(d, stride, 200, 200),
@@ -1216,17 +1327,8 @@ mod probe {
         let mut rgba = vec![0u8; w * h * 4];
         for y in 0..h {
             for x in 0..w {
-                let q = y * stride + (x / 2) * 4;
-                let u = (f32::from(d[q]) - 128.0) * 255.0 / 224.0;
-                let v = (f32::from(d[q + 2]) - 128.0) * 255.0 / 224.0;
-                let yy = (f32::from(d[q + 1 + 2 * (x % 2)]) - 16.0) * 255.0 / 219.0;
-                let r = yy + 1.5748 * v;
-                let g = yy - 0.1873 * u - 0.4681 * v;
-                let b = yy + 1.8556 * u;
                 let o = (y * w + x) * 4;
-                rgba[o] = r.round().clamp(0.0, 255.0) as u8;
-                rgba[o + 1] = g.round().clamp(0.0, 255.0) as u8;
-                rgba[o + 2] = b.round().clamp(0.0, 255.0) as u8;
+                rgba[o..o + 3].copy_from_slice(&rgb_at(d, stride, x, y));
                 rgba[o + 3] = if alpha {
                     d[stride * h + y * w + x]
                 } else {

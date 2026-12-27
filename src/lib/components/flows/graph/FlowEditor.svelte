@@ -393,7 +393,7 @@
   .dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: var(--r-dot);
     background: var(--accent);
   }
   /* Armed: what runs isn't what's shown, so it reads as a warning. */
