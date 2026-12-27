@@ -238,7 +238,9 @@ jobs:
     name: macOS universal (optional)
     runs-on: macos-latest
     timeout-minutes: 120
-    # Optional (docs/RELEASING.md): a failure here doesn't stop a Windows release.
+    # The job itself may fail without failing the build; the publish step then decides
+    # (docs/RELEASING.md): a canary stops without the macOS build, a stable release goes out
+    # with Windows only.
     continue-on-error: true
     env:
       HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}

@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! KINETRA_TRUSTED_KEYS=src-tauri/license/dev-trusted-keys.json KINETRA_DEV_PROFILE=dev \
-//!   KINETRA_API_BASE=https://vps-b17d613f.tail33aa62.ts.net:8445 cargo run --example cloud_live
+//!   KINETRA_API_BASE=https://dev-api.example:8445 cargo run --example cloud_live
 //! ```
 //! Build with `KINETRA_CHANNEL=canary` when the dev app is a canary build (the keychain service
 //! follows the channel).

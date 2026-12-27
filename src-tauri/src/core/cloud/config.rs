@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn an_api_override_is_https_or_this_computer() {
         for ok in [
-            "https://vps-b17d613f.tail33aa62.ts.net:8445",
+            "https://dev-api.example:8445",
             "HTTPS://api.example",
             "http://127.0.0.1:51234",
             "http://localhost:7000/x",

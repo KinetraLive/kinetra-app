@@ -17,6 +17,8 @@ await Promise.all([
   import("$lib/components/settings/midi/Osc.svelte"),
   import("$lib/components/settings/midi/MidiSettings.svelte"),
   import("$lib/components/settings/StyleBrand.svelte"),
+  // Network & API loads Remote control through `$remote` (loadSection).
+  import("$lib/components/settings/RemoteSection.svelte"),
 ]);
 
 type Handler = (payload: unknown) => void;

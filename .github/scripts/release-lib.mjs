@@ -33,6 +33,19 @@ export function assertChannelVersion(channel, version) {
   }
 }
 
+/**
+ * Why a release can't go out with the builds it has, or null. A canary goes out only with both the
+ * Windows and the macOS build (owner 2026-12-28): a missing macOS build (failed, or no runner)
+ * stops it before anything is uploaded. A stable release may still be Windows only, and a dry run
+ * only warns.
+ */
+export function missingBuild({ channel, release, macos }) {
+  if (release && channel === "canary" && !macos) {
+    return "No macOS build: a canary goes out only with both the Windows and the macOS build. Nothing was published.";
+  }
+  return null;
+}
+
 /** `v1.2.3` → `1.2.3`. */
 export function tagVersion(tag) {
   const m = /^v(.+)$/.exec(String(tag));

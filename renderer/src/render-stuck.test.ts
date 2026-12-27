@@ -51,7 +51,10 @@ describe("render mode, loads that never finish or fail", () => {
       .find(Boolean);
   let decodes = 0;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    // The image field makes the page load the lazy media chunk. Load it here first, so the 300 ms
+    // limit below measures only the font and image, not the chunk's first import under load.
+    await import("./media");
     // The Oswald face never loads; its stylesheet does. The missing image fails at once.
     Object.defineProperty(document, "fonts", {
       configurable: true,
@@ -61,7 +64,9 @@ describe("render mode, loads that never finish or fail", () => {
       for (const l of document.head.querySelectorAll<HTMLLinkElement>("link[data-font]"))
         if (!l.dataset.seen) {
           l.dataset.seen = "1";
-          real.st(() => l.onload?.(new Event("load")), 10);
+          // At once (a microtask), not on a real timer: under a loaded machine a timer could
+          // fire after the 300 ms limit and the stylesheet would be given up as well.
+          queueMicrotask(() => l.onload?.(new Event("load")));
         }
     }).observe(document.head, { childList: true });
     Object.defineProperty(HTMLImageElement.prototype, "decode", {

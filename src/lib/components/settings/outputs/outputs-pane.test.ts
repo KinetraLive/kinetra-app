@@ -289,9 +289,10 @@ describe("Preferences › Outputs", () => {
     const row = document.querySelector<HTMLElement>(`li[data-output="${saved.id}"]`)!;
     // Experimental (canary builds only) until it has been tested with real cards; feedback goes to the public board.
     expect(within(row).getByText("Experimental")).toBeTruthy();
-    // A warning: shown in full even with hints off, not behind a "?".
-    const warning = screen.getByText("Experimental. We haven't tested this with every card yet. Try it before a show, and tell us how it went.");
-    expect(warning.matches("p.desc")).toBe(true);
+    // The section says only "Experimental", shown even with hints off, not behind a "?".
+    const warning = screen.getAllByText("Experimental").find((e) => e.matches("p.desc"));
+    expect(warning).toBeTruthy();
+    expect(screen.queryByText(/haven't tested this with every card/)).toBeNull();
     expect(screen.getByRole("link", { name: /Send feedback/ }).getAttribute("href")).toBe("https://feedback.kinetra.live/suggestions/new");
     // Fill only: no key level or fill alpha.
     expect(within(row).queryByText("Fill alpha")).toBeNull();

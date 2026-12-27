@@ -264,7 +264,7 @@
 </SettingsSection>
 
 {#if decklink?.offered && (decklink.available || decklink.installed || hasDeckLink)}
-  <SettingsSection title="DeckLink" keep description="Experimental. We haven't tested this with every card yet. Try it before a show, and tell us how it went.">
+  <SettingsSection title="DeckLink" keep description="Experimental">
     {#snippet actions()}
       <a class="link feedback" href={FEEDBACK_URL} onclick={(e) => void openExternal(e, FEEDBACK_URL)}>
         Send feedback <ExternalLink size={12} aria-hidden="true" />
