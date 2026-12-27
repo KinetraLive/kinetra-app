@@ -24,7 +24,7 @@ vi.mock("$lib/api", () => ({
   // As the real one: an AppError passes through, anything else becomes its text.
   toAppError: (e: unknown) => (e && typeof e === "object" && "code" in e && "message" in e ? e : { code: "internal", message: String(e) }),
 }));
-vi.mock("$lib/stores/server.svelte", () => ({ server }));
+vi.mock("$lib/stores/output-server.svelte", () => ({ server }));
 
 import ControlApiSection from "./ControlApiSection.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";

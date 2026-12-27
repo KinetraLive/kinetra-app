@@ -11,6 +11,7 @@ import { TAKE_KINDS } from "./transitions";
 
 export { default as StudioStage } from "./StudioStage.svelte";
 export { default as StudioRow } from "./StudioRow.svelte";
+export { default as StudioCard } from "./StudioCard.svelte";
 export { default as StudioExit } from "./StudioExit.svelte";
 export { default as StudioSettingsMenu } from "./StudioSettingsMenu.svelte";
 export { cue, take, clearPreview, turnOff } from "./ops";

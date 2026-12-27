@@ -1,5 +1,5 @@
 // `pnpm licenses`: writes src/lib/licenses/licenses.json, the third-party notices shown in
-// Preferences > About. Four groups:
+// Preferences > About. Five groups:
 //   npm   the app's production dependencies (package.json `dependencies`, the renderer's too) and the
 //         Svelte/SvelteKit runtime compiled into the bundle, walked transitively through pnpm's
 //         node_modules/.pnpm layout (`dependencies` + installed `optionalDependencies`);
@@ -9,6 +9,7 @@
 //         the running platform's, $lib/licenses `forPlatform`);
 //   fonts the bundled @fontsource families (app UI and renderer).
 //   ndi   the NDI® notices in legal/ndi/ (header license, NDI terms).
+//   decklink  the DeckLink notices in legal/decklink/ (SDK Include files' license, runtime notice).
 // License texts (LICENSE*, LICENCE*, COPYING*) are deduplicated into `texts`. The output is
 // deterministic (sorted, no timestamp) and carries `depsHash` (scripts/licenses-deps.mjs), which a
 // vitest compares with the manifests. No dependencies.
@@ -301,11 +302,38 @@ function ndiGroup() {
   ];
 }
 
+// DeckLink's notices (legal/decklink/): the license of the Desktop Video SDK Include files in
+// src-tauri/decklink/sdk, and the notice for the DeckLink runtime (not included; the user installs
+// Blackmagic Desktop Video).
+function decklinkGroup() {
+  const dir = join(ROOT, "legal", "decklink");
+  const file = (name, path) => ({ name, text: textRef(readFileSync(join(dir, path), "utf8")) });
+  return [
+    {
+      name: "Blackmagic Desktop Video SDK Include files",
+      version: "12.0",
+      license: "BSL-1.0",
+      copyright: "Blackmagic Design",
+      url: "https://www.blackmagicdesign.com/desktopvideo_sdk",
+      files: [file("LICENSE", "SDK-INCLUDE-LICENSE.txt")],
+    },
+    {
+      name: "Blackmagic Desktop Video (not included)",
+      version: "12",
+      license: "Blackmagic Design terms",
+      copyright: "Blackmagic Design Pty. Ltd.",
+      url: "https://www.blackmagicdesign.com/support",
+      files: [file("Notice", "NOTICE.md")],
+    },
+  ];
+}
+
 const groups = [
   { id: "npm", label: "App (npm)", items: npmGroup() },
   { id: "rust", label: "Core (Rust)", items: rustGroup() },
   { id: "fonts", label: "Fonts", items: fontGroup() },
   { id: "ndi", label: "NDI®", items: ndiGroup() },
+  { id: "decklink", label: "DeckLink", items: decklinkGroup() },
 ];
 const out = { schemaVersion: 1, depsHash: depsFingerprint(ROOT), groups, texts };
 const json = `${JSON.stringify(out)}\n`;

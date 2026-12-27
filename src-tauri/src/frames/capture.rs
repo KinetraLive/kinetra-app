@@ -14,17 +14,22 @@
 //! The environment (own user-data folder, so its browser arguments can differ from the app's)
 //! turns off Chromium's occlusion detection and background throttling; without them a hidden page
 //! would stop drawing.
+//!
+//! Messages: with [`CaptureOptions::on_message`] the page's `chrome.webview.postMessage` strings
+//! arrive on that channel, and [`Capture::post`] sends strings to the page (its
+//! `chrome.webview` "message" event): the render page (`?render=1`) is driven this way.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, ProcessFailedEventHandler,
+    WebMessageReceivedEventHandler,
 };
-use windows::core::{Interface, Ref, HSTRING, PCWSTR};
+use windows::core::{Interface, Ref, HSTRING, PCWSTR, PWSTR};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
@@ -51,10 +56,12 @@ use super::clock::now_us;
 use super::gpu::{texture, Gpu};
 use super::FrameError;
 
-/// Chromium switches for a page that must keep drawing while nobody can see it.
+/// Chromium switches for a page that must keep drawing while nobody can see it, in plain sRGB
+/// whatever the monitor's color profile (a wide-gamut display would otherwise turn #ff0000 into
+/// its own red, about (235, 52, 35), in every NDI / DeckLink frame; issue #49).
 pub const BROWSER_ARGS: &str = "--disable-features=CalculateNativeWinOcclusion \
      --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
-     --disable-background-timer-throttling";
+     --disable-background-timer-throttling --force-color-profile=srgb";
 
 /// What the capture shows.
 #[derive(Debug, Clone)]
@@ -76,7 +83,12 @@ pub struct Capture {
     pub browser_pid: u32,
     thread_id: u32,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// Strings waiting for the UI thread to post them to the page ([`Capture::post`]).
+    outbox: Arc<Mutex<Vec<String>>>,
 }
+
+/// A thread message to the capture's UI thread: post the outbox to the page.
+const WM_POST: u32 = WM_APP + 1;
 
 // SAFETY: the texture is a free-threaded D3D11 object; the rest is plain data and a join handle.
 unsafe impl Send for Capture {}
@@ -108,6 +120,10 @@ pub struct CaptureOptions {
     /// The environment's language (wry sets the system UI language; an environment can share
     /// the app's browser process only with identical options).
     pub language: Option<String>,
+    /// Where the page's `chrome.webview.postMessage` strings go (`None`: ignored).
+    pub on_message: Option<std::sync::mpsc::Sender<String>>,
+    /// Script run in the page before its own (`examples/render_check`'s reference pages only).
+    pub init_script: Option<String>,
 }
 
 /// The system UI language as wry passes it to WebView2 ("en-US").
@@ -142,12 +158,14 @@ impl Capture {
         let (tx, rx) = std::sync::mpsc::channel::<Result<(u32, u32), FrameError>>();
         let shared = SendBox((gpu.device.clone(), gpu.context.clone(), texture.clone()));
         let counters = (captured.clone(), latest_us.clone());
+        let outbox = Arc::new(Mutex::new(Vec::new()));
+        let ob = outbox.clone();
         let thread = std::thread::Builder::new()
             .name("frames-capture".into())
             .spawn(move || {
                 let shared = shared;
                 let (device, context, target) = shared.0;
-                let r = ui_thread(&device, &context, &target, opts, counters, &tx);
+                let r = ui_thread(&device, &context, &target, opts, counters, ob, &tx);
                 if let Err(e) = r {
                     tx.send(Err(e)).ok();
                 }
@@ -161,6 +179,7 @@ impl Capture {
                 browser_pid,
                 thread_id,
                 thread: Some(thread),
+                outbox,
             }),
             Ok(Err(e)) => {
                 thread.join().ok();
@@ -171,6 +190,20 @@ impl Capture {
                 Err(FrameError::WebView("capture thread ended".into()))
             }
         }
+    }
+}
+
+impl Capture {
+    /// Sends a string to the page (its `chrome.webview` "message" event), in order. Messages
+    /// sent before the page listens are lost: wait for the page to say it's ready. `false` when
+    /// the capture's thread has ended.
+    pub fn post(&self, message: String) -> bool {
+        match self.outbox.lock() {
+            Ok(mut q) => q.push(message),
+            Err(_) => return false,
+        }
+        // SAFETY: a thread message to our own UI thread; fails only if the thread has ended.
+        unsafe { PostThreadMessageW(self.thread_id, WM_POST, WPARAM(0), LPARAM(0)).is_ok() }
     }
 }
 
@@ -199,6 +232,7 @@ fn ui_thread(
     target: &ID3D11Texture2D,
     opts: CaptureOptions,
     (captured, latest_us): (Arc<AtomicU64>, Arc<AtomicI64>),
+    outbox: Arc<Mutex<Vec<String>>>,
     ready: &std::sync::mpsc::Sender<Result<(u32, u32), FrameError>>,
 ) -> Result<(), FrameError> {
     let CaptureOptions {
@@ -210,6 +244,8 @@ fn ui_thread(
         on_failed,
         browser_args,
         language,
+        on_message,
+        init_script,
     } = opts;
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
@@ -290,7 +326,7 @@ fn ui_thread(
             })
             .map_err(win)?;
         let mut browser_pid = 0u32;
-        unsafe {
+        let core = unsafe {
             comp.SetRootVisualTarget(&visual).map_err(win)?;
             let c3: ICoreWebView2Controller3 = controller.cast().map_err(win)?;
             c3.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS)
@@ -318,6 +354,21 @@ fn ui_thread(
             controller.SetIsVisible(true).map_err(win)?;
             let core = controller.CoreWebView2().map_err(win)?;
             core.BrowserProcessId(&mut browser_pid).map_err(win)?;
+            if let Some(tx) = on_message {
+                let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut s = PWSTR::null();
+                        // A message that isn't a string is ignored.
+                        if args.TryGetWebMessageAsString(&mut s).is_ok() {
+                            tx.send(webview2_com::take_pwstr(s)).ok();
+                        }
+                    }
+                    Ok(())
+                }));
+                let mut token = 0i64;
+                core.add_WebMessageReceived(&handler, &mut token)
+                    .map_err(win)?;
+            }
             if let Some(f) = on_failed {
                 // A dead or hung page draws nothing more: the owner starts the capture again.
                 let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
@@ -339,13 +390,21 @@ fn ui_thread(
                 let mut token = 0i64;
                 core.add_ProcessFailed(&handler, &mut token).map_err(win)?;
             }
+            if let Some(js) = &init_script {
+                core.AddScriptToExecuteOnDocumentCreated(
+                    &HSTRING::from(js.as_str()),
+                    None::<&ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>,
+                )
+                .map_err(win)?;
+            }
             match &page {
                 Page::Url(u) => core.Navigate(&HSTRING::from(u.as_str())).map_err(win)?,
                 Page::Html(html) => core
                     .NavigateToString(&HSTRING::from(html.as_str()))
                     .map_err(win)?,
             }
-        }
+            core
+        };
 
         let item = GraphicsCaptureItem::CreateFromVisual(&visual).map_err(win)?;
         let size = SizeInt32 {
@@ -399,6 +458,15 @@ fn ui_thread(
         unsafe {
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.hwnd.is_invalid() && msg.message == WM_POST {
+                    let out = outbox.lock().map(|mut q| std::mem::take(&mut *q));
+                    for m in out.unwrap_or_default() {
+                        if let Err(e) = core.PostWebMessageAsString(&HSTRING::from(m.as_str())) {
+                            tracing::warn!("capture page message: {e}");
+                        }
+                    }
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

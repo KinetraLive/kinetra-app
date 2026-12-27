@@ -134,7 +134,7 @@
   </button>
 
   {#if open && List}
-    <List id="{uid}-menu" {label} {items} {heading} {align} onclose={close} onpick={pick} />
+    <List id="{uid}-menu" {label} {items} {heading} anchor={() => button} {align} onclose={close} onpick={pick} />
   {/if}
 </div>
 
@@ -151,8 +151,6 @@
     height: var(--control-h);
     padding: 0 var(--s-2) 0 var(--s-3);
     border-radius: var(--r-control);
-    background: var(--surface-3);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text);
     font-size: var(--fs-md);
     font-weight: 500;
@@ -161,8 +159,10 @@
   .trigger.icon-only {
     padding: 0 var(--s-2);
   }
-  .trigger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--text) 6%, var(--surface-3));
+  /* A ghost, like secondary buttons (owner 2026-12-09). */
+  .trigger:hover:not(:disabled),
+  .trigger[aria-expanded="true"] {
+    background: var(--hover-tint);
   }
   .trigger:disabled {
     opacity: 0.5;

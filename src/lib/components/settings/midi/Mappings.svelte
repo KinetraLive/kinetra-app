@@ -3,7 +3,7 @@
   chunk). Grouped like Keyboard shortcuts (Layers, Cues, Slides and rows, Show, Faders and knobs).
   A row: the source in mono ("Note 36 · Ch 1 · APC40"), what it does, Lights (LED feedback; layers
   and cues only), Learn (the next MIDI message becomes its source; Esc cancels) and Remove.
-  "Add" row: pick an action (the same layers, cues, slides, Clear all and Panic as the shortcuts
+  "Add" row: pick an action (the same layers, cues, slides, Clear every screen and Clear all as the shortcuts
   list, plus faders: a layer's opacity, range variables and number fields), then Learn.
   Conflicts are shown, never resolved: a panel names each source with the actions sharing it
   ("Note 36 · Ch 1 runs nothing: it is assigned to A, B.") and offers "Change …" per mapping.

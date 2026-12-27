@@ -128,6 +128,8 @@ impl PreviewCaptures {
             on_failed: None,
             browser_args: env.map(|e| e.browser_args.clone()),
             language: env.map(|e| e.language.clone()),
+            on_message: None,
+            init_script: None,
         };
         let shared = self
             .app_env

@@ -53,7 +53,7 @@ export const STEP_OPTIONS: { value: StepType; label: string }[] = [
   { value: "action.take", label: "Take" },
   { value: "action.clear", label: "Clear layer" },
   { value: "action.clearScreen", label: "Clear screen" },
-  { value: "action.clearAll", label: "Clear all screens" },
+  { value: "action.clearAll", label: "Clear every screen" },
   { value: "action.setFields", label: "Set fields" },
   { value: "action.setTimer", label: "Set timer" },
   { value: "action.stepSource", label: "Step source" },

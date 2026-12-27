@@ -264,6 +264,7 @@ fn template_video_hub(video: &str) -> LiveHub {
     l.id = "tpl".into();
     l.content.media = None;
     l.content.template = Arc::new(TemplateDef {
+        template_id: None,
         html: "<div><video data-bind-src=\"clip\"></video>{{title}}</div>".into(),
         css: String::new(),
         fields: vec![

@@ -20,8 +20,8 @@ export interface LiveThumbsOptions {
   order: () => readonly string[];
   /** The output server runs (no server: nothing to load). */
   running: () => boolean;
-  /** Most live iframes at once. */
-  cap?: number;
+  /** Most live iframes at once (a function when it changes, e.g. Control's grid in Studio mode). */
+  cap?: number | (() => number);
   /** A screen that counts first for the cap (if it is visible), e.g. the selected one. */
   first?: () => string | null;
 }
@@ -54,7 +54,8 @@ export class LiveThumbs {
     const order = this.#opts.order();
     const first = this.#opts.first?.() ?? null;
     const ordered = first && order.includes(first) ? [first, ...order.filter((id) => id !== first)] : order;
-    return pickLive([...ordered], this.visible, this.#opts.cap ?? MAX_LIVE_THUMBNAILS);
+    const cap = this.#opts.cap;
+    return pickLive([...ordered], this.visible, (typeof cap === "function" ? cap() : cap) ?? MAX_LIVE_THUMBNAILS);
   });
 
   constructor(opts: LiveThumbsOptions) {

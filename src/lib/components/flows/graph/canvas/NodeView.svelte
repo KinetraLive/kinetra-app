@@ -274,7 +274,7 @@
   }
   .port :global(.h.data::after) {
     border: 2px solid var(--text-muted);
-    border-radius: 50%;
+    border-radius: var(--r-dot);
     background: var(--surface-2);
   }
   .port :global(.h.can::after) {

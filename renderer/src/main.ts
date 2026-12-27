@@ -5,6 +5,7 @@
 // key and dual (fill + key) from one connection. `?mute=1` (the app's own previews) is forwarded
 // to the WebSocket: such a connection never counts toward media readiness. `?cap=1` (an NDI
 // output's capture page) is forwarded too: it counts for readiness but not as an OBS-style viewer.
+// An output window sends `&out=1`: on air, but not one of the screen's browser sources.
 import { App } from "./app";
 import { connect } from "./connection";
 import { setPreview, useWebImages } from "./layer";
@@ -32,9 +33,11 @@ function start() {
   const pv = isPreview(location.pathname);
   setPreview(pv);
   useWebImages();
+  // Kinetra renders a graphic frame by frame (render jobs): its own chunk, no WebSocket.
+  if (q.get("render") == "1") return void import("./render").then((r) => r.render(), console.warn);
   const go = (h: (m: ServerMsg) => void) =>
     id
-      ? connect(wsUrl(location, id, pv) + (q.get("mute") == "1" ? "&mute=1" : q.get("cap") == "1" ? "&cap=1" : ""), h, {
+      ? connect(wsUrl(location, id, pv) + (q.get("mute") == "1" ? "&mute=1" : q.get("cap") == "1" ? "&cap=1" : q.has("output") ? "&out=1" : ""), h, {
           onStatus: (s) => show(s, s === "connected" ? "#15803d" : "#6b7280"),
         })
       : (console.warn("renderer: no screen id in the URL"), show("no screen id", "#b45309"));

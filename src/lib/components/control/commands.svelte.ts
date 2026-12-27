@@ -6,10 +6,11 @@
 //                                      action instead (the row shows this key).
 //   cue.go:<flowId>                    GO a cue (run again = restart or ignored, per flow); its key
 //                                      is the cue's hotkey ("flow/<flowId>")
-//   live.panic                         PANIC, Shift+Escape (works while typing; the palette asks
-//                                      for a second Enter)
-//   live.clearAll                      Clear all screens (animated out; a second Enter)
-// Live commands ignore key repeats and, except PANIC, never fire while typing. Nothing fires while
+//   live.panic                         Clear all (was PANIC): every screen off air at once, no
+//                                      animation; Shift+Escape (works while typing; the palette
+//                                      asks for a second Enter; "panic" still finds it)
+//   live.clearAll                      Clear every screen (animated out; a second Enter)
+// Live commands ignore key repeats and, except Clear all, never fire while typing. Nothing fires while
 // "Set hotkey" waits for a key. Re-registered only when the layers, cues or their names change
 // (not on every live update: titles read the live state when shown).
 //
@@ -25,7 +26,7 @@
 //   media.pause:<s>/<l>    Pause {layer}       a media layer playing
 //   media.stop:<s>/<l>     Stop {layer}        a media layer not stopped
 // Layers of the other screens say which screen: "Take {layer} ({screen})". Single-layer actions
-// and Clear {screen} run at once; only Clear all and PANIC ask for a second Enter.
+// and Clear {screen} run at once; only Clear every screen and Clear all ask for a second Enter.
 
 import { untrack } from "svelte";
 import { provideContext, registerCommands, registerProvider, type Command, type CommandContext, type CommandProvider } from "$lib/commands/registry.svelte";
@@ -45,7 +46,8 @@ export function controlCommands(ctl: ControlCtl, layers: readonly LayerRef[], cu
   const out: Command[] = [
     {
       id: "live.panic",
-      title: "Panic: cut everything off air",
+      title: "Clear all: cut everything off air at once",
+      keywords: ["panic"],
       section: "live",
       keyScope: "control",
       defaultKeys: PANIC_KEYS,
@@ -56,7 +58,7 @@ export function controlCommands(ctl: ControlCtl, layers: readonly LayerRef[], cu
     },
     {
       id: "live.clearAll",
-      title: "Clear all screens",
+      title: "Clear every screen",
       section: "live",
       keyScope: "control",
       live: true,

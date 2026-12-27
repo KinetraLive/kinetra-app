@@ -1,17 +1,25 @@
 <!--
   Control: the operator view. Full width, pro-tool density.
-    toolbar   view, columns, screens shown, live edit, Clear screen, Automation off, PANIC (ControlToolbar)
+    toolbar   view, columns, screens shown, live edit, Automation, Clear screen + its menu (Clear every screen, Clear all) (ControlToolbar)
     outputs   display outputs showing and their warnings (a lazy chunk, only while outputs exist)
     main      grid view: live tiles of the visible screens (≤ 6 iframes, the selected one first);
-              single view: a screen list and ONE large LivePreview of the selected screen
-    right     the selected screen, in operator terms: LAYERS (TAKE / CLEAR, fields, timers, hotkeys)
-              and its sources strip (Prev / Next, auto-advance); CUES aimed at it (Run / Stop,
-              hotkeys; "Show all cues" for the whole project); AUTOMATION (a lazy chunk: one row
+              single view: the selected screen's Program alone (ProgramMonitor; the screen tabs
+              are in the toolbar)
+  Design B: the toolbar, the stage and the side panel are cards on the canvas, --card-gap apart.
+    strip     under the stage / the grid (ControlStrip): CUES aimed at the selected screen (Run /
+              Stop, hotkeys; "Show all cues" for the whole project) and its sources card (rows,
+              Prev / Next, auto-advance). As tall as its content (one line without cues), up to
+              40 % of the column, then its lists scroll; the stage or the screen cards take the
+              rest and scale their monitors to it. The divider above it (StripDivider) sets a
+              height instead (double-click: fit again), and the Cues header collapses it to its
+              headers; both are this computer's (prefs.controlStrip). The stage keeps ≥ 240 px.
+    right     the selected screen, in operator terms: LAYERS (TAKE / CLEAR, fields, timers, hotkeys);
+              AUTOMATION (a lazy chunk: one row
               per installed recipe of this screen with its operator panel and rules, the screen's
               other rules, and the recipes that need attention); "Manage in Flows →" at the bottom
 
   Hotkeys (this page only): F1–F12 (+Shift) toggle the mapped layer or run the mapped cue (again =
-  restart, or ignored, per flow), Shift+Escape is PANIC; layer and cue keys are ignored while typing
+  restart, or ignored, per flow), Shift+Escape is Clear all; layer and cue keys are ignored while typing
   and on repeat. They are commands registered while the page is mounted (control/commands.svelte.ts:
   "live.toggle:<screen>/<layer>", "cue.go:<flow>", "live.panic", key scope "control"), run by the
   shell's keydown through the binding table. The page provides the command context's screen and
@@ -19,10 +27,9 @@
   auto-advance settings popover are lazy chunks.
 
   Studio mode (Preview / Program, ControlCtl.studio): the single view becomes the studio stage (a
-  lazy chunk: a screen picker and a multiview, Preview and Program sized to the stage with TAKE /
-  transition / T-bar between them; the screen list and side panel narrow to make room);
-  layer rows cue layers into Preview; grid tiles say "Preview pending"; Space / Enter take the
-  selected screen's Preview; turning it off with a pending Preview asks Take / Keep / Discard (a
+  lazy chunk: Preview and Program sized to the stage with TAKE / transition / CUT / T-bar between
+  them; the side panel narrows to make room); layer rows cue layers into Preview; grid cards show the Preview
+  beside the Program (live on the selected card) and a small TAKE while there is something to take; Ctrl+Enter takes the selected screen's Preview; turning it off with a pending Preview asks Take / Keep / Discard (a
   lazy dialog).
 
   The right panel is resizable: a divider between stage and panel (PanelDivider: drag, or ← / →,
@@ -39,7 +46,7 @@
    *  frame instead of pushing the page down a moment later. */
   const outputsStrip = $state<{ C: typeof import("$lib/components/control/OutputsStrip.svelte").default | null }>({ C: null });
   /** The outdated-browser notice (a lazy chunk), kept once loaded. */
-  const outdatedNotice = $state<{ C: typeof import("$lib/components/server/OutdatedBrowsers.svelte").default | null }>({ C: null });
+  const outdatedNotice = $state<{ C: typeof import("$lib/components/output-server/OutdatedBrowsers.svelte").default | null }>({ C: null });
 </script>
 
 <script lang="ts">
@@ -47,14 +54,13 @@
   import Monitor from "lucide-svelte/icons/monitor";
   import Plus from "lucide-svelte/icons/plus";
   import Button from "$lib/components/Button.svelte";
-  import LivePreview from "$lib/components/LivePreview.svelte";
   import ControlGrid from "$lib/components/control/ControlGrid.svelte";
   import ControlLayers from "$lib/components/control/ControlLayers.svelte";
   import ControlToolbar from "$lib/components/control/ControlToolbar.svelte";
-  import CuesStrip from "$lib/components/control/CuesStrip.svelte";
+  import ControlStrip from "$lib/components/control/ControlStrip.svelte";
   import { lazy } from "$lib/components/control/LayerRow.svelte";
   import LazyStrip from "$lib/components/control/LazyStrip.svelte";
-  import ScreenList from "$lib/components/control/ScreenList.svelte";
+  import ProgramMonitor from "$lib/components/control/ProgramMonitor.svelte";
   import { ControlCtl } from "$lib/components/control/control.svelte";
   import { loadAutomation } from "$lib/components/control/strips";
   import { cueLabel } from "$lib/components/flows/flows.svelte";
@@ -64,11 +70,13 @@
   import { provideContext, registerCommands } from "$lib/commands/registry.svelte";
   import { live } from "$lib/stores/live.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
-  import { outdatedOf } from "$lib/components/server/outdated";
-  import { screenUrl, server } from "$lib/stores/server.svelte";
+  import { outdatedOf } from "$lib/components/output-server/outdated";
+  import { server } from "$lib/stores/output-server.svelte";
 
   // The panel divider is its own chunk (requested at once; a plain line shows until it arrives).
   const dividerChunk = import("$lib/components/control/PanelDivider.svelte");
+  // So is the strip's divider (a plain gap until it arrives).
+  const stripDividerChunk = import("$lib/components/control/StripDivider.svelte");
 
   const ctl = new ControlCtl();
   const newScreen = new NewScreenLauncher();
@@ -91,6 +99,30 @@
   }
   const studio = ctl.studio;
 
+  // The strip under the stage: its height and collapse, this computer's (prefs.controlStrip).
+  let column: HTMLDivElement | undefined = $state();
+  let stripEl: HTMLElement | undefined = $state();
+  const strip = $derived(prefs.value?.controlStrip ?? {});
+  const stripHeight = $derived(strip.height ?? null);
+  const folded = $derived(!!strip.collapsed);
+
+  async function saveStrip(next: { height?: number; collapsed?: boolean }) {
+    const p = prefs.value;
+    if (!p) return;
+    const controlStrip = { ...(next.height !== undefined && { height: next.height }), ...(next.collapsed && { collapsed: true }) };
+    try {
+      await prefs.update({ ...p, controlStrip: Object.keys(controlStrip).length ? controlStrip : undefined });
+    } catch {
+      // The store rolled back and said so; the stored height shows again.
+    }
+    const saved = prefs.value?.controlStrip?.height;
+    if (saved) column?.style.setProperty("--strip-h", `${saved}px`);
+    else column?.style.removeProperty("--strip-h");
+  }
+  const commitStrip = (height: number | null) => void saveStrip(height === null ? {} : { height });
+  const foldStrip = (collapsed: boolean) =>
+    void saveStrip({ ...(stripHeight !== null && { height: stripHeight }), collapsed });
+
   // The outputs strip's chunk, requested once this machine has outputs.
   $effect(() => {
     if (!prefs.value?.outputs?.length || outputsStrip.C) return;
@@ -104,7 +136,7 @@
   const outdated = $derived(outdatedOf(server.status));
   $effect(() => {
     if (!outdated.length || outdatedNotice.C) return;
-    void import("$lib/components/server/OutdatedBrowsers.svelte").then(
+    void import("$lib/components/output-server/OutdatedBrowsers.svelte").then(
       (m) => (outdatedNotice.C = m.default),
       () => {},
     );
@@ -145,16 +177,23 @@
     const ui = studio.ui;
     if (studio.on && ui) return ui.registerStudioCommands(ctl);
   });
-  const pending = $derived.by(() => {
-    const views = studio.on ? studio.ui?.previews.views : undefined;
-    return new Set(views ? [...views.values()].filter((v) => v.cues.length > 0).map((v) => v.screenId) : []);
-  });
 </script>
+
+{#snippet stripDivider()}
+  {#if folded}
+    <div class="sgap"></div>
+  {:else}
+    {#await stripDividerChunk}
+      <div class="sgap"></div>
+    {:then { default: StripDivider }}
+      <StripDivider target={column} strip={stripEl} height={stripHeight} oncommit={commitStrip} />
+    {/await}
+  {/if}
+{/snippet}
 
 <svelte:head><title>Control · Kinetra</title></svelte:head>
 <svelte:window onkeydown={ctl.keydown} />
 
-{#snippet stopped()}Server not running{/snippet}
 
 <div class="control">
   <ControlToolbar {ctl} />
@@ -199,37 +238,44 @@
       style:--panel-w={panelWidth ? `${panelWidth}px` : undefined}
     >
       {#if ctl.ui.view === "grid"}
-        <div class="main scroll">
+        <div
+          class="main grid"
+          class:folded
+          bind:this={column}
+          style:--strip-h={stripHeight ? `${stripHeight}px` : undefined}
+        >
+          <div class="tiles scroll">
           <ControlGrid
             screens={ctl.visible}
             columns={ctl.ui.gridColumns}
             selectedId={ctl.selectedId}
             status={server.status}
-            {pending}
+            studio={studio.on ? studio.ui : null}
+            {ctl}
             onselect={ctl.select}
             onclear={ctl.clearScreen}
           />
+          </div>
+          {@render stripDivider()}
+          <ControlStrip {ctl} collapsed={folded} oncollapse={foldStrip} bind:el={stripEl} />
         </div>
       {:else}
-        <div class="main single" class:studio={studio.on}>
-          {#if !studio.on}
-            <nav class="list scroll" aria-label="Screens">
-              <ScreenList screens={ctl.visible} selectedId={ctl.selectedId} onselect={ctl.select} />
-            </nav>
-          {/if}
+        <div
+          class="main single"
+          class:studio={studio.on}
+          class:folded
+          bind:this={column}
+          style:--strip-h={stripHeight ? `${stripHeight}px` : undefined}
+        >
           <div class="stage scroll">
             {#if sel && studio.on}
               {#if studio.ui}<studio.ui.StudioStage {ctl} view={sel} />{/if}
             {:else if sel}
-              <LivePreview
-                src={screenUrl(server.status, sel.screen.id)}
-                title="{sel.screen.name} preview"
-                width={sel.screen.width}
-                height={sel.screen.height}
-                children={server.status?.state === "running" ? undefined : stopped}
-              />
+              <ProgramMonitor view={sel} />
             {/if}
           </div>
+          {@render stripDivider()}
+          <ControlStrip {ctl} collapsed={folded} oncollapse={foldStrip} bind:el={stripEl} />
         </div>
       {/if}
       {#await dividerChunk}
@@ -248,7 +294,6 @@
         onkeydown={(e) => lazy.body?.sideMenu(e, ctl)}
       >
         {#if sel}<ControlLayers {ctl} view={sel} />{/if}
-        <CuesStrip {ctl} />
         <LazyStrip label="Automation" load={loadAutomation} {ctl} />
         <a class="manage advanced-only" href="/flows">Manage in Flows →</a>
       </aside>
@@ -277,8 +322,10 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
+    gap: var(--card-gap);
     height: calc(100dvh - var(--topbar-h));
     min-width: 0;
+    padding: 0 var(--s-4) var(--s-4) 0;
   }
   .center {
     display: grid;
@@ -290,53 +337,72 @@
     display: grid;
     flex: 1;
     /* The panel: dragged (--panel-w, always leaving the stage 320px) or the default. */
-    grid-template-columns: minmax(0, 1fr) 1px var(--panel-w-or, minmax(20rem, 28rem));
+    grid-template-columns: minmax(0, 1fr) var(--card-gap) var(--panel-w-or, minmax(20rem, 28rem));
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
   .body[style*="--panel-w"] {
-    --panel-w-or: min(var(--panel-w), calc(100cqw - 321px));
+    --panel-w-or: min(var(--panel-w), calc(100cqw - 320px - var(--card-gap) - var(--s-4)));
   }
   .scroll {
     min-height: 0;
     overflow: auto;
   }
+  /* The grid's tiles are cards of their own, on the canvas. */
   .main {
     min-width: 0;
-    padding: var(--s-3);
   }
-  .single {
-    display: grid;
-    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
-    padding: 0;
+  /* The strip under the stage (or the grid) is as tall as its content, up to 40 % of the column
+     (or the dragged --strip-h, always leaving the stage 240 px; collapsed: its headers); the
+     stage or the tiles take the rest. The divider (or a plain gap) sits between them. */
+  .single,
+  .grid {
+    /* The monitors' picture height: the stage's content box (a size container) less a monitor's
+       header and its gap (ProgramMonitor, StudioStage). Resolved where it's used. */
+    --mon-h: max(120px, calc(100cqh - 44px));
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
-  /* Studio mode: two outputs side by side need the width. */
-  .single.studio {
-    grid-template-columns: minmax(0, 1fr);
+  .single > .stage,
+  .grid > .tiles {
+    flex: 1 1 0;
+    min-height: 0;
+    /* ControlGrid's --rowh and the monitors' --mon-h size to this box. */
+    container-type: size;
+  }
+  .single > :global(.cstrip),
+  .grid > :global(.cstrip) {
+    flex: none;
+    max-height: 40%;
+  }
+  .main[style*="--strip-h"] > :global(.cstrip) {
+    height: clamp(48px, var(--strip-h), calc(100% - 240px - var(--card-gap)));
+    max-height: none;
+  }
+  .main.folded > :global(.cstrip) {
+    height: auto;
+    max-height: none;
+  }
+  .sgap {
+    flex: none;
+    height: var(--card-gap);
   }
   .body.studio {
-    grid-template-columns: minmax(0, 1fr) 1px var(--panel-w-or, minmax(20rem, 24rem));
+    grid-template-columns: minmax(0, 1fr) var(--card-gap) var(--panel-w-or, minmax(20rem, 24rem));
   }
-  .single.studio .stage {
-    padding: var(--s-3);
-  }
-  .list {
-    border-right: 1px solid var(--line);
+  .stage,
+  .side {
+    min-width: 0;
+    border-radius: var(--r-panel);
     background: var(--surface-1);
   }
   .stage {
     padding: var(--s-4);
   }
-  .line {
-    background: var(--line);
-  }
-  .side {
-    min-width: 0;
-    background: var(--surface-1);
-  }
   .manage {
     display: block;
-    padding: var(--s-2) var(--s-3) var(--s-4);
-    border-top: 1px solid var(--line);
+    padding: var(--s-2) var(--s-4) var(--s-4);
     color: var(--accent-text);
     font-size: var(--fs-sm);
   }
@@ -348,12 +414,31 @@
     .body.studio {
       grid-template-columns: minmax(0, 1fr);
     }
+    .body {
+      gap: var(--card-gap);
+    }
     .body > :global(.divider),
     .line {
       display: none;
     }
-    .side {
-      border-top: 1px solid var(--line);
+    /* Stacked, the page scrolls: the cards and monitors size to the window instead, and the
+       strip to its content (no divider). */
+    .single,
+    .grid {
+      --mon-h: max(120px, calc(100dvh - var(--topbar-h) - 312px));
+      gap: var(--card-gap);
+    }
+    .single > .stage,
+    .grid > .tiles {
+      flex: none;
+      container-type: normal;
+    }
+    .main > :global(.sdivider),
+    .sgap {
+      display: none;
+    }
+    .main[style*="--strip-h"] > :global(.cstrip) {
+      height: auto;
     }
   }
 </style>

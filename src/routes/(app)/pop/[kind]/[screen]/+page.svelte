@@ -29,7 +29,7 @@
   import { panelTitle, PANEL_NAMES } from "$lib/components/shell/popout";
   import { popTitle } from "$lib/components/shell/pop-title.svelte";
   import { live } from "$lib/stores/live.svelte";
-  import { screenUrl, server } from "$lib/stores/server.svelte";
+  import { screenUrl, server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { PopPanel } from "$lib/types";
   import { windowLabel } from "$lib/window-kind";
@@ -156,6 +156,7 @@
     <SourcesStrip
       sources={ctl.screenSources}
       onstep={ctl.step}
+      onjump={(id, index) => ctl.stepTo(id, { to: "index", index })}
       autoOf={(s) => ctl.autoOf(s)}
       onauto={ctl.setAutoOn}
       onautosettings={ctl.setAutoSettings}

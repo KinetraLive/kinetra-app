@@ -189,7 +189,7 @@
           onchange={(on) => saveProjectSettings({ remotePreview: on })}
         />
       </SettingsRow>
-      <SettingsRow label="Preview streams" description="Each one uses about 100 MB of memory." for="pref-remote-streams">
+      <SettingsRow label="Preview streams" description="Each one uses about 100 MB of memory." keep for="pref-remote-streams">
         <Select id="pref-remote-streams" bind:value={streams} options={STREAMS} onchange={saveStreams} />
       </SettingsRow>
     {/if}

@@ -523,9 +523,13 @@ fn welcome_names_the_app_and_features() {
     assert_eq!(w["project"]["name"], "Nordlys Live");
     assert_eq!(
         w["features"],
-        json!(["studio_take", "automation", "timer", "run_flow"])
+        json!(["studio_take", "automation", "timer", "run_flow", "as_run"])
     );
     assert!(w["now"].as_u64().unwrap() > 0);
+    // The as-run stream's run id and the project id, so a client can match what it recorded.
+    assert_eq!(w["run_id"], e.st.live().as_run().run_id());
+    assert!(w["project"]["id"].as_str().is_some_and(|id| !id.is_empty()));
+    assert!(w["outputs"].is_array());
 }
 
 #[test]

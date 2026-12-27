@@ -240,6 +240,8 @@ pub enum OutputType {
     Window,
     /// An NDI output with a receiver.
     Ndi,
+    /// A DeckLink (SDI / HDMI) output playing.
+    Sdi,
     /// OBS / vMix (a counted Program renderer).
     BrowserSource,
 }
@@ -249,6 +251,7 @@ impl OutputType {
         match self {
             OutputType::Window => "window",
             OutputType::Ndi => "ndi",
+            OutputType::Sdi => "sdi",
             OutputType::BrowserSource => "browser_source",
         }
     }
@@ -898,10 +901,12 @@ impl AppState {
     }
 
     fn tel_output_type(&self) -> Option<OutputType> {
-        let (window, ndi) = self.outputs_on_air_kinds();
-        if ndi {
+        let kinds = self.outputs_on_air_kinds();
+        if kinds.ndi {
             Some(OutputType::Ndi)
-        } else if window {
+        } else if kinds.sdi {
+            Some(OutputType::Sdi)
+        } else if kinds.window {
             Some(OutputType::Window)
         } else if self.live().program_renderers() > 0 {
             Some(OutputType::BrowserSource)

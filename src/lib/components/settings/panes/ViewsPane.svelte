@@ -5,6 +5,9 @@
   page. No props.
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const NONE_HELP = "Arrange your windows, then choose View › Views › Save view… in the main window.";
   import { toAppError } from "$lib/api";
   import { openView } from "$lib/api/popouts";
   import Button from "$lib/components/Button.svelte";
@@ -54,7 +57,8 @@
 
 <SettingsSection title="Views">
   {#if views.list.length === 0}
-    <p class="empty">Arrange your windows, then choose View › Views › Save view… in the main window.</p>
+    <p class="empty">No saved views.<HelpTip text={NONE_HELP} /></p>
+    <Hint text={NONE_HELP} />
   {:else}
     <ul class="list" aria-label="Saved views">
       {#each views.list as v (v.id)}

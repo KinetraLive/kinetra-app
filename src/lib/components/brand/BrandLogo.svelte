@@ -3,7 +3,7 @@
   the top one in the brand accent) and the "kinetra" wordmark (Syne 700, outlined: no font). Two
   images, one per theme ("for dark bg" on the dark theme, "for light bg" on the light one), chosen
   by CSS from <html data-theme>, so a theme switch never reloads anything. Canary builds add the
-  CANARY badge after the wordmark (`$channel-badge`, chosen at build time in svelte.config.js;
+  CANARY badge after the wordmark (`$channel-badge`, chosen at build time in kit.config.js;
   stable builds get an empty component and carry no canary text or styles).
 
   Props:

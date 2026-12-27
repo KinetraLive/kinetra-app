@@ -1,6 +1,6 @@
 <!--
   ActionForm: the inspector's config form for action nodes (lazy chunk). Take (optionally for N s),
-  Clear layer, Clear screen, Clear all screens, Set fields (field + value pairs; a wired ● input
+  Clear layer, Clear screen, Clear every screen, Set fields (field + value pairs; a wired ● input
   replaces its value), Set timer, Step source, Pause/Resume source, Schedule action (the item:
   NOW, UP NEXT, a chosen one or the wired ● item), Set variant (layer, its template's variants,
   transition), Take preview (screen, transition: the project default or a given one), Run flow (any other flow; with none, the

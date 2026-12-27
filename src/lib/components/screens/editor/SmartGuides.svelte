@@ -90,7 +90,7 @@
   }
   .label {
     padding: 0 3px;
-    border-radius: 3px;
+    border-radius: var(--r-sm);
     background: var(--accent);
     color: var(--accent-ink);
     font-size: var(--fs-xs);

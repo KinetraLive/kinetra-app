@@ -8,6 +8,10 @@
   Home/End move; Escape closes and refocuses the button; Tab closes. A press outside closes it (the
   window listener exists only while open).
 
+  The list opens in the browser's top layer next to its button (`floating`), so the scrolling
+  inspector or a side panel never clips it; it lines up with the button's edge per `align` and
+  moves or flips to stay inside the window.
+
   Props:
     label: string          accessible name of the button (it should contain `text`) and of the menu
     text?: string          visible button text (omit for an icon-only button)
@@ -31,6 +35,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import ChevronDown from "lucide-svelte/icons/chevron-down";
+  import { floating } from "$lib/components/floating";
 
   let {
     label,
@@ -136,16 +141,16 @@
   {#if open}
     <div
       class="menu"
-      class:end={align === "end"}
       id="{uid}-menu"
       role="menu"
       tabindex="-1"
       aria-label={label}
       bind:this={menu}
       onkeydown={onMenuKey}
+      {@attach floating(() => button, { align })}
     >
       {#each shown as item (item.id)}
-        <button type="button" class="item vf" role="menuitem" tabindex="-1" disabled={item.disabled} onclick={() => pick(item)}>
+        <button type="button" class="item vf" role="menuitem" tabindex="-1" title={item.label} disabled={item.disabled} onclick={() => pick(item)}>
           <span class="name">{item.label}</span>
           {#if item.meta}<span class="meta mono">{item.meta}</span>{/if}
         </button>
@@ -157,6 +162,10 @@
 </div>
 
 <style>
+  .meta {
+    flex: none;
+    white-space: nowrap;
+  }
   .wrap {
     position: relative;
     display: inline-flex;
@@ -193,15 +202,17 @@
     color: var(--text-muted);
   }
   .menu {
-    position: absolute;
+    /* In the top layer (floating): reset the popover defaults; placed with fixed coordinates. */
+    position: fixed;
+    inset: auto;
     z-index: 20;
-    top: calc(100% + var(--s-1));
-    left: 0;
+    margin: 0;
+    border: 0;
     display: flex;
     flex-direction: column;
     width: max-content;
     min-width: 14rem;
-    max-width: 24rem;
+    max-width: min(480px, calc(100vw - 16px));
     max-height: 22rem;
     overflow: auto;
     padding: var(--s-1);
@@ -210,16 +221,12 @@
     box-shadow: inset 0 0 0 1px var(--line-strong);
     outline: none;
   }
-  .menu.end {
-    left: auto;
-    right: 0;
-  }
   .item {
     display: flex;
     align-items: center;
     gap: var(--s-2);
     min-height: var(--row-h);
-    padding: 0 var(--s-2);
+    padding: var(--s-1) var(--s-2);
     border-radius: var(--r-control);
     color: var(--text);
     text-align: left;
@@ -232,12 +239,17 @@
     opacity: 0.5;
     cursor: default;
   }
+  /* Long labels wrap to two lines, then end in an ellipsis (never cut at the start); the full
+     text is the item's tooltip. */
   .name {
     flex: 1;
     min-width: 0;
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .meta,
   .empty {

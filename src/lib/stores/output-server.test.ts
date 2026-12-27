@@ -12,7 +12,7 @@ vi.mock("$lib/api", () => api);
 // Domain modules share the same mock functions (the split only changes where they are imported from).
 vi.mock("$lib/api/live", () => api);
 
-import { lanScreenUrl, screenUrl, server, statusText } from "./server.svelte";
+import { lanScreenUrl, screenUrl, server, statusText } from "./output-server.svelte";
 
 const running: ServerStatus = {
   state: "running",

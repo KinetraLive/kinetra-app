@@ -601,7 +601,7 @@
   }
 
   .box {
-    --vf-radius: 0px;
+    --vf-radius: 0;
     position: absolute;
     top: 0;
     left: 0;
@@ -660,7 +660,7 @@
     position: absolute;
     width: 9px;
     height: 9px;
-    border-radius: 2px;
+    border-radius: var(--r-sm);
     background: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent-ink);
     transform: translate(-50%, -50%);
@@ -705,7 +705,7 @@
     left: 0;
     z-index: 4;
     padding: 0 var(--s-1);
-    border-radius: 3px;
+    border-radius: var(--r-sm);
     background: var(--surface-1);
     box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text);

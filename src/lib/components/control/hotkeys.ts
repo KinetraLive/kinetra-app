@@ -8,7 +8,7 @@
 // resolves them through the binding table ($lib/commands/bindings.svelte.ts). Their keys live in
 // `UiState.control.hotkeys`: "<screenId>/<layerId>" or "flow/<flowId>" (screen ids are 10
 // characters, so "flow" is never one); a leftover "macro/<id>" is treated as "flow/<id>". Combos are
-// F1–F12, optionally with Shift ("Shift+F3"), one target per combo. Shift+Escape is PANIC.
+// F1–F12, optionally with Shift ("Shift+F3"), one target per combo. Shift+Escape is Clear all (was PANIC).
 // In Studio mode a layer key cues the layer in or out of Preview instead; taking the Preview is
 // a registry command (Ctrl+Enter, Ctrl+Shift+Enter for a cut: the studio chunk's ui.svelte.ts).
 
@@ -22,7 +22,7 @@ export {
 } from "$lib/commands/bindings.svelte";
 import { FLOW_KEY_PREFIX, LEGACY_KEY_PREFIX, splitHotkeyKey } from "$lib/commands/bindings.svelte";
 
-/** PANIC's default keys: the command's `defaultKeys` (./commands.svelte.ts, a lazy chunk) and the
+/** Clear all's (live.panic) default keys: the command's `defaultKeys` (./commands.svelte.ts, a lazy chunk) and the
  *  toolbar's key label before that chunk arrives. */
 export const PANIC_KEYS: readonly string[] = ["Shift+Escape"];
 

@@ -181,7 +181,7 @@ describe("summaries", () => {
     expect(t({ type: "action.take", config: { ...L, forMs: 60_000 } })).toBe("Take Now & Next for 1 min");
     expect(t({ type: "action.clear", config: { screenId: "s1", layerId: "x" } })).toBe("Clear a missing layer");
     expect(t({ type: "action.clearScreen", config: { screenId: "s1" } })).toBe("Clear Main");
-    expect(t({ type: "action.clearAll", config: {} })).toBe("Clear all screens");
+    expect(t({ type: "action.clearAll", config: {} })).toBe("Clear every screen");
     expect(t({ type: "action.setFields", config: { ...L, fields: { title: "Hi" } } })).toBe("Set title of Now & Next");
     expect(t({ type: "action.setTimer", config: { ...L, key: "left", action: { action: "start" } } })).toBe(
       "Start the timer of Now & Next",

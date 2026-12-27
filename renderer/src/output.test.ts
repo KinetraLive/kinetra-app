@@ -37,6 +37,8 @@ describe("parseOutput", () => {
     expect(parseOutput(q("output=o1&bg=00B140&mode=fill"))).toEqual({ bg: "#00b140", key: false, dual: "" });
     expect(parseOutput(q("output=o1&bg=000000&mode=key"))).toEqual({ bg: "#000000", key: true, dual: "" });
     expect(parseOutput(q("output=o1&bg=123abc&mode=fill&dual=h"))).toEqual({ bg: "#123abc", key: false, dual: "h" });
+    // A DeckLink capture: transparent around the letterboxed screen (the card keys it).
+    expect(parseOutput(q("output=o1&bg=none&cap=1"))).toEqual({ bg: "transparent", key: false, dual: "" });
     expect(parseOutput(q("output=o1&dual=v")).dual).toBe("v");
     expect(parseOutput(q("output=o1&dual=hr")).dual).toBe("hr");
     expect(parseOutput(q("output=o1&dual=vr")).dual).toBe("vr");

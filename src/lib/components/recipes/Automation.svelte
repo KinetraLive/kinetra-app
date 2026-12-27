@@ -14,13 +14,16 @@
                message once, with the rules it affects), its rules (FlowList) and New rule
                (owned by it, aimed at its screen and source)
     other      "Other rules": the screen's own rules (not of any automation, not cues), same shape
-    empty      "Nothing runs on its own here." with Add automation… and New rule
+    empty      "No automation yet." (the explanation as a hint / "?") with Add automation… and New rule
 
   Collapsed rows unmount (no clock, no listeners); which rows are open is kept for the session.
 
   Props: AutomationProps (./lazy.ts)
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const AUTO_HELP = "Rules put graphics on and off air on their own.";
   import type { Component } from "svelte";
   import ChevronRight from "lucide-svelte/icons/chevron-right";
   import Ellipsis from "lucide-svelte/icons/ellipsis";
@@ -346,7 +349,8 @@
 
 {#if empty}
   <div class="empty">
-    <p>Nothing runs on its own here.</p>
+    <p>No automation yet.<HelpTip text={AUTO_HELP} /></p>
+    <Hint text={AUTO_HELP} />
     <span class="acts">
       <Button size="sm" variant="primary" onclick={openGallery}>Add automation…</Button>
       <Button size="sm" variant="ghost" onclick={() => newRule(null)}>New rule</Button>

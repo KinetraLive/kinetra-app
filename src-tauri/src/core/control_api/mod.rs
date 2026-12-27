@@ -212,6 +212,8 @@ impl AppState {
     /// (shared with remote control) calls [`AppState::control_api_touch`].
     pub(crate) fn control_api_init(&self) {
         self.add_project_observer(Arc::new(Observer(self.downgrade())));
+        // The as-run stream records while the API is on (one atomic load per change otherwise).
+        self.live().set_as_run(self.control_api_enabled());
     }
 
     /// Something clients see may have changed: wakes the feed (never blocks; one atomic load
@@ -250,6 +252,7 @@ impl AppState {
 
     /// `set_prefs` saw `controlApi` change (Preferences, a settings import, a reset).
     pub(crate) fn control_api_prefs_changed(&self, enabled: bool) {
+        self.live().set_as_run(enabled);
         if !enabled {
             self.control_api_kick_all(close::TURNED_OFF);
         }
@@ -443,6 +446,8 @@ impl AppState {
         if switched {
             self.control_api_kick_all(close::GOING_AWAY);
         }
+        // Browser sources are listed while a project is open.
+        self.as_run_outputs_refresh();
     }
 
     pub fn control_api_view(&self) -> ControlApiView {
@@ -480,9 +485,50 @@ impl AppState {
             "version": env!("CARGO_PKG_VERSION"),
             "channel": if CANARY_BUILD { "canary" } else { "stable" },
             "now": now_epoch_ms(),
-            "project": {"name": self.current_project().map(|p| p.name).unwrap_or_default()},
-            "features": FEATURES,
+            "project": self.control_api_project(),
+            "features": self.control_api_features(),
+            "run_id": self.live().as_run().run_id(),
+            "outputs": self.live().as_run().outputs(),
         })
+    }
+
+    /// `features` of `welcome`: [`FEATURES`], and `render` where this computer can render.
+    pub fn control_api_features(&self) -> Vec<&'static str> {
+        let mut f = FEATURES.to_vec();
+        if self.render_available() {
+            f.push("render");
+        }
+        f
+    }
+
+    /// `project` of `welcome` and `subscribed`: the open project's name and its id (the cloud
+    /// projects' `app_project_id`; written in every build, a copied folder gets its own).
+    fn control_api_project(&self) -> Value {
+        json!({
+            "name": self.current_project().map(|p| p.name).unwrap_or_default(),
+            "id": self.project_cloud_id().and_then(|(_, id)| id),
+        })
+    }
+
+    /// `subscribe` to the as-run stream: the `subscribed` message and what follows it (the
+    /// missed messages, then the live ones).
+    pub fn control_api_subscribe(
+        &self,
+        since: Option<&crate::core::as_run::Since>,
+    ) -> (String, crate::core::as_run::Subscription) {
+        let asrun = self.live().as_run();
+        let sub = asrun.subscribe(since);
+        let msg = json!({
+            "t": "subscribed",
+            "stream": "as_run",
+            "next": sub.next,
+            "gap": sub.gap,
+            "project": self.control_api_project(),
+            "run_id": asrun.run_id(),
+            "outputs": sub.outputs,
+            "on_air": sub.on_air,
+        });
+        (msg.to_string(), sub)
     }
 
     /// Runs one command (WebSocket or REST) against `tree` (an attached client's current tree)
@@ -495,6 +541,7 @@ impl AppState {
         action: &str,
         args: &Value,
     ) -> Result<(), Refused> {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Api);
         if !self.control_api_enabled() {
             return Err(Refused {
                 code: "disabled",

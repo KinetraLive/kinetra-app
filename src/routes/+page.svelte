@@ -15,6 +15,7 @@
   import FolderPlus from "lucide-svelte/icons/folder-plus";
   import { toAppError } from "$lib/api";
   import Card from "$lib/components/Card.svelte";
+  import { showHints } from "$lib/stores/prefs.svelte";
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
   import type NewProjectFormComponent from "$lib/components/picker/NewProjectForm.svelte";
   import RecentList from "$lib/components/picker/RecentList.svelte";
@@ -155,7 +156,7 @@
         await project.refresh();
         // A webview reload with a project still open: go straight back to it.
         if (project.current && !wantsNew) {
-          void goto("/dashboard", { replaceState: true });
+          void goto("/dashboard", { replace: true });
           return;
         }
       } catch {
@@ -193,6 +194,7 @@
           aria-expanded={newOpen}
           aria-controls="new-project-form"
           aria-keyshortcuts="Control+N"
+          title="New project · Ctrl+N"
           onpointerenter={loadForm}
           onfocus={loadForm}
           onclick={() => (newOpen ? collapseNew() : expandNew())}
@@ -203,9 +205,8 @@
           <span class="icon" class:on={newOpen} aria-hidden="true"><FolderPlus size={18} /></span>
           <span class="text">
             <span class="title">New project</span>
-            <span class="desc">Start fresh in a new folder.</span>
+            {#if showHints()}<span class="desc">Start fresh in a new folder.</span>{/if}
           </span>
-          <kbd class="mono" aria-hidden="true">Ctrl+N</kbd>
         </Card>
 
         {#if newOpen && NewProjectForm}
@@ -223,6 +224,7 @@
           padding="none"
           class="action"
           aria-keyshortcuts="Control+O"
+          title="Open project · Ctrl+O"
           aria-busy={opening || undefined}
           aria-describedby={openError ? "open-error" : undefined}
           onclick={openProject}
@@ -230,9 +232,8 @@
           <span class="icon" aria-hidden="true"><FolderOpen size={18} /></span>
           <span class="text">
             <span class="title">Open project</span>
-            <span class="desc">{opening ? "Opening…" : "Open or set up an existing folder."}</span>
+            {#if opening}<span class="desc">Opening…</span>{:else if showHints()}<span class="desc">Open or set up an existing folder.</span>{/if}
           </span>
-          <kbd class="mono" aria-hidden="true">Ctrl+O</kbd>
         </Card>
         {#if openError}<p class="error" id="open-error" role="alert">{openError}</p>{/if}
 
@@ -344,15 +345,6 @@
   .desc {
     color: var(--text-muted);
     font-size: var(--fs-sm);
-  }
-  kbd {
-    padding: 0 var(--s-1);
-    border-radius: var(--r-control);
-    box-shadow: inset 0 0 0 1px var(--line);
-    color: var(--text-muted);
-    font-size: var(--fs-xs);
-    line-height: 18px;
-    white-space: nowrap;
   }
 
   .error {

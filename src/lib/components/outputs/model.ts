@@ -5,8 +5,14 @@
 
 import {
   CHROMA_GREEN,
+  DECKLINK_MODES,
+  DECKLINK_OUTPUTS_MAX,
   NDI_OUTPUTS_MAX,
   OUTPUTS_MAX,
+  type DeckLinkDevice,
+  type DeckLinkKeying,
+  type DeckLinkMode,
+  type DeckLinkOutputSettings,
   type DisplayInfo,
   type NdiOutputSettings,
   type NdiRate,
@@ -45,6 +51,7 @@ export interface StatusLine {
 export function statusLine(o: OutputConfig, s: OutputStatus | undefined): StatusLine {
   const state = s?.state ?? (o.enabled ? "noProject" : "off");
   if (o.kind === "ndi") return ndiStatusLine(state, s);
+  if (o.kind === "decklink") return deckLinkStatusLine(state, s);
   if (s?.pattern && state !== "displayMissing" && state !== "failed") return { tone: "program", text: "Test pattern" };
   switch (state) {
     case "showing":
@@ -84,6 +91,25 @@ function ndiStatusLine(state: OutputStatus["state"], s: OutputStatus | undefined
       return { tone: "muted", text: "Waiting for a project" };
     default:
       return { tone: "muted", text: "Off" };
+  }
+}
+
+/** A DeckLink output's status: playing once the card runs (a card's output always counts as on
+ * air: whatever is plugged in may be). */
+function deckLinkStatusLine(state: OutputStatus["state"], s: OutputStatus | undefined): StatusLine {
+  switch (state) {
+    case "showing":
+      return s?.decklink?.running ? { tone: "program", text: "Playing" } : { tone: "muted", text: "Starting" };
+    case "deckLinkMissing":
+      return { tone: "warning", text: "Blackmagic Desktop Video is not installed" };
+    case "screenMissing":
+      return { tone: "warning", text: "Screen not found" };
+    case "failed":
+      return { tone: "warning", text: s?.message || "Couldn't start" };
+    case "noProject":
+      return { tone: "muted", text: "Waiting for a project" };
+    default:
+      return { tone: "muted", text: "Stopped" };
   }
 }
 
@@ -314,4 +340,119 @@ export function withScreenNdi(
 export function withNdi(o: OutputConfig, patch: Partial<NdiOutputSettings>): Partial<OutputConfig> {
   const base: NdiOutputSettings = o.ndi ?? { rate: "50", alpha: true, premultiplied: false, groups: null, bus: "program" };
   return { ndi: { ...base, ...patch } };
+}
+
+// ---- DeckLink outputs -------------------------------------------------------------------------------
+
+export const DECKLINK_DEFAULTS: DeckLinkOutputSettings = {
+  device: null,
+  deviceName: null,
+  mode: "1080i50",
+  keying: "none",
+  keyLevel: 255,
+  premultiplied: false,
+  autoStart: false,
+};
+
+/** DeckLink outputs configured. */
+export const deckLinkCount = (configs: readonly OutputConfig[]): number => configs.filter((c) => c.kind === "decklink").length;
+
+/** Whether another DeckLink output fits (≤ 8 outputs, ≤ 4 of them DeckLink). */
+export const canAddDeckLink = (configs: readonly OutputConfig[]): boolean =>
+  configs.length < OUTPUTS_MAX && deckLinkCount(configs) < DECKLINK_OUTPUTS_MAX;
+
+/** "Reference: locked" / "not locked" / "none". */
+export function referenceText(r: "none" | "locked" | "notLocked"): string {
+  return r === "locked" ? "Locked" : r === "notLocked" ? "Not locked" : "None";
+}
+
+/** A free name: the device's ("DeckLink Duo 2 (1)") or "DeckLink", then " 2", " 3"… (≤ 40). */
+export function deckLinkName(configs: readonly OutputConfig[], deviceName: string | null): string {
+  const taken = new Set(configs.map((c) => c.name.toLowerCase()));
+  const base = (deviceName || "DeckLink").slice(0, 40).trim();
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}`;
+    const name = base.slice(0, 40 - suffix.length).trimEnd() + suffix;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+/** The video mode a new output starts in: the region's default when the device plays it, else
+ * the device's first 1080 mode, else its first. */
+export function startMode(device: DeckLinkDevice | null, preferred: DeckLinkMode): DeckLinkMode {
+  if (!device || device.modes.includes(preferred)) return preferred;
+  return device.modes.find((m) => m.startsWith("1080")) ?? device.modes[0] ?? preferred;
+}
+
+/** Add DeckLink output: the first device no DeckLink output uses (else the first), the screen,
+ * the region's mode, fill only. Stopped until switched on; Auto-start off. Null at the limits. */
+export function newDeckLinkOutput(
+  configs: readonly OutputConfig[],
+  screen: { id: string; name: string } | null,
+  devices: readonly DeckLinkDevice[],
+  mode: DeckLinkMode,
+): OutputConfig | null {
+  if (!canAddDeckLink(configs)) return null;
+  const used = new Set(configs.filter((c) => c.kind === "decklink").map((c) => c.decklink?.device));
+  const device = devices.find((d) => !used.has(d.id)) ?? devices[0] ?? null;
+  return {
+    id: outputId(),
+    kind: "decklink",
+    name: deckLinkName(configs, device?.name ?? null),
+    enabled: false,
+    display: { id: "", name: "", edidKey: "", width: 0, height: 0 },
+    screenId: screen?.id ?? null,
+    mode: "fill",
+    background: { kind: "black" },
+    keyOf: null,
+    alwaysOnTop: false,
+    decklink: { ...DECKLINK_DEFAULTS, device: device?.id ?? null, deviceName: device?.name ?? null, mode: startMode(device, mode) },
+  };
+}
+
+/** Patches a DeckLink output's settings. */
+export function withDeckLink(o: OutputConfig, patch: Partial<DeckLinkOutputSettings>): Partial<OutputConfig> {
+  return { decklink: { ...DECKLINK_DEFAULTS, ...o.decklink, ...patch } };
+}
+
+/** The keying choices the device offers (Fill only always). */
+export function keyingOptions(device: DeckLinkDevice | undefined): { value: DeckLinkKeying; label: string }[] {
+  const out: { value: DeckLinkKeying; label: string }[] = [{ value: "none", label: "Fill only" }];
+  if (device?.externalKeying) out.push({ value: "external", label: "External key" });
+  if (device?.internalKeying) out.push({ value: "internal", label: "Internal key" });
+  return out;
+}
+
+/** The video modes the device plays with this keying, in the standard order; the current mode is
+ * kept (marked) when it isn't one of them, so the select never shows something else. Without the
+ * device: every mode. */
+export function modeOptions(
+  device: DeckLinkDevice | undefined,
+  keying: DeckLinkKeying,
+  current: DeckLinkMode,
+): { value: DeckLinkMode; label: string }[] {
+  const ok = device ? (keying === "none" ? device.modes : device.keyModes) : DECKLINK_MODES;
+  const out: { value: DeckLinkMode; label: string }[] = DECKLINK_MODES.filter((m) => ok.includes(m)).map((m) => ({ value: m, label: m }));
+  if (!out.some((o) => o.value === current)) out.push({ value: current, label: `${current} (not supported)` });
+  return out;
+}
+
+/** The device select: connected devices, then the remembered one when it isn't connected. */
+export function deviceOptions(o: OutputConfig, devices: readonly DeckLinkDevice[]): { value: string; label: string }[] {
+  const out = devices.map((d) => ({ value: d.id, label: d.name }));
+  const cur = o.decklink?.device;
+  if (cur && !devices.some((d) => d.id === cur)) out.push({ value: cur, label: `${o.decklink?.deviceName || "DeckLink device"} (not connected)` });
+  if (!cur) out.unshift({ value: "", label: devices.length ? "Choose a device" : "No DeckLink devices" });
+  return out;
+}
+
+/** The mode to keep after a device or keying change: the current one when the device plays it
+ * with that keying, else its nearest standard choice (same rate family first, then 1080). */
+export function fitMode(device: DeckLinkDevice | undefined, keying: DeckLinkKeying, mode: DeckLinkMode): DeckLinkMode {
+  if (!device) return mode;
+  const ok = keying === "none" ? device.modes : device.keyModes;
+  if (ok.length === 0 || ok.includes(mode)) return mode;
+  const rate = mode.replace(/^\d+[ip]/, "");
+  return ok.find((m) => m.startsWith("1080") && m.endsWith(rate)) ?? ok.find((m) => m.endsWith(rate)) ?? ok.find((m) => m.startsWith("1080")) ?? ok[0];
 }

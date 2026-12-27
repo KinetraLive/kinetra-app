@@ -8,7 +8,7 @@
            specific item), minutes before the next item, a time of day + days, a timer reaching
            zero, a layer going on or off air, a slideshow wrapping, a source's row changing, an
            API source's data (or one column of it) changing, or being run by another flow.
-    Then   ordered steps: Take (optionally for N s), Clear layer, Clear screen, Clear all screens,
+    Then   ordered steps: Take (optionally for N s), Clear layer, Clear screen, Clear every screen,
            Set fields, Set timer, Step source, Pause / resume source, Schedule action, Set variant
            (a layer's look, with its transition while on air), Take preview (a screen's Preview to
            Program, with the project's or a given transition), Wait, Run flow (another flow; with none,
@@ -24,6 +24,7 @@
 <script lang="ts">
   import { backdropClose } from "$lib/components/backdrop";
   import { onMount, tick, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import ArrowDown from "lucide-svelte/icons/arrow-down";
   import ArrowUp from "lucide-svelte/icons/arrow-up";
   import Plus from "lucide-svelte/icons/plus";
@@ -338,7 +339,21 @@
 
     {#if !draft}
       {#if isAdvanced()}
-        <p class="muted">Too complex to edit here. Use Edit in Flows.</p>
+        <p class="muted">Too complex to edit here.</p>
+        {#if existing}
+          {@const id = existing.id}
+          <div>
+            <Button
+              size="sm"
+              onclick={() => {
+                onclose();
+                void goto(`/flows/${id}`);
+              }}
+            >
+              Edit in Flows
+            </Button>
+          </div>
+        {/if}
       {:else}
         <p class="muted">Too complex to edit here.</p>
         {#await import("$lib/components/AdvancedHint.svelte") then { default: AdvancedHint }}<AdvancedHint feature="The Flow editor" />{/await}

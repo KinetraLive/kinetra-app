@@ -43,7 +43,7 @@
     flex: none;
     width: var(--size);
     height: var(--size);
-    border-radius: var(--r-full);
+    border-radius: var(--r-dot);
     background: var(--dot);
     box-shadow: inset 0 0 0 1px var(--ring, transparent);
     vertical-align: middle;

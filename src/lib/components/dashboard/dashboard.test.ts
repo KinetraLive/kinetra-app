@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetAll } from "$lib/stores/projectData";
 import type {
   LiveScreenView,
@@ -15,11 +15,13 @@ import type {
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/templates/gallery/Gallery.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/templates/gallery/Gallery.svelte"),
+  import("./PreShow.svelte"),
+  import("./GettingStarted.svelte"),
+  import("./NewsCard.svelte"),
+  import("$lib/components/output-server/OutdatedBrowsers.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 
@@ -37,6 +39,24 @@ const api = vi.hoisted(() => ({
   createTemplate: vi.fn(),
   getUiState: vi.fn(),
   setUiState: vi.fn(),
+  setPrefs: vi.fn(),
+  liveClear: vi.fn(),
+  listSources: vi.fn(),
+  licenseView: vi.fn(),
+  screenViewers: vi.fn(),
+  onScreenViewers: vi.fn(),
+  newsGet: vi.fn(),
+  onNews: vi.fn(),
+  listOutputs: vi.fn(),
+  getControls: vi.fn(),
+  controlApiView: vi.fn(),
+  onControlApi: vi.fn(() => () => {}),
+  oscStatus: vi.fn(),
+  onOscStatus: vi.fn(() => () => {}),
+  listMidiDevices: vi.fn(),
+  onMidiDevices: vi.fn(() => () => {}),
+  watchMidiDevices: vi.fn(),
+  cloudView: vi.fn(),
   on: vi.fn(),
 }));
 vi.mock("$lib/api", () => ({
@@ -50,6 +70,15 @@ vi.mock("$lib/api", () => ({
 vi.mock("$lib/api/live", () => api);
 vi.mock("$lib/api/templates", () => api);
 vi.mock("$lib/api/control-calls", () => api);
+vi.mock("$lib/api/license", () => api);
+vi.mock("$lib/api/dashboard", () => api);
+vi.mock("$lib/api/outputs", () => api);
+vi.mock("$lib/api/controls", () => api);
+vi.mock("$lib/api/control-api", () => api);
+vi.mock("$lib/api/midi", () => api);
+vi.mock("$lib/api/cloud", () => api);
+const opener = vi.hoisted(() => ({ openInBrowser: vi.fn() }));
+vi.mock("$lib/components/license/open", () => opener);
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock("$app/navigation", () => ({ goto: nav.goto, afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
@@ -118,7 +147,6 @@ async function intersect(isIntersecting: boolean, ids?: string[]) {
 
 import DashboardPage from "../../../routes/(app)/dashboard/+page.svelte";
 import RecentTemplates from "./RecentTemplates.svelte";
-import ServerPanel from "./ServerPanel.svelte";
 import {
   MAX_LIVE_THUMBNAILS,
   RECENT_TEMPLATES,
@@ -130,7 +158,8 @@ import {
 } from "./data";
 import { project } from "$lib/stores/project.svelte";
 import { live } from "$lib/stores/live.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { prefs } from "$lib/stores/prefs.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
 
@@ -209,6 +238,26 @@ beforeEach(() => {
   api.listScreens.mockResolvedValue([testScreen]);
   api.listTemplates.mockResolvedValue([]);
   api.listPresets.mockResolvedValue(presets);
+  api.liveClear.mockResolvedValue(undefined);
+  api.listSources.mockResolvedValue([]);
+  api.licenseView.mockResolvedValue({ account: { email: "a@b.c", name: "Ada Lovelace" } });
+  api.screenViewers.mockResolvedValue({});
+  api.onScreenViewers.mockImplementation((h: Handler) => {
+    events.handlers.set("screen-viewers", h);
+    return () => events.handlers.delete("screen-viewers");
+  });
+  api.newsGet.mockResolvedValue({ items: [], fetchedAt: null });
+  api.onNews.mockImplementation((h: Handler) => {
+    events.handlers.set("news-changed", h);
+    return () => events.handlers.delete("news-changed");
+  });
+  api.listOutputs.mockResolvedValue([]);
+  api.getControls.mockResolvedValue({ schemaVersion: 1, mappings: [] });
+  api.controlApiView.mockResolvedValue({ enabled: false, clients: [] });
+  api.oscStatus.mockResolvedValue({ state: "off" });
+  api.cloudView.mockResolvedValue(null);
+  api.setPrefs.mockImplementation((p: unknown) => Promise.resolve(p));
+  prefs.set({} as never);
   project.current = current;
   uiState.set(baseUi);
 });
@@ -274,7 +323,7 @@ describe("dashboard data rules", () => {
 // ---- Empty project ------------------------------------------------------------------------------
 
 describe("Dashboard, empty project", () => {
-  it("shows two bracket-framed create actions, the server panel, and no placeholder copy", async () => {
+  it("shows two bracket-framed create actions, the pre-show check, and no placeholder copy", async () => {
     render(DashboardPage);
     const first = await screen.findByRole("button", { name: /Create your first screen/ });
     const create = screen.getByRole("button", { name: /Create your first template/ });
@@ -286,7 +335,8 @@ describe("Dashboard, empty project", () => {
     // The dev test screen is not a user screen: no grid, no thumbnails.
     expect(screen.queryByRole("heading", { name: /^Screens/ })).toBeNull();
     expect(frames()).toHaveLength(0);
-    expect(screen.getByRole("heading", { name: "Output server" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Pre-show check" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Output server" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Recent templates" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/later milestone|coming|placeholder|sample/i);
   });
@@ -498,41 +548,155 @@ describe("Dashboard screens grid", () => {
 
 // ---- Panels -------------------------------------------------------------------------------------
 
-describe("ServerPanel", () => {
-  it("shows status, mono local URL with copy, LAN and port, and links to Preferences", () => {
-    project.current = { ...current, settings: { ...current.settings, lanAccess: true } };
-    render(ServerPanel, {
-      status: { ...running, lanUrl: "http://192.168.1.20:7770" },
-    });
-    expect(screen.getByRole("status").textContent).toContain("Running");
-    expect(screen.getByText("127.0.0.1:7770").classList.contains("mono")).toBe(true);
-    expect(screen.getByText("192.168.1.20:7770").classList.contains("mono")).toBe(true);
-    expect(screen.getByRole("button", { name: "Copy local URL" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy LAN URL" })).toBeTruthy();
-    expect(screen.getByText("7770").classList.contains("mono")).toBe(true);
-    expect(screen.getByRole("link", { name: /Server preferences/ }).getAttribute("href")).toBe(
-      "/settings#server",
-    );
+describe("Dashboard greeting and side column", () => {
+  it("greets by first name, with the project's name, path and created date under it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 19, 9, 30) });
+    try {
+      render(DashboardPage);
+      expect(await screen.findByRole("heading", { level: 1, name: "Good morning, Ada" })).toBeTruthy();
+      expect(screen.getByText("Current Show")).toBeTruthy();
+      expect(screen.getByText("C:\\shows\\current").classList.contains("mono")).toBe(true);
+      expect(screen.getByText(/^Created /)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("says Off for LAN and shows no URL while stopped", () => {
-    render(ServerPanel, { status: { state: "stopped" } });
-    expect(screen.getByRole("status").textContent).toContain("Stopped");
-    expect(screen.getByText("Off")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Copy/ })).toBeNull();
+  it("without a name the greeting stands alone, and follows a sign-in", async () => {
+    api.licenseView.mockResolvedValue({ account: null });
+    render(DashboardPage);
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(h1.textContent).toMatch(/^Good (morning|afternoon|evening)$/));
+    events.handlers.get("license-changed")?.({ account: { email: "x@y.z", name: "Grace Hopper" } });
+    await waitFor(() => expect(h1.textContent).toMatch(/, Grace$/));
+  });
+
+  it("Getting started ticks steps, links to the guide and hides for good", async () => {
+    api.listTemplates.mockResolvedValue([tmpl("t1", "Name strap", "2026-01-03T10:00:00Z")]);
+    prefs.set({ gettingStarted: { connected: true } } as never);
+    render(DashboardPage);
+    const card = (await screen.findByRole("heading", { name: /Getting started/ })).closest("section")!;
+    expect(card.textContent).toContain("2 of 4");
+    const items = within(card).getAllByRole("listitem");
+    expect(items.map((li) => li.hasAttribute("data-done"))).toEqual([true, false, true, false]);
+    await fireEvent.click(within(card).getByRole("button", { name: "How to: Take your first graphic on air" }));
+    expect(opener.openInBrowser).toHaveBeenCalledWith(
+      "https://docs.kinetra.live/getting-started/first-graphic-on-air/#5-take-it-to-air",
+    );
+    await fireEvent.click(within(card).getByRole("button", { name: "Hide" }));
+    expect(api.setPrefs).toHaveBeenCalledWith(expect.objectContaining({ gettingStarted: { connected: true, hidden: true } }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /Getting started/ })).toBeNull());
+  });
+
+  it("the news card shows the three posts, opens them in the browser, and hides when switched off", async () => {
+    api.newsGet.mockResolvedValue({
+      items: [
+        { title: "Kinetra 1.4", link: "https://kinetra.live/news/1-4", date: "2026-12-10T09:00:00Z", category: "Release" },
+        { title: "NDI tips", link: "https://kinetra.live/news/ndi", date: "2026-12-01T09:00:00Z", category: null },
+      ],
+      fetchedAt: 1,
+    });
+    render(DashboardPage);
+    const card = (await screen.findByRole("heading", { name: "From kinetra.live" })).closest("section")!;
+    expect(card.textContent).toContain("Release");
+    await fireEvent.click(within(card).getByRole("button", { name: /Kinetra 1\.4/ }));
+    expect(opener.openInBrowser).toHaveBeenCalledWith("https://kinetra.live/news/1-4");
+    await fireEvent.click(within(card).getByRole("button", { name: "All news" }));
+    expect(opener.openInBrowser).toHaveBeenCalledWith("https://kinetra.live/news");
+    prefs.set({ news: { show: false } } as never);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "From kinetra.live" })).toBeNull());
+  });
+
+  it("no cached news: no card", async () => {
+    render(DashboardPage);
+    await screen.findByRole("heading", { name: "Pre-show check" });
+    await tick();
+    expect(screen.queryByRole("heading", { name: "From kinetra.live" })).toBeNull();
+  });
+
+  it("Discord and feedback open in the browser", async () => {
+    render(DashboardPage);
+    await fireEvent.click(await screen.findByRole("button", { name: "Join our Discord" }));
+    expect(opener.openInBrowser).toHaveBeenCalledWith("https://discord.gg/UZyU6NSVHC");
+    await fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+    expect(opener.openInBrowser).toHaveBeenCalledWith("https://feedback.kinetra.live");
+  });
+});
+
+describe("Dashboard pre-show check", () => {
+  it("server row: URL with copy, LAN, and the overall status", async () => {
+    project.current = { ...current, settings: { ...current.settings, lanAccess: true } };
+    api.serverStatus.mockResolvedValue({ ...running, lanUrl: "http://192.168.1.20:7770" });
+    render(DashboardPage);
+    const card = (await screen.findByRole("heading", { name: "Pre-show check" })).closest("section")!;
+    const server = await waitFor(() => {
+      const r = card.querySelector<HTMLElement>('[data-row="server"]')!;
+      expect(r.textContent).toContain("Running · LAN on");
+      return r;
+    });
+    expect(within(server).getByText("192.168.1.20:7770").classList.contains("mono")).toBe(true);
+    expect(within(server).getByRole("button", { name: "Copy server URL" })).toBeTruthy();
+    expect(within(card).getByRole("status").textContent).toContain("1 thing to check");
+    expect(card.querySelector<HTMLElement>('[data-row="screens"]')!.textContent).toContain("No screens yet");
+  });
+
+  it("a screen with nothing connected needs a look, and turns ready when a browser source connects", async () => {
+    api.listScreens.mockResolvedValue([testScreen, view("s1", true)]);
+    render(DashboardPage);
+    const card = (await screen.findByRole("heading", { name: "Pre-show check" })).closest("section")!;
+    const row = await waitFor(() => card.querySelector<HTMLElement>('[data-row="screen:s1"]')!);
+    await waitFor(() => expect(row.textContent).toContain("Nothing connected · 1 on air"));
+    expect(row.dataset.level).toBe("check");
+    expect(within(card).getByRole("status").textContent).toContain("1 thing to check");
+    events.handlers.get("screen-viewers")?.({ s1: 2 });
+    await waitFor(() => expect(row.textContent).toContain("2 connected · 1 on air"));
+    expect(within(card).getByRole("status").textContent).toContain("Ready");
+  });
+
+  it("a stopped server is broken: warning icon and error text, no red dot", async () => {
+    api.serverStatus.mockResolvedValue({ state: "stopped" });
+    render(DashboardPage);
+    const card = (await screen.findByRole("heading", { name: "Pre-show check" })).closest("section")!;
+    const row = await waitFor(() => {
+      const r = card.querySelector<HTMLElement>('[data-row="server"]')!;
+      expect(r.dataset.level).toBe("broken");
+      return r;
+    });
+    expect(within(row).getByLabelText("Problem")).toBeTruthy();
+    expect(row.querySelector(".reason")!.classList.contains("err")).toBe(true);
   });
 
   it("warns about browser sources on an old browser while they are connected", async () => {
-    // The notice is a lazy chunk: preloaded so the test never waits on a cold import.
-    await import("$lib/components/server/OutdatedBrowsers.svelte");
-    const { rerender } = render(ServerPanel, {
-      status: { ...running, outdatedRenderers: [{ screen: "nobody", chromium: 103 }] },
-    });
+    api.serverStatus.mockResolvedValue({ ...running, outdatedRenderers: [{ screen: "nobody", chromium: 103 }] });
+    render(DashboardPage);
     await vi.waitFor(() =>
       expect(screen.getByText(/A browser source uses an old browser \(Chromium 103\)/)).toBeTruthy(),
     );
-    await rerender({ status: running });
-    expect(screen.queryByText(/old browser/)).toBeNull();
+  });
+});
+
+describe("Dashboard screen cards", () => {
+  it("show what is on air, how many are connected, and Clear the screen", async () => {
+    api.listScreens.mockResolvedValue([testScreen, view("s1", true), view("s2")]);
+    render(DashboardPage);
+    await screen.findByRole("heading", { name: /^Screens/ });
+    const [one, two] = screen.getAllByRole("article");
+    expect(within(one).getByText("Layer")).toBeTruthy();
+    expect(within(two).getByText("Nothing on air")).toBeTruthy();
+    expect(within(one).getByText("Nothing connected")).toBeTruthy();
+    events.handlers.get("screen-viewers")?.({ s1: 3 });
+    await waitFor(() => expect(within(one).getByText("3 connected")).toBeTruthy());
+    expect((within(two).getByRole("button", { name: "Clear Screen s2" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(within(one).getByRole("button", { name: "Clear Screen s1" }));
+    expect(api.liveClear).toHaveBeenCalledWith("s1");
+  });
+
+  it("a failed Clear is a toast", async () => {
+    api.listScreens.mockResolvedValue([testScreen, view("s1", true)]);
+    api.liveClear.mockRejectedValue({ code: "internal", message: "boom" });
+    render(DashboardPage);
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear Screen s1" }));
+    await waitFor(() => expect(toasts.list.at(-1)?.message).toBe("Couldn't clear Screen s1: boom"));
   });
 });
 

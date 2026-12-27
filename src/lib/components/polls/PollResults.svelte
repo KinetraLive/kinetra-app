@@ -90,7 +90,7 @@
   .track {
     height: 8px;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     background: var(--surface-3);
   }
   .bar {

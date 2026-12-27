@@ -29,7 +29,7 @@ vi.mock("$lib/api/live", () => api);
 const dialog = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import {
   clampRange,

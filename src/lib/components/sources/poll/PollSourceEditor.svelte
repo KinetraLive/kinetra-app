@@ -196,7 +196,6 @@
     padding: var(--s-4);
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
   }
   h2 {
     margin: 0;

@@ -43,3 +43,7 @@ LICENSE text eol=lf
 *.mp4 binary
 *.webm binary
 *.mov binary
+
+# Blackmagic's DeckLink SDK Include files and the MIDL output from them: kept byte for byte as
+# published (CRLF), never normalized (legal/decklink/NOTICE.md).
+src-tauri/decklink/sdk/** -text

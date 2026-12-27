@@ -88,9 +88,8 @@
     place-items: center;
     width: 44px;
     height: 44px;
-    border-radius: 50%;
+    border-radius: var(--r-panel);
     background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-muted);
   }
   h1 {

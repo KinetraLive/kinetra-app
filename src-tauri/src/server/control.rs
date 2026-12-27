@@ -16,7 +16,10 @@
 //! the snapshot, then diffs from the shared feed and command results. Commands run one at a time
 //! in arrival order on a worker task (blocking pool); up to [`QUEUE_MAX`] may wait (`busy`
 //! beyond), at most [`COMMANDS_PER_SEC`] per second (`rate_limited` beyond). A `resync` gets a
-//! snapshot, at most one per second. The app's kicks (disconnected, token changed, API off,
+//! snapshot, at most one per second. `subscribe` to the as-run stream (`core::as_run`) sends
+//! `subscribed`, the missed messages, then every as-run message as it happens; a session that
+//! falls behind resumes from the buffer (or gets a fresh `subscribed` with `gap`). `clock`
+//! answers at once with Kinetra's clocks. The app's kicks (disconnected, token changed, API off,
 //! project switched) and the server's shutdown close the socket with their code.
 
 use std::collections::HashMap;
@@ -37,11 +40,14 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::routes::{shared_text, ExtraRoutes, PING_INTERVAL};
+use crate::core::as_run::{mono_us, now_us, Item, Since};
 use crate::core::control_api::commands::http_status;
 use crate::core::control_api::{
     close, token, AttachError, Out, Refused, TreeView, CLIENTS_MAX, SUBPROTOCOL,
 };
 use crate::core::state::{AppState, WeakState};
+
+pub mod render;
 
 /// The first message must arrive within this.
 pub const HELLO_WAIT: Duration = Duration::from_secs(5);
@@ -103,6 +109,12 @@ fn router(ctl: Ctl) -> Router {
         .route("/api/panic", post(panic))
         .route("/api/sources/{id}/{dir}", post(source_step))
         .route("/api/flows/{id}/run", post(run_flow))
+        .route("/api/render", post(render::submit).get(render::list))
+        .route(
+            "/api/render/{job}",
+            get(render::view).delete(render::cancel),
+        )
+        .route("/api/render/{job}/frames", get(render::frames))
         .layer(middleware::from_fn_with_state(ctl.clone(), guard))
         .with_state(ctl)
 }
@@ -554,6 +566,39 @@ impl Drop for AbortOnDrop {
     }
 }
 
+/// A session's as-run subscription: the live receiver and the last message it sent.
+struct AsRunSub {
+    rx: tokio::sync::broadcast::Receiver<Arc<Item>>,
+    last_idx: u64,
+}
+
+async fn recv_as_run(
+    sub: &mut Option<AsRunSub>,
+) -> Result<Arc<Item>, tokio::sync::broadcast::error::RecvError> {
+    match sub {
+        Some(s) => s.rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// `since` of a `subscribe`: `null` / absent, or `{run_id, seq}`. `Err` when malformed.
+fn parse_since(v: &Value) -> Result<Option<Since>, ()> {
+    match v {
+        Value::Null => Ok(None),
+        Value::Object(o) => match (
+            o.get("run_id").and_then(Value::as_str),
+            o.get("seq").and_then(Value::as_u64),
+        ) {
+            (Some(r), Some(seq)) if !r.is_empty() && r.len() <= 64 => Ok(Some(Since {
+                run_id: r.to_string(),
+                seq,
+            })),
+            _ => Err(()),
+        },
+        _ => Err(()),
+    }
+}
+
 async fn sleep_until_opt(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
@@ -603,6 +648,7 @@ async fn session(mut socket: WebSocket, ctl: Ctl, ip: IpAddr) {
     let mut resync_at: Option<Instant> = None;
     let mut ping = interval_at(Instant::now() + PING_INTERVAL, PING_INTERVAL);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut as_run: Option<AsRunSub> = None;
 
     let code = loop {
         if let Some(code) = *kick.borrow() {
@@ -619,6 +665,44 @@ async fn session(mut socket: WebSocket, ctl: Ctl, ip: IpAddr) {
                 };
                 if socket.send(msg).await.is_err() {
                     return;
+                }
+            }
+            item = recv_as_run(&mut as_run) => {
+                use tokio::sync::broadcast::error::RecvError;
+                match item {
+                    Ok(item) => {
+                        if let Some(s) = as_run.as_mut() {
+                            s.last_idx = item.idx;
+                        }
+                        if socket.send(shared_text(&item.json)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        // Fell behind: the missed messages from the buffer, or a new start.
+                        let Some(st) = weak.upgrade() else { break close::GOING_AWAY };
+                        let last = as_run.as_ref().map_or(0, |s| s.last_idx);
+                        let msgs = match st.live().as_run().resume(last) {
+                            Some((missed, rx)) => {
+                                let last_idx = missed.last().map_or(last, |m| m.idx);
+                                as_run = Some(AsRunSub { rx, last_idx });
+                                missed.into_iter().map(|m| shared_text(&m.json)).collect::<Vec<_>>()
+                            }
+                            None => {
+                                let gap = Since { run_id: String::new(), seq: 0 };
+                                let (msg, sub) = st.control_api_subscribe(Some(&gap));
+                                as_run = Some(AsRunSub { rx: sub.rx, last_idx: sub.last_idx });
+                                vec![Message::Text(msg.into())]
+                            }
+                        };
+                        drop(st);
+                        for m in msgs {
+                            if socket.send(m).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    Err(RecvError::Closed) => as_run = None,
                 }
             }
             Some(text) = res_rx.recv() => {
@@ -685,6 +769,35 @@ async fn session(mut socket: WebSocket, ctl: Ctl, ip: IpAddr) {
                         let slot = last_resync.map_or_else(Instant::now, |t| t + Duration::from_secs(1));
                         if resync_at.is_none() {
                             resync_at = Some(slot.max(Instant::now()));
+                        }
+                    }
+                    Some("subscribe") => {
+                        let (true, Ok(since)) = (v["stream"] == "as_run", parse_since(&v["since"])) else {
+                            break close::BAD_MESSAGE;
+                        };
+                        let Some(st) = weak.upgrade() else { break close::GOING_AWAY };
+                        let (msg, sub) = st.control_api_subscribe(since.as_ref());
+                        drop(st);
+                        let last_idx = sub.last_idx;
+                        let replay = sub.replay;
+                        as_run = Some(AsRunSub { rx: sub.rx, last_idx });
+                        if socket.send(Message::Text(msg.into())).await.is_err() {
+                            return;
+                        }
+                        for m in replay {
+                            if socket.send(shared_text(&m.json)).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    Some("clock") => {
+                        let corr = v["corr"].as_str().unwrap_or_default();
+                        if corr.is_empty() || corr.chars().count() > CORR_MAX {
+                            break close::BAD_MESSAGE;
+                        }
+                        let reply = json!({"t": "clock", "corr": corr, "at_us": now_us(), "mono_us": mono_us()});
+                        if socket.send(Message::Text(reply.to_string().into())).await.is_err() {
+                            return;
                         }
                     }
                     Some("hello") => {}

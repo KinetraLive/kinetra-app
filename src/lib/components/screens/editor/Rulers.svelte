@@ -282,7 +282,7 @@
     pointer-events: auto;
   }
   .ruler {
-    --vf-radius: 0px;
+    --vf-radius: 0;
     overflow: hidden;
   }
   .ruler.top {
@@ -321,7 +321,7 @@
   }
 
   .guide {
-    --vf-radius: 0px;
+    --vf-radius: 0;
     position: absolute;
     top: 0;
     left: 0;
@@ -372,7 +372,7 @@
     top: 4px;
     left: 6px;
     padding: 0 3px;
-    border-radius: 3px;
+    border-radius: var(--r-sm);
     background: var(--accent);
     color: var(--accent-ink);
     font-size: var(--fs-xs);

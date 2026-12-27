@@ -3088,6 +3088,11 @@ impl AppState {
     }
 
     fn run_action(&self, w: &mut Walk, node: u16, op: Op) -> AppResult<()> {
+        let _cause = crate::core::as_run::cause_scope(if w.operator {
+            crate::core::as_run::Cause::Cue
+        } else {
+            crate::core::as_run::Cause::Automation
+        });
         let user_screen = |s: &str| {
             if is_reserved_screen(s) {
                 Err(AppError::NotFound(format!("Screen not found: {s}")))

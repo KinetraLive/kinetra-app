@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ControlViewState,
   LayerCue,
@@ -18,14 +18,12 @@ import type {
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/control/PanelDivider.svelte"),
-    import("$lib/components/recipes/Automation.svelte"),
-    import("$lib/components/control/SourcesStrip.svelte"),
-    import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/control/PanelDivider.svelte"),
+  import("$lib/components/recipes/Automation.svelte"),
+  import("$lib/components/control/SourcesStrip.svelte"),
+  import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Handler>() }));
@@ -121,7 +119,7 @@ import { installShortcuts } from "$lib/commands/testing";
 import { live } from "$lib/stores/live.svelte";
 import { previews } from "$lib/stores/preview.svelte";
 import { project } from "$lib/stores/project.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
 import { loadSourcesStrip } from "../strips";
@@ -386,7 +384,7 @@ describe("Studio single view", () => {
     expect(frames().map((f) => f.src)).toEqual(["http://127.0.0.1:7770/screen/s1?mute=1"]);
   });
 
-  it("the column's transition is the saved default; TAKE uses it (no transition sent)", async () => {
+  it("the column's transition is the saved default, set in its popover; TAKE uses it (no transition sent)", async () => {
     serverPv = pv([{ layerId: "logo", visible: true }]);
     await mount([s1()], studio());
     const take = screen.getByRole("button", { name: "TAKE" });
@@ -394,6 +392,10 @@ describe("Studio single view", () => {
     await fireEvent.click(take);
     await settle();
     expect(api.studioOp).toHaveBeenLastCalledWith("s1", { op: "take", transition: null });
+    const trans = screen.getByRole("button", { name: "Transition: Auto" });
+    expect(trans.getAttribute("aria-expanded")).toBe("false");
+    await fireEvent.click(trans);
+    expect(trans.getAttribute("aria-expanded")).toBe("true");
     const kinds = within(screen.getByRole("radiogroup", { name: "Transition" }));
     expect((kinds.getByRole("radio", { name: "Auto" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
     await fireEvent.click(kinds.getByRole("radio", { name: "Crossfade" }));
@@ -403,9 +405,14 @@ describe("Studio single view", () => {
     expect(api.setStudio).toHaveBeenLastCalledWith({ ...STUDIO, transition: { kind: "crossfade", ms: 800 } }, null);
     await tick();
     expect(screen.getByRole("button", { name: "TAKE" }).title).toBe("Preview to Program (Crossfade 800 ms) · Ctrl+Enter");
+    expect(screen.getByRole("button", { name: "Transition: Crossfade, 800 ms" })).toBe(trans);
     await fireEvent.click(kinds.getByRole("radio", { name: "Cut" }));
     await tick();
     expect(document.body.textContent).toContain("Cut · instant");
+    // Esc closes the popover and gives focus back to its button.
+    await fireEvent.keyDown(screen.getByRole("dialog", { name: "Transition" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Transition" })).toBeNull();
+    expect(document.activeElement).toBe(trans);
     await fireEvent.click(screen.getByRole("button", { name: "TAKE" }));
     await settle();
     expect(api.studioOp).toHaveBeenLastCalledWith("s1", { op: "take", transition: null });
@@ -554,40 +561,74 @@ describe("Studio layer rows", () => {
     await mount([s1()], studio());
     await fireEvent.click(within(row("lower")).getByRole("button", { name: "Fields and hotkey of Lower third" }));
     await settle();
-    expect((within(row("lower")).getByLabelText("Name") as HTMLInputElement).value).toBe("Ada");
-  });
-
-  it("Take preview in the panel header (for the grid view), enabled while the Preview differs", async () => {
-    await mount([s1()], studio({ view: "grid" }));
-    const btn = screen.getByRole("button", { name: "Take the Preview of Screen s1" }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    events.handlers.get("preview-changed")!(pv([{ layerId: "logo", visible: true }], { rev: 2 }));
-    await tick();
-    expect(btn.disabled).toBe(false);
-    await fireEvent.click(btn);
-    await settle();
-    expect(api.studioOp).toHaveBeenLastCalledWith("s1", { op: "take", transition: null });
+    const fields = document.querySelector<HTMLElement>('[data-fields="lower"]')!;
+    expect((within(fields).getByLabelText("Name") as HTMLInputElement).value).toBe("Ada");
   });
 });
 
 // ---- Grid ------------------------------------------------------------------------------------------
 
 describe("Studio grid", () => {
-  it("Program only; a Preview pending badge (text) on screens whose Preview differs", async () => {
-    api.previewView.mockImplementation(async (id: string) =>
-      id === "s2" ? pv([{ layerId: "x", visible: true }], {}, "s2") : pv([], {}, id),
-    );
-    await mount([s1(), view("s2"), view("s3")], studio({ view: "grid" }));
-    expect(frames().every((f) => !f.src.endsWith("/preview"))).toBe(true);
-    const tile = (id: string) => document.querySelector<HTMLElement>(`[data-screen="${id}"]`)!;
-    expect(tile("s2").textContent).toContain("Preview pending");
-    expect(tile("s1").textContent).not.toContain("Preview pending");
-    expect(tile("s3").textContent).not.toContain("Preview pending");
+  const tile = (id: string) => document.querySelector<HTMLElement>(`[data-screen="${id}"]`)!;
+  const previewFrames = () => frames().filter((f) => f.src.includes("/preview?"));
+
+  it("live previews stay within 6: Program on every card, the Preview only on the selected card", async () => {
+    const four = [s1(), view("s2"), view("s3"), view("s4")];
+    await mount(four, studio({ view: "grid" }));
+    // 4 screens: 4 Programs + the selected card's Preview = 5.
+    expect(frames()).toHaveLength(5);
+    expect(previewFrames().map((f) => f.src)).toEqual(["http://127.0.0.1:7770/screen/s1/preview?mute=1"]);
+    // The other cards: a neutral placeholder labeled Preview.
+    expect(tile("s2").querySelector(".ph")?.textContent).toBe("Preview");
+    expect(tile("s1").querySelector(".ph")).toBeNull();
+    // Selecting a card makes its Preview live instead.
+    await fireEvent.click(screen.getByRole("button", { name: "Screen s3" }));
+    await settle();
+    expect(frames()).toHaveLength(5);
+    expect(previewFrames().map((f) => f.src)).toEqual(["http://127.0.0.1:7770/screen/s3/preview?mute=1"]);
+    cleanup();
+    obs.io.length = 0;
+
+    // 8 screens: 5 Programs (the selected first) + its Preview = the cap of 6.
+    const eight = [s1(), ...["s2", "s3", "s4", "s5", "s6", "s7", "s8"].map((id) => view(id))];
+    await mount(eight, studio({ view: "grid", selectedScreenId: "s8" }));
+    expect(frames()).toHaveLength(6);
+    expect(previewFrames().map((f) => f.src)).toEqual(["http://127.0.0.1:7770/screen/s8/preview?mute=1"]);
+    expect(tile("s8").querySelector("iframe:not([src*='/preview'])")).toBeTruthy();
+    cleanup();
+    obs.io.length = 0;
+
+    // Studio mode off: Program only, 6 at most.
+    await mount(eight, control({ view: "grid" }));
+    expect(frames()).toHaveLength(6);
+    expect(previewFrames()).toHaveLength(0);
   });
 
-  it("no badge outside Studio mode", async () => {
+  it("a small TAKE on cards whose Preview differs, with what it would do; the selected card's has Ctrl+Enter in its tooltip, not on its face", async () => {
+    serverPv = pv([{ layerId: "logo", visible: true }]);
+    api.previewView.mockImplementation(async (id: string) =>
+      id === "s1" ? serverPv : id === "s2" ? pv([{ layerId: "x", visible: true }], {}, "s2") : pv([], {}, id),
+    );
+    await mount([s1(), view("s2", [layer("x")]), view("s3")], studio({ view: "grid" }));
+    const own = within(tile("s1")).getByRole("button", { name: "Take the Preview of Screen s1" });
+    expect(own.textContent).toBe("TAKE");
+    expect(own.title).toContain("Ctrl+Enter");
+    expect(tile("s1").textContent).toContain("1 in");
+    const other = within(tile("s2")).getByRole("button", { name: "Take the Preview of Screen s2" });
+    expect(other.title).not.toContain("Ctrl+Enter");
+    expect(tile("s2").textContent).toContain("1 in");
+    expect(within(tile("s3")).queryByRole("button", { name: /Take the Preview/ })).toBeNull();
+    await fireEvent.click(other);
+    await settle();
+    expect(api.studioOp).toHaveBeenLastCalledWith("s2", { op: "take", transition: null });
+    // Taking doesn't select the card.
+    expect(tile("s1").hasAttribute("data-selected")).toBe(true);
+  });
+
+  it("no Studio parts outside Studio mode", async () => {
     await mount([s1(), view("s2")], control({ view: "grid" }));
-    expect(document.body.textContent).not.toContain("Preview pending");
+    expect(screen.queryByRole("button", { name: /Take the Preview/ })).toBeNull();
+    expect(document.body.textContent).not.toContain("Preview");
     expect(api.previewView).not.toHaveBeenCalled();
   });
 });
@@ -785,7 +826,10 @@ describe("Studio Preview checks", () => {
     await mount([s1()], studio());
     await open("lower", "Lower third");
     const strip = screen.getByRole("status");
-    expect(strip.textContent).toContain("On air. Your changes show in Preview until you take.");
+    expect(strip.textContent).toContain("On air");
+    // Hints off: the explanation is the "?" tooltip.
+    expect(within(strip).getByRole("button", { name: "Help" }).getAttribute("aria-describedby")).toBeTruthy();
+    expect(strip.textContent).toContain("Your changes show in Preview until you take.");
     await fireEvent.click(within(strip).getByRole("button", { name: "Update on air" }));
     const dlg = await screen.findByRole("dialog", { name: "Update the on-air graphic?" });
     await fireEvent.click(within(dlg).getByRole("button", { name: "Update on air" }));
@@ -801,12 +845,14 @@ describe("Studio Preview checks", () => {
     expect(api.studioOp).toHaveBeenLastCalledWith("s1", { op: "discard", layerId: "lower" });
   });
 
-  it("no strip for an off-air layer; its buttons wait for changes", async () => {
+  it("no strip for an off-air layer; its buttons wait for changes; one layer open at a time", async () => {
     await mount([s1(), view("s2")], studio());
     await open("lower", "Lower third");
-    const buttons = within(screen.getByRole("status")).getAllByRole("button") as HTMLButtonElement[];
+    const buttons = (within(screen.getByRole("status")).getAllByRole("button") as HTMLButtonElement[]).filter((b) => b.ariaLabel !== "Help");
     expect(buttons.map((b) => b.disabled)).toEqual([true, true]);
     await open("logo", "Logo");
-    expect(screen.getAllByRole("status")).toHaveLength(1);
+    // Selecting Logo closes Lower third (one selected layer per screen); Logo is off air: no strip.
+    expect(screen.queryAllByRole("status")).toHaveLength(0);
+    expect(row("lower").getByRole("button", { name: "Fields and hotkey of Lower third" }).getAttribute("aria-expanded")).toBe("false");
   });
 });

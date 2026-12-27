@@ -15,7 +15,7 @@
   import TallyDot from "$lib/components/TallyDot.svelte";
   import { isAdvanced } from "$lib/stores/mode.svelte";
   import { project } from "$lib/stores/project.svelte";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { saveProjectSettings } from "./save";
 
   type Osc = typeof import("./midi/Osc.svelte").default;
@@ -68,6 +68,7 @@
   <SettingsRow
     label="Allow access from other devices on the network"
     description={lanAccessNote()}
+    keep
     for="pref-lan"
   >
     <Switch

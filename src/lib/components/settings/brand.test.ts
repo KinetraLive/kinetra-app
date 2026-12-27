@@ -6,6 +6,9 @@ import type { BrandKit, Project } from "$lib/types";
 import StyleBrand from "./StyleBrand.svelte";
 import { clean, colorIssue, pickerHex, withValue } from "./brand";
 
+// StyleBrand loads its preview and the style's own values lazily (docs/TESTING.md).
+await import("./brandPreview");
+
 const api = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   getUiState: vi.fn(),

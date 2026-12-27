@@ -7,12 +7,15 @@
     id, label        the menu's id (the button's aria-controls) and accessible name
     items            MenuItem[]
     heading?         section label at the top
+    anchor           the menu's button: the list opens in the top layer next to it (`floating`), so
+                     a scrolling side panel or the toolbar never clips it
     align            which edge of the button the list lines up with
     onclose(refocus) close the menu (refocus: give the button focus back)
     onpick(item)     an item was chosen
 -->
 <script lang="ts">
   import Check from "lucide-svelte/icons/check";
+  import { floating } from "$lib/components/floating";
   import type { MenuItem } from "./Menu.svelte";
 
   let {
@@ -20,6 +23,7 @@
     label,
     items,
     heading,
+    anchor,
     align,
     onclose,
     onpick,
@@ -28,6 +32,7 @@
     label: string;
     items: readonly MenuItem[];
     heading?: string;
+    anchor: () => Element | undefined;
     align: "start" | "end";
     onclose: (refocus: boolean) => void;
     onpick: (item: MenuItem) => void;
@@ -59,7 +64,7 @@
 </script>
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="menu" class:end={align === "end"} {id} role="menu" aria-label={label} bind:this={menu} onkeydown={onKey}>
+<div class="menu" {id} role="menu" aria-label={label} bind:this={menu} onkeydown={onKey} {@attach floating(anchor, { align })}>
   {#if heading}<p class="heading section-label" aria-hidden="true">{heading}</p>{/if}
   {#each items as item (item.id)}
     <button
@@ -69,6 +74,7 @@
       role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={item.checked}
       tabindex="-1"
+      title={item.label}
       disabled={item.disabled}
       onclick={() => onpick(item)}
     >
@@ -83,25 +89,23 @@
 
 <style>
   .menu {
-    position: absolute;
+    /* In the top layer (floating): reset the popover defaults; placed with fixed coordinates. */
+    position: fixed;
+    inset: auto;
     z-index: 20;
-    top: calc(100% + var(--s-1));
-    left: 0;
+    margin: 0;
+    border: 0;
     display: flex;
     flex-direction: column;
     width: max-content;
     min-width: 14rem;
-    max-width: 22rem;
+    max-width: min(480px, calc(100vw - 16px));
     max-height: 22rem;
     overflow: auto;
     padding: var(--s-1);
     border-radius: var(--r-panel);
     background: var(--surface-1);
     box-shadow: inset 0 0 0 1px var(--line-strong);
-  }
-  .menu.end {
-    left: auto;
-    right: 0;
   }
   .heading {
     padding: var(--s-1) var(--s-2);
@@ -111,7 +115,7 @@
     align-items: center;
     gap: var(--s-2);
     min-height: var(--row-h);
-    padding: 0 var(--s-2);
+    padding: var(--s-1) var(--s-2);
     border-radius: var(--r-control);
     color: var(--text);
     text-align: left;
@@ -133,18 +137,25 @@
     flex: none;
     width: 16px;
     height: 16px;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--accent-text);
   }
+  /* Long labels wrap to two lines, then end in an ellipsis (never cut at the start); the full
+     text is the item's tooltip. */
   .name {
     flex: 1;
     min-width: 0;
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .meta {
+    flex: none;
+    white-space: nowrap;
     color: var(--text-muted);
     font-size: var(--fs-xs);
   }

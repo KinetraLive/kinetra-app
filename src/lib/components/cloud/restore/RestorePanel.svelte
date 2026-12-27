@@ -185,7 +185,6 @@
     margin-top: var(--s-2);
     padding: var(--s-3);
     border-radius: var(--r-control);
-    box-shadow: inset 0 0 0 1px var(--line);
     background: var(--surface-1);
   }
   .modes {

@@ -2,7 +2,8 @@
 // "Schedule · Up next · Title", "Schedule · all items").
 // Pure and dependency-free: shared by the layout editor and Control.
 
-import { SCHEDULE_COLUMNS, type RowSelector, type SourceBinding, type SourceColumn, type SourceSummary } from "$lib/types";
+import { SCHEDULE_COLUMNS } from "$lib/schedule-columns";
+import type { RowSelector, SourceBinding, SourceColumn, SourceSummary } from "$lib/types";
 
 /** What a label needs from a source; `kind` absent reads as a text source. */
 export type LabelSource = Pick<SourceSummary, "name" | "columns"> & { kind?: SourceSummary["kind"] };

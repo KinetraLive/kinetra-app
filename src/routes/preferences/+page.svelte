@@ -1,8 +1,8 @@
 <!--
   The Preferences window (label "prefs", opened by `open_preferences`; outside the app shell: no
   sidebar, no menu, no picker redirect). Two columns inside one scrolling pane, at most 1200px wide
-  and centred: a sticky 200px section list on the left (the active section in accent text with a
-  6px dot, like the main nav) and the active section on the right. Each section is a lazy chunk
+  and centred: a sticky section list on the left (design B: a card; the active section on a raised
+  surface in semibold text, neutral like the main nav) and the active section on the right. Each section is a lazy chunk
   (settings/sections.ts) loaded when first shown and kept for switching back.
 
   Deep links: `?section=<id>` on load, and `prefs-section` while open (an id or an old
@@ -59,7 +59,7 @@
     // The URL follows (a reload stays put). goto, not replaceState: the picker already ships goto.
     if (new URLSearchParams(location.search).get("section") !== target.section) {
       try {
-        void goto(`?section=${target.section}`, { replaceState: true, noScroll: true, keepFocus: true }).catch(() => {});
+        void goto(`?section=${target.section}`, { replace: true, reset: false }).catch(() => {});
       } catch {
         // The router isn't ready yet (first render): the next switch updates it.
       }
@@ -119,7 +119,6 @@
               aria-current={s.id === current ? "page" : undefined}
               onclick={() => pick(s.id)}
             >
-              {#if s.id === current}<span class="dot" aria-hidden="true"></span>{/if}
               {s.title}
             </button>
           </li>
@@ -152,7 +151,7 @@
   }
   .prefs {
     display: grid;
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 232px minmax(0, 1fr);
     gap: var(--s-6);
     max-width: 1200px;
     min-height: 100%;
@@ -161,9 +160,12 @@
   }
   .side {
     position: sticky;
-    top: 0;
+    top: var(--s-6);
     align-self: start;
-    padding: var(--s-6) 0;
+    margin: var(--s-6) 0;
+    padding: var(--s-3);
+    border-radius: var(--r-panel);
+    background: var(--surface-1);
   }
   .list {
     display: flex;
@@ -179,7 +181,7 @@
     display: flex;
     align-items: center;
     width: 100%;
-    height: var(--row-h);
+    height: 36px;
     padding: 0 var(--s-3);
     border-radius: var(--r-control);
     color: var(--text-muted);
@@ -188,25 +190,15 @@
     white-space: nowrap;
   }
   .item:hover {
-    background: var(--surface-3);
+    background: var(--surface-2);
     color: var(--text);
   }
-  /* Active: accent text + a 6px accent dot (never accent text on surface-3). */
+  /* Active: neutral (a raised surface, full-strength semibold text); never cyan. */
   .item[aria-current="page"],
   .item[aria-current="page"]:hover {
-    background: transparent;
-    color: var(--accent-text);
-  }
-  .dot {
-    position: absolute;
-    top: calc(50% - 3px);
-    left: -3px;
-    width: 6px;
-    height: 6px;
-    border-radius: var(--r-full);
-    background: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--focus);
-    pointer-events: none;
+    background: var(--surface-3);
+    color: var(--text);
+    font-weight: 600;
   }
   .content {
     min-width: 0;
@@ -230,7 +222,7 @@
     }
     .side {
       position: static;
-      padding-bottom: 0;
+      margin-bottom: 0;
     }
   }
 </style>

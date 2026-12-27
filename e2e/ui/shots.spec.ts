@@ -700,7 +700,7 @@ for (const theme of ["dark", "light"] as const) {
           hotkeys: { "s1main01ab/l2guest": "F1", "s1main01ab/l3bug": "F2", "s3opener01/l1open": "Shift+F1" },
         },
       });
-      await expect(page.getByRole("button", { name: "Take Guest lower third" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^(Take|Clear) Guest lower third$/ })).toBeVisible();
       await page.waitForTimeout(1500);
       await shot(page, `${theme}-22-control-grid`);
 
@@ -788,15 +788,15 @@ for (const theme of ["dark", "light"] as const) {
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "Edit rule" })).toBeHidden();
 
-      // Automation off: the amber switch next to PANIC and the pill in the top bar.
-      await page.getByRole("switch", { name: "Automation off" }).click();
-      await expect(page.getByRole("link", { name: "Automation off" })).toBeVisible();
+      // Automation off: the amber pill next to Clear screen and the status card's line.
+      await page.getByRole("switch", { name: "Automation", exact: true }).click();
+      await expect(page.getByRole("list", { name: "Status" })).toContainText("Automation off");
       await page.waitForTimeout(300);
       await shot(page, `${theme}-42-automation-off`);
       // On every page (client-side navigation: a reload would reset the mock backend).
-      await page.keyboard.press("Control+4");
+      await page.keyboard.press("Control+5");
       await expect(page).toHaveURL(/\/screens$/);
-      await expect(page.getByRole("link", { name: "Automation off" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Status" })).toContainText("Automation off");
       await page.waitForTimeout(600);
       await shot(page, `${theme}-43-automation-off-screens`);
 
@@ -1245,7 +1245,7 @@ for (const theme of ["dark", "light"] as const) {
     test("after: a screen with nothing aimed at it", async ({ page }) => {
       await open(page, "/control", restructureScenario(theme, EMPTY_DOC.id));
       await expect(page.getByText("No cues for this screen.")).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText("Nothing runs on its own here.")).toBeVisible();
+      await expect(page.getByText("No automation yet.", { exact: false }).first()).toBeVisible();
       await panelShot(page, `after-${theme}-empty`);
     });
 
@@ -1339,7 +1339,7 @@ for (const theme of ["dark", "light"] as const) {
 
     test("apply style to the project: confirm on air, then the toast", async ({ page }) => {
       await open(page, "/control", { ...scenario(), control: { selectedScreenId: "s1main01ab", liveEdit: "onTake" } });
-      await expect(page.getByRole("button", { name: "Take Guest lower third" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^(Take|Clear) Guest lower third$/ })).toBeVisible();
       await page.keyboard.press("Control+K");
       await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
       // "Apply style…" opens its pick step (the styles), searched the same way.
@@ -1425,7 +1425,7 @@ for (const theme of ["dark", "light"] as const) {
 }
 
 // ---- Command palette ---------------------------------------------------------------------------
-// In Control: live actions first, a prefix scope ("@" screens), a confirm row (Panic: "Press Enter
+// In Control: live actions first, a prefix scope ("@" screens), a confirm row (Clear all: "Press Enter
 // again to confirm" in --danger) and a follow-up sub-list ("Set variant…"). Preferences > Keyboard
 // shortcuts with a conflict (the theme toggle rebound to F1, which a layer of Main program uses),
 // and a key being recorded.
@@ -1440,7 +1440,7 @@ for (const theme of ["dark", "light"] as const) {
         ...variantsScenario(theme),
         control: { selectedScreenId: "s1main01ab", gridColumns: 2, liveEdit: "onTake", hotkeys: { "s1main01ab/l2guest": "F1" } },
       });
-      await expect(page.getByRole("button", { name: "Take Guest lower third" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^(Take|Clear) Guest lower third$/ })).toBeVisible();
       const dialog = page.getByRole("dialog", { name: "Command palette" });
       const input = dialog.getByRole("combobox");
 
@@ -1452,7 +1452,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.keyboard.type("@");
       await shot(page, `${theme}-81-palette-scope`);
 
-      await input.fill("panic");
+      await input.fill("clear all");
       await page.keyboard.press("Enter");
       await expect(dialog.getByText("Press Enter again to confirm")).toBeVisible();
       await shot(page, `${theme}-82-palette-confirm`);
@@ -1808,7 +1808,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.setViewportSize({ width: 1100, height: 1000 });
       await open(page, "/preferences?section=outputs", { ...screensScenario(theme), displays: DISPLAYS() });
       await expect(page.getByRole("list", { name: "Displays" })).toBeVisible();
-      await expect(page.getByText("Show a screen on a display, as fill or key, or send it over NDI®.")).toBeVisible();
+      await expect(page.getByText("No outputs yet.", { exact: false }).first()).toBeVisible();
       await page.mouse.move(2, 2);
       await shot(page, `${theme}-100-outputs-empty`);
 
@@ -2129,7 +2129,9 @@ for (const theme of ["dark", "light"] as const) {
       await page.waitForTimeout(300);
       await shot(page, `${theme}-94-control-1024`);
       await more.click();
-      await expect(page.getByRole("menuitemcheckbox", { name: "Grid view" })).toBeVisible();
+      // View moves into More only when the bar collapses that far (since Clear all moved into the
+      // Clear screen menu, 1024 px fits it); Live edit is always there.
+      await expect(page.getByRole("menuitemcheckbox", { name: "Live edit: Immediate" })).toBeVisible();
       await shot(page, `${theme}-95-control-1024-more`);
     });
 

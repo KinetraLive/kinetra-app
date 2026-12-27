@@ -25,6 +25,8 @@ import SimpleGate from "./SimpleGate.svelte";
 const withMode = (uiMode: Prefs["uiMode"]): Prefs => ({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, uiMode });
 const ctx = { route: "dashboard", project: true, screenId: null, layerIds: [], studio: false } as const;
 
+// The sidebar status card is a lazy chunk: loaded once here.
+await import("./StatusCard.svelte");
 beforeEach(() => prefs.set(withMode("simple")));
 afterEach(() => {
   cleanup();

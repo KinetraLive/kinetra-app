@@ -378,7 +378,7 @@ interesting part of a `fit` graphic inside its design box; collapse missing part
    finished). Infinite animations (ticker scrolls, loops) keep running.
 5. **Variant swaps** on air run as a ~300 ms crossfade or the old look's out then the new look's
    in; both are driven by the renderer (host opacity and `data-state`).
-6. **PANIC (cut)** removes the layer at once with no out-animation.
+6. **Clear all (cut; was PANIC)** removes the layer at once with no out-animation.
 7. The output's preview bus shows layers settled: no in/out animation.
 
 Clocks, timers and swaps are the renderer's only timers; a template needs no JavaScript.

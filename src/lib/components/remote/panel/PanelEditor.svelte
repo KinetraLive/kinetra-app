@@ -638,7 +638,7 @@
     flex: none;
     width: 14px;
     height: 14px;
-    border-radius: 50%;
+    border-radius: var(--r-sm);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   /* The button colors as the control site shows them (user content, not status). */

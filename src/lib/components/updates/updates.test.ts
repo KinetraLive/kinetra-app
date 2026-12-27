@@ -5,7 +5,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateCheck } from "$lib/types";
-import { noteItems, releaseDate } from "./notes";
+import { noteGroups, releaseDate } from "./notes";
 import UpdateDialog from "./UpdateDialog.svelte";
 
 type Handler = (payload: unknown) => void;
@@ -28,6 +28,8 @@ vi.mock("$lib/api", () => ({
     e && typeof e === "object" && "code" in e ? e : { code: "internal", message: String(e) },
 }));
 vi.mock("$lib/api/app", () => api);
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async (_url: string) => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 const emit = (event: string, payload: unknown) => {
   for (const h of [...(events.handlers.get(event) ?? [])]) h(payload);
@@ -40,7 +42,7 @@ const offer = (patch: Partial<UpdateCheck> = {}): UpdateCheck => ({
   blocked: null,
   currentVersion: "0.2.0",
   releases: [
-    { version: "0.4.0", notes: "- Timelines.\n\n- Better previews.", date: "2026-12-08T10:00:00Z" },
+    { version: "0.4.0", notes: "### New\n- Timelines.\n\n### Fixed\n- **Better** previews.\n\nFull changelog: kinetra.live/changelog", date: "2026-12-08T10:00:00Z" },
     { version: "0.3.0", notes: "Polls.", date: "2026-11-02T10:00:00Z" },
   ],
   ...patch,
@@ -65,8 +67,59 @@ afterEach(async () => {
 
 describe("release notes", () => {
   it("are one item per line, bullets dropped", () => {
-    expect(noteItems("- One\r\n\n* Two\n• Three\nFour  ")).toEqual(["One", "Two", "Three", "Four"]);
-    expect(noteItems(null)).toEqual([]);
+    const plain = (t: string) => [{ text: t, bold: false }];
+    expect(noteGroups("- One\r\n\n* Two\n• Three\nFour  ")).toEqual([
+      { title: null, items: [plain("One"), plain("Two"), plain("Three"), plain("Four")] },
+    ]);
+    expect(noteGroups(null)).toEqual([]);
+    expect(
+      noteGroups("### New\n- Polls on screen.\n\n### Changed\n\n### Fixed\n- PANIC is now **Clear all**, again **x**.\n- a ** b"),
+    ).toEqual([
+      { title: "New", items: [plain("Polls on screen.")] },
+      {
+        title: "Fixed",
+        items: [
+          [
+            { text: "PANIC is now ", bold: false },
+            { text: "Clear all", bold: true },
+            { text: ", again ", bold: false },
+            { text: "x", bold: true },
+            { text: ".", bold: false },
+          ],
+          plain("a ** b"),
+        ],
+      },
+    ]);
+  });
+
+  it("turns https:// and kinetra.live addresses into links, and a plain last line into a footer", () => {
+    const groups = noteGroups(
+      [
+        "### New",
+        "- NDI®: setup at docs.kinetra.live/ndi. Also https://ndi.video, (kinetra.live).",
+        "- **kinetra.live/changelog** in bold; not x@kinetra.live, notkinetra.live or http://kinetra.live.",
+        "",
+        "Full changelog: kinetra.live/changelog",
+      ].join("\n"),
+    );
+    expect(groups.map((g) => [g.title, g.footer ?? false])).toEqual([
+      ["New", false],
+      [null, true],
+    ]);
+    const links = groups.flatMap((g) => g.items.flat().filter((r) => r.href));
+    expect(links).toEqual([
+      { text: "docs.kinetra.live/ndi", bold: false, href: "https://docs.kinetra.live/ndi" },
+      { text: "https://ndi.video", bold: false, href: "https://ndi.video" },
+      { text: "kinetra.live", bold: false, href: "https://kinetra.live" },
+      { text: "kinetra.live/changelog", bold: true, href: "https://kinetra.live/changelog" },
+      { text: "kinetra.live/changelog", bold: false, href: "https://kinetra.live/changelog" },
+    ]);
+    // The text around a link is kept, punctuation included.
+    expect(groups[0].items[0].map((r) => r.text).join("")).toBe(
+      "NDI®: setup at docs.kinetra.live/ndi. Also https://ndi.video, (kinetra.live).",
+    );
+    // Old notes (paragraphs, no groups) have no footer.
+    expect(noteGroups("One.\nTwo.")[0].footer).toBeUndefined();
     expect(releaseDate("2026-12-08T10:00:00Z")).toBe("Dec 8, 2026");
     expect(releaseDate("nope")).toBe("");
   });
@@ -81,6 +134,15 @@ describe("update dialog", () => {
     const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(heads).toEqual(["0.4.0Dec 8, 2026", "0.3.0Nov 2, 2026"]);
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Timelines.", "Better previews.", "Polls."]);
+    // Groups label their lists; **…** is bold.
+    expect(screen.getByRole("list", { name: "New" }).textContent).toBe("Timelines.");
+    expect(screen.getByRole("list", { name: "Fixed" }).querySelector("strong")?.textContent).toBe("Better");
+    // A web address opens in the browser; the footer line is text, not a list item.
+    const link = screen.getByRole("link", { name: "kinetra.live/changelog" });
+    expect(link.getAttribute("href")).toBe("https://kinetra.live/changelog");
+    expect(link.closest("li")).toBeNull();
+    await fireEvent.click(link);
+    await waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://kinetra.live/changelog"));
     // Focus on the dialog itself: a stray Enter can't choose.
     expect(document.activeElement).toBe(d);
     expect(d.textContent).toContain("0.4.0 · you have");

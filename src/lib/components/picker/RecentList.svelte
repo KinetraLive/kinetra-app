@@ -150,7 +150,6 @@
     padding: 0;
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
   }
   .note {
     padding: var(--s-3) var(--s-4);

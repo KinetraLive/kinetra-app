@@ -1,0 +1,38 @@
+# macOS compile check: `cargo check` of the app for macOS on one runner, started by hand only
+# (Actions › macOS compile check › Run workflow, or `gh workflow run macos-check.yml --ref <branch>`).
+# No tests, no build of the app, no frontend, no artifacts, no secrets. It compiles the build
+# script too, so the DeckLink shim (C++, the SDK's Mac headers and DeckLinkAPIDispatch.cpp) is
+# compiled with the runner's clang, for Apple silicon and (library and app only) Intel. Never on
+# push or pull requests: macOS minutes cost.
+name: macOS compile check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.repository != 'KinetraLive/kinetra-app'
+    name: cargo check (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09 (no releases)
+        with: { toolchain: stable, targets: x86_64-apple-darwin }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with: { workspaces: "src-tauri -> target", shared-key: macos-check }
+      # The app's frontend isn't needed to type-check; Tauri only wants the folder to exist.
+      - run: mkdir -p build
+      - name: cargo check (library, app and the render probe, macOS)
+        run: cargo check --manifest-path src-tauri/Cargo.toml --locked --lib --bins --example render_probe --example ndi_probe
+      # The Mac release is universal, so the app must also compile for Intel (cross-compiled here).
+      - name: cargo check (library and app, Intel Mac)
+        run: cargo check --manifest-path src-tauri/Cargo.toml --locked --lib --bins --target x86_64-apple-darwin

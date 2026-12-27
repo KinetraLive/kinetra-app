@@ -37,7 +37,7 @@
   import Switch from "$lib/components/Switch.svelte";
   import Segmented from "$lib/components/control/Segmented.svelte";
   import { assetName, thumbUrl } from "$lib/components/assets/assets";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type {
     AssetInfo,
@@ -383,7 +383,7 @@
     width: calc(var(--out) - var(--in));
     top: 50%;
     height: 6px;
-    border-radius: 3px;
+    border-radius: var(--r-sm);
     background: var(--accent);
     opacity: 0.35;
     transform: translateY(-50%);

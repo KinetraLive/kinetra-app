@@ -1,18 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackupInfo, ImportPreview, MoveProgress, Prefs, Project, UiState } from "$lib/types";
 
 // ---- Mocks --------------------------------------------------------------------------------------
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/settings/midi/Osc.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/settings/midi/Osc.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 
@@ -134,7 +132,7 @@ import ServerSection from "./ServerSection.svelte";
 import SettingsFileSection from "./SettingsFileSection.svelte";
 import { prefs } from "$lib/stores/prefs.svelte";
 import { project } from "$lib/stores/project.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
 import { settingsBusy } from "./state.svelte";
@@ -218,14 +216,12 @@ const text = (el: Element | null) => (el?.textContent ?? "").replace(/\s+/g, " "
 // The sections load these as lazy chunks. A chunk's first import compiles it in this worker, which
 // takes seconds when the machine is busy: longer than the tests wait. Load them once up front; the
 // sections still open them through their own dynamic imports.
-beforeAll(async () => {
-  await Promise.all([
-    import("./LicensesDialog.svelte"),
-    import("./BackupList.svelte"),
-    import("./MoveProject.svelte"),
-    import("./ImportPreview.svelte"),
-  ]);
-});
+await Promise.all([
+  import("./LicensesDialog.svelte"),
+  import("./BackupList.svelte"),
+  import("./MoveProject.svelte"),
+  import("./ImportPreview.svelte"),
+]);
 
 // ---- General ------------------------------------------------------------------------------------
 

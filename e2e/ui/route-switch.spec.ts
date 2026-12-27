@@ -1,5 +1,5 @@
 // Switching between Control and Polls: nothing moves while the next page appears (`pnpm shots:ui`).
-// It once did: PANIC widened when its key label arrived with the commands chunk (the toolbar slid
+// It once did: PANIC (now Clear all, in the Clear screen menu) widened when its key label arrived with the commands chunk (the toolbar slid
 // left), Control's side panel grew as the template, source and flow lists came in, and the Polls
 // page reflowed when the QR code arrived. Each switch here must cause no layout shift at all
 // (the browser's layout-shift entries, which name what moved).
@@ -55,7 +55,7 @@ test("nothing moves when switching between Control and Polls", async ({ page, co
   });
   // Real motion settings (the harness opens with reduced motion, which hid an entry animation).
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await expect(page.getByRole("button", { name: /^Panic/ }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "More clear options" }).first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1500);
   await observe(page);
   // The first visit waits for the server once.
@@ -83,7 +83,7 @@ test("Studio mode: nothing moves when switching between Control and Polls", asyn
   // swapped them in a moment later.
   await open(page, "/control", { ...studioScenario("dark", "single"), polls: polls.polls, pollQuota: polls.pollQuota });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await expect(page.getByRole("button", { name: /^Panic/ }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "More clear options" }).first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1500);
   await observe(page);
   await go(page, "Polls");

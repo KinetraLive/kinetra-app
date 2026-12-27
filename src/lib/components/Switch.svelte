@@ -70,16 +70,16 @@
   .row.disabled {
     opacity: 0.5;
   }
-  /* 32x18 track; keyboard focus draws the viewfinder brackets around it. */
+  /* 32x18 track, fully round (switches are the one round control); keyboard focus draws the ring. */
   .switch {
-    --vf-radius: var(--r-full);
+    --vf-radius: var(--r-round);
     position: relative;
     flex: none;
     width: 32px;
     height: 18px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-round);
     background: var(--surface-3);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
+    box-shadow: inset 0 0 0 1px var(--line-control);
   }
   .switch[aria-checked="true"] {
     background: var(--accent);
@@ -98,7 +98,7 @@
     left: 3px;
     width: 12px;
     height: 12px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-round);
     background: var(--text);
     transition: transform var(--dur) var(--ease);
   }

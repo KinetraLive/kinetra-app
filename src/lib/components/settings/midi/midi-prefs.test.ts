@@ -128,7 +128,7 @@ describe("Devices", () => {
   it("without devices: says to connect one", async () => {
     midi.listMidiDevices.mockResolvedValue([]);
     render(Devices);
-    expect(await screen.findByText("Connect a MIDI controller. It shows up here at once.")).toBeTruthy();
+    expect(await screen.findByText(/No MIDI controllers connected./)).toBeTruthy();
   });
 });
 

@@ -2303,6 +2303,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "block2",
+ "cc",
  "coremidi",
  "ed25519-dalek",
  "futures-util",

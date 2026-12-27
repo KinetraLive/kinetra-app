@@ -34,6 +34,7 @@
     <StudioSettingsPop
       settings={studio.settings}
       onchange={studio.set}
+      anchor={() => button}
       onclose={(refocus) => {
         open = false;
         if (refocus) button?.focus();

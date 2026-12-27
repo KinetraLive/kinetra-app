@@ -1100,8 +1100,20 @@ fn deploy_stops_a_running_instance_unless_the_graph_is_the_same() {
     let mut moved = nodes.clone();
     moved[1].position.x = 500.0;
     save(moved, "renamed");
-    assert!(e.st.flow_engine().is_running(&id));
+    // Checked from its events, not from whether it is running at this moment: on a busy machine
+    // the delay can already be over by the time the save returns.
+    assert!(
+        e.events(&id).iter().all(|v| v["state"] != "stopped"),
+        "the same graph doesn't stop the instance"
+    );
     wait_until("the take", || e.on_air(&s.id, "l1"));
+    // The run sends "finished" just after its take is on air: wait for it, so it can't arrive
+    // after the next run's events and be read as theirs.
+    wait_until("the first run to finish", || {
+        e.events(&id)
+            .last()
+            .is_some_and(|v| v["state"] == "finished")
+    });
     e.st.live().hide(&s.id, "l1").unwrap();
     // Another graph: stopped, the take never happens.
     e.st.run_flow(&id, None).unwrap();
@@ -1236,6 +1248,34 @@ fn automation_off_blocks_automatic_triggers_but_not_cues() {
     e.st.close_project();
     e.st.open_project(&e.dir).unwrap();
     assert!(e.st.flow_engine().automation_off());
+}
+
+/// The toolbar switch now reads "Automation" (on = running) instead of "Automation off"; the
+/// stored field is still `automationOff`, so projects saved by older versions keep what they did:
+/// running stays running, off stays off, and a file without the field runs.
+#[test]
+fn old_projects_keep_their_automation_setting() {
+    let e = env();
+    let cases = [
+        (
+            r#"{"schemaVersion":1,"control":{"view":"grid","automationOff":false}}"#,
+            false,
+        ),
+        (
+            r#"{"schemaVersion":1,"control":{"view":"grid","automationOff":true}}"#,
+            true,
+        ),
+        (r#"{"schemaVersion":1,"control":{"view":"grid"}}"#, false),
+        (r#"{"schemaVersion":1}"#, false),
+    ];
+    for (file, off) in cases {
+        e.st.close_project();
+        std::fs::write(e.dir.join("ui-state.json"), file).unwrap();
+        e.st.open_project(&e.dir).unwrap();
+        assert_eq!(e.st.flow_engine().automation_off(), off, "{file}");
+        let ui = e.st.ui_state().unwrap();
+        assert_eq!(ui.control.automation_off, off, "{file}");
+    }
 }
 
 #[test]

@@ -23,7 +23,7 @@
   import Switch from "$lib/components/Switch.svelte";
   import Segmented from "$lib/components/control/Segmented.svelte";
 
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { AUTO_ADVANCE_RANGE, type AutoAdvance } from "$lib/types";
   import type { SlideshowPanelProps } from "./lazy";
 
@@ -229,7 +229,7 @@
     bottom: 0;
     left: 0;
     height: 2px;
-    border-radius: var(--r-full);
+    border-radius: var(--r-sm);
     background: var(--accent);
     transform-origin: left center;
     animation-name: run-down;

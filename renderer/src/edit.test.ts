@@ -24,6 +24,7 @@ function layer(over: Partial<WireLayer> = {}): WireLayer {
 class FakeAnim {
   currentTime: number | null = null;
   paused = false;
+  playbackRate = 1;
   constructor(readonly animationName: string, readonly effect: unknown) {}
   pause() {
     this.paused = true;
@@ -34,8 +35,8 @@ class FakeAnim {
 }
 
 let anims: FakeAnim[] = [];
-/** Message listeners each test's edit() added (removed after the test). */
-const listeners: EventListener[] = [];
+/** Message and keydown listeners each test's edit() added (removed after the test). */
+const listeners: [string, EventListener][] = [];
 const add = window.addEventListener.bind(window);
 const replies: unknown[] = [];
 const fakeParent = { postMessage: (m: unknown) => replies.push(m) };
@@ -48,13 +49,13 @@ beforeEach(() => {
   vi.stubGlobal("parent", fakeParent);
   (Element.prototype as unknown as { getAnimations: () => unknown[] }).getAnimations = () => anims;
   vi.spyOn(window, "addEventListener").mockImplementation((type: string, l: EventListenerOrEventListenerObject) => {
-    if (type == "message") listeners.push(l as EventListener);
+    if (type == "message" || type == "keydown") listeners.push([type, l as EventListener]);
     add(type, l);
   });
 });
 
 afterEach(() => {
-  for (const l of listeners.splice(0)) window.removeEventListener("message", l);
+  for (const [type, l] of listeners.splice(0)) window.removeEventListener(type, l);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete (Element.prototype as unknown as { getAnimations?: unknown }).getAnimations;
@@ -200,6 +201,62 @@ describe("edit chunk", () => {
     post({ t: "override", name: "plate", props: null });
     expect(made[0].cancel).toHaveBeenCalled();
     delete (Element.prototype as unknown as { animate?: unknown }).animate;
+  });
+});
+
+describe("edit chunk: playing and scrubbing", () => {
+  it("play runs at the preview speed, and a recompile while playing seeks to where the clock is", async () => {
+    const { app } = setup();
+    let t = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    anims = [new FakeAnim("km-plate-in-opacity", {})];
+    post({ t: "seek", state: "in", ms: 100 });
+    post({ t: "play", rate: 0.5 });
+    expect(anims.map((a) => [a.paused, a.playbackRate])).toEqual([[false, 0.5]]);
+    // 400 ms later a draft compiles a new root: it joins at 100 + 400 × 0.5, still playing.
+    t = 1400;
+    const next = new FakeAnim("km-plate-in-opacity", {});
+    anims = [next];
+    app.handle({ t: "layer", layer: layer({ templateRev: 2 }) });
+    await Promise.resolve();
+    expect([next.currentTime, next.paused, next.playbackRate]).toEqual([300, false, 0.5]);
+    post({ t: "pause" });
+    expect(next.paused).toBe(true);
+  });
+
+  it("a scrub on the same state does not flip the root again (that restarts every animation)", async () => {
+    const { root } = setup();
+    // Earlier tests' chunks still watch the body (observers can't be removed): let them settle.
+    await Promise.resolve();
+    anims = [new FakeAnim("km-plate-in-opacity", {})];
+    post({ t: "seek", state: "in", ms: 10 });
+    const flips: string[] = [];
+    const mo = new MutationObserver((rs) => rs.forEach(() => flips.push(root.dataset.state ?? "")));
+    mo.observe(root, { attributeFilter: ["data-state"] });
+    post({ t: "seek", state: "in", ms: 20 });
+    post({ t: "seek", state: "in", ms: 30 });
+    await Promise.resolve();
+    expect(flips).toEqual([]);
+    expect(anims[0].currentTime).toBe(30);
+    // An animation went missing (finished): the next seek flips to list it again.
+    anims = [];
+    post({ t: "seek", state: "in", ms: 40 });
+    await Promise.resolve();
+    expect(flips.length).toBeGreaterThan(0);
+    mo.disconnect();
+  });
+
+  it("Space and M in the preview go to the editor", () => {
+    setup();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", ctrlKey: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "M" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", repeat: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
+    expect(replies.filter((m) => (m as { t: string }).t === "key")).toEqual([
+      { t: "key", key: " " },
+      { t: "key", key: "m" },
+    ]);
   });
 });
 

@@ -48,7 +48,7 @@ import AppShell from "./AppShell.svelte";
 import ProjectSwitcher from "./ProjectSwitcher.svelte";
 import Sidebar, { HOVER_CLOSE_MS, HOVER_OPEN_MS } from "./Sidebar.svelte";
 import TopBar from "./TopBar.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { project } from "$lib/stores/project.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
@@ -102,6 +102,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// The sidebar's status card is a lazy chunk: loaded once here, so no test waits on it.
+await import("./StatusCard.svelte");
+
 describe("Logo", () => {
   it("links to the dashboard as Kinetra, with the brand logo for each theme", () => {
     render(TopBar);
@@ -119,21 +122,50 @@ describe("Sidebar", () => {
   const overlay = () => document.querySelector<HTMLElement>(".overlay");
   const isOpen = () => overlay()?.classList.contains("open") ?? false;
 
-  it("marks the active route with aria-current and an accent dot, not brackets", () => {
+  it("marks the active route with aria-current, neutral: no accent dot, no brackets", () => {
     render(Sidebar);
     expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
     const templates = screen.getByRole("link", { name: "Templates" });
     expect(templates.getAttribute("aria-current")).toBe("page");
-    // The dot marks the active item; brackets (vf) are only drawn on keyboard focus.
-    expect(templates.querySelector(".current-dot")?.getAttribute("aria-hidden")).toBe("true");
+    // Design B: the active item is a raised surface (CSS), never an accent dot; brackets (vf) are
+    // only drawn on keyboard focus.
+    expect(document.querySelector(".current-dot")).toBeNull();
     expect(templates.classList.contains("vf")).toBe(true);
     expect(templates.hasAttribute("data-selected")).toBe(false);
     const dashboard = screen.getByRole("link", { name: "Dashboard" });
     expect(dashboard.getAttribute("aria-current")).toBeNull();
-    expect(dashboard.querySelector(".current-dot")).toBeNull();
     const prefs = screen.getByRole("link", { name: "Preferences" });
     expect(prefs.getAttribute("href")).toBe("/settings");
     expect(prefs.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("from 1600 px wide the sidebar is labelled, with no pin and no overlay", async () => {
+    let listener: ((e: MediaQueryListEvent) => void) | undefined;
+    const mq = {
+      matches: true,
+      addEventListener: (_: string, l: (e: MediaQueryListEvent) => void) => (listener = l),
+      removeEventListener: vi.fn(),
+    };
+    const matchMedia = vi.fn(() => mq);
+    vi.stubGlobal("matchMedia", matchMedia);
+    try {
+      render(Sidebar);
+      await tick();
+      expect(matchMedia).toHaveBeenCalledWith("(min-width: 1600px)");
+      expect(document.querySelector(".sidebar")?.getAttribute("data-mode")).toBe("pinned");
+      expect(overlay()).toBeNull();
+      expect(screen.queryByRole("button", { name: /Pin sidebar/ })).toBeNull();
+      expect(screen.getByRole("link", { name: "Control" }).textContent).toContain("Control");
+      // Narrower again: folded, the pin is back.
+      listener?.({ matches: false } as MediaQueryListEvent);
+      await tick();
+      expect(document.querySelector(".sidebar")?.getAttribute("data-mode")).toBe("rail");
+      expect(screen.getByRole("button", { name: "Pin sidebar" })).toBeTruthy();
+      cleanup();
+      expect(mq.removeEventListener).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Preferences opens the Preferences window instead of navigating", async () => {
@@ -193,7 +225,7 @@ describe("Sidebar", () => {
     const dash = screen.getByRole("link", { name: "Dashboard" });
     dash.focus();
     await fireEvent.keyDown(dash, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Templates" }));
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Control" }));
     await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" });
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Preferences" }));
   });
@@ -421,12 +453,12 @@ describe("ProjectSwitcher", () => {
 });
 
 describe("AppShell keyboard shortcuts", () => {
-  it("Ctrl+, opens the Preferences window and Ctrl+2 goes to /templates", async () => {
+  it("Ctrl+, opens the Preferences window and Ctrl+3 goes to /templates", async () => {
     render(AppShell);
     await fireEvent.keyDown(window, { key: ",", code: "Comma", ctrlKey: true });
     expect(api.openPreferences).toHaveBeenCalledTimes(1);
     expect(nav.goto).not.toHaveBeenCalled();
-    await fireEvent.keyDown(window, { key: "2", code: "Digit2", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "3", code: "Digit3", ctrlKey: true });
     expect(nav.goto).toHaveBeenCalledWith("/templates");
   });
 
@@ -497,7 +529,7 @@ describe("command palette", () => {
     expect(titles).toEqual(expect.arrayContaining(["Go to Dashboard", "Go to Templates", "Toggle light / dark theme"]));
     const templates = options().find((o) => o.textContent?.includes("Go to Templates"))!;
     const kbd = templates.querySelector("kbd")!;
-    expect(kbd.textContent).toBe("Ctrl+2");
+    expect(kbd.textContent).toBe("Ctrl+3");
     expect(kbd.classList.contains("mono")).toBe(true);
     // The search field has focus and the first option is active.
     expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Search commands" }));
@@ -588,41 +620,41 @@ describe("navigation order", () => {
   const key = (code: string, extra: Partial<KeyboardEventInit> = {}) =>
     new KeyboardEvent("keydown", { key: code.slice(-1), code, ctrlKey: true, ...extra });
 
-  it("Flows sits after Screens: Ctrl+5; Polls takes Chat's old Ctrl+6; Control keeps Ctrl+7", async () => {
+  it("Control sits under Dashboard: Ctrl+2; the others follow (Flows Ctrl+6, Polls Ctrl+7)", async () => {
     const { NAV_ITEMS, navCommands } = await import("./nav");
     const { registerCommands, runShortcut } = await import("$lib/commands/registry.svelte");
     expect(NAV_ITEMS.map((i) => [i.label, i.shortcut])).toEqual([
       ["Dashboard", "Ctrl+1"],
-      ["Templates", "Ctrl+2"],
-      ["Sources", "Ctrl+3"],
-      ["Screens", "Ctrl+4"],
-      ["Flows", "Ctrl+5"],
-      ["Polls", "Ctrl+6"],
-      ["Control", "Ctrl+7"],
+      ["Control", "Ctrl+2"],
+      ["Templates", "Ctrl+3"],
+      ["Sources", "Ctrl+4"],
+      ["Screens", "Ctrl+5"],
+      ["Flows", "Ctrl+6"],
+      ["Polls", "Ctrl+7"],
     ]);
     const go = vi.fn();
     const off = registerCommands(navCommands(go));
     try {
-      expect(runShortcut(key("Digit5"))).toBe(true);
-      expect(go).toHaveBeenLastCalledWith("/flows");
-      runShortcut(key("Digit6"));
-      expect(go).toHaveBeenLastCalledWith("/polls");
-      runShortcut(key("Digit7"));
+      expect(runShortcut(key("Digit2"))).toBe(true);
       expect(go).toHaveBeenLastCalledWith("/control");
+      runShortcut(key("Digit6"));
+      expect(go).toHaveBeenLastCalledWith("/flows");
+      runShortcut(key("Digit7"));
+      expect(go).toHaveBeenLastCalledWith("/polls");
       expect(runShortcut(key("Digit8"))).toBe(false);
     } finally {
       off();
     }
   });
 
-  it("palette: Go to Flows (Ctrl+5) and New flow (opens /flows?new)", async () => {
+  it("palette: Go to Flows (Ctrl+6) and New flow (opens /flows?new)", async () => {
     const { navCommands } = await import("./nav");
     const { currentContext, titleOf } = await import("$lib/commands/registry.svelte");
     const go = vi.fn();
     const cmds = navCommands(go);
     const flows = cmds.find((c) => titleOf(c) === "Go to Flows");
     expect(flows?.id).toBe("nav.flows");
-    expect(flows?.defaultKeys).toEqual(["Ctrl+5"]);
+    expect(flows?.defaultKeys).toEqual(["Ctrl+6"]);
     expect(flows?.section).toBe("goto");
     const create = cmds.find((c) => titleOf(c) === "New flow");
     expect(create?.defaultKeys).toBeUndefined();
@@ -769,26 +801,28 @@ describe("TopBar on-air chip", () => {
   });
 });
 
-describe("Automation off in the shell", () => {
-  it("an amber pill with text in the top bar while it is off; a palette command toggles it", async () => {
+describe("Automation in the shell", () => {
+  it("the sidebar's status card says Automation on / off (amber); a palette command toggles it", async () => {
     const { currentContext, registry } = await import("$lib/commands/registry.svelte");
     const command = () => registry.list.find((c) => c.id === "shell.automation")!;
     render(AppShell);
-    expect(screen.queryByRole("link", { name: "Automation off" })).toBeNull();
-    expect(command().title).toBe("Automation off");
+    const card = await screen.findByRole("list", { name: "Status" });
+    await vi.waitFor(() => expect(card.textContent).toContain("Automation on"));
+    expect(command().title).toBe("Turn automation off");
 
     await command().run?.(currentContext());
     await tick();
     expect((api.setUiState.mock.calls.at(-1)![0] as UiState).control.automationOff).toBe(true);
-    const pill = screen.getByRole("link", { name: "Automation off" });
-    expect(pill.getAttribute("href")).toBe("/control");
-    expect(document.querySelector(".top")?.contains(pill)).toBe(true);
-    expect(command().title).toBe("Automation on");
+    await vi.waitFor(() => expect(card.textContent).toContain("Automation off"));
+    expect(card.querySelector(".tally.warning")).toBeTruthy();
+    // No pill in the top bar any more.
+    expect(screen.queryByRole("link", { name: "Automation off" })).toBeNull();
+    expect(command().title).toBe("Turn automation on");
 
     await command().run?.(currentContext());
     await tick();
     expect((api.setUiState.mock.calls.at(-1)![0] as UiState).control.automationOff).toBe(false);
-    expect(screen.queryByRole("link", { name: "Automation off" })).toBeNull();
+    await vi.waitFor(() => expect(card.textContent).toContain("Automation on"));
   });
 });
 

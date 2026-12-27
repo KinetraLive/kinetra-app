@@ -1,0 +1,110 @@
+# macOS render pages (render jobs for editing tools): builds the renderer and
+# examples/render_probe.rs, then runs the probe on the runner's display: a WKWebView behind the
+# desktop picture, captured with WebKit snapshots, checked for exact frame times, straight alpha,
+# byte-identical PNGs and holds, and measured for speed and memory. The probe's output and the
+# first job's PNGs stay as a workflow artifact for 7 days. Started by hand only
+# (`gh workflow run macos-render.yml --ref <branch> [-f profile=release]`); never on push or pull
+# requests: macOS minutes cost. No secrets. The probe runs twice: at 1× (what renders use) and at
+# the display's scale (`--native-scale`), to compare. `-f probe=ndi`: examples/ndi_probe.rs instead
+# (`ndi::mac_probe`: the ScreenCaptureKit capture's rate, ticks, drops, colors and alpha; the NDI
+# loopback only where the NDI Runtime is installed: `-f ndi_runtime=true` installs NDI's free SDK for
+# Apple on the runner for that run (owner's decision 2026-12-22; never on other workflows).
+name: macOS render probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: render (render pages) or ndi (the NDI capture, ScreenCaptureKit)
+        type: choice
+        options: [render, ndi]
+        default: render
+      ndi_runtime:
+        description: "probe=ndi only: install NDI's SDK for Apple (its runtime) for an NDI loopback (off by default)"
+        type: boolean
+        default: false
+      profile:
+        description: debug (objc2's argument checks on) or release (speed)
+        type: choice
+        options: [debug, release]
+        default: debug
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-render-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "12.8.1"
+
+jobs:
+  probe:
+    if: github.repository != 'KinetraLive/kinetra-app'
+    name: render probe (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with: { version: "${{ env.PNPM_VERSION }}" }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master 2026-10-09 (no releases)
+        with: { toolchain: stable }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with: { workspaces: "src-tauri -> target", shared-key: macos-render }
+      - run: pnpm install --frozen-lockfile
+      - name: Renderer build
+        run: pnpm build:renderer
+      # The app's frontend isn't needed by the probe; Tauri only wants the folder to exist.
+      - run: mkdir -p build
+      # Debug: objc2's argument checks on, a wrong Objective-C type stops the probe.
+      # Release without LTO (codegen units 16): the shipped app's optimization level in about a
+      # third of the build minutes; LTO hardly changes the probe's pixel loops.
+      - name: Build the probe
+        env:
+          PROFILE: "${{ inputs.profile }}"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          PROBE: "${{ inputs.probe }}"
+        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --example ${PROBE}_probe $([ "$PROFILE" = release ] && echo --release)
+      - name: NDI Runtime (opt-in)
+        if: inputs.probe == 'ndi' && inputs.ndi_runtime
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ndi-sdk.pkg" https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v6_Apple.pkg
+          sudo installer -pkg "$RUNNER_TEMP/ndi-sdk.pkg" -target /
+          ls -l "/Library/NDI SDK for Apple/lib/macOS/" /usr/local/lib/libndi* 2>/dev/null || true
+      - name: Run the probe
+        timeout-minutes: 15
+        env: { PROFILE: "${{ inputs.profile }}", PROBE: "${{ inputs.probe }}" }
+        run: |
+          sw_vers
+          mkdir -p render-out
+          set -o pipefail
+          if [ "$PROBE" = ndi ]; then
+            src-tauri/target/$PROFILE/examples/ndi_probe --out render-out/ndi --secs 10 2>&1 | tee render-out/ndi-probe.txt
+            exit 0
+          fi
+          echo "== $PROFILE, 1x"
+          src-tauri/target/$PROFILE/examples/render_probe --out render-out/frames --seconds 5 2>&1 | tee render-out/probe.txt
+          echo "== $PROFILE, display scale"
+          src-tauri/target/$PROFILE/examples/render_probe --native-scale --seconds 5 2>&1 | tee render-out/probe-native.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: macos-render, path: render-out/, retention-days: 7, if-no-files-found: warn }
+      # The release-built NDI probe for a tester with a real Mac (Apple silicon): zipped with ditto so
+      # the program stays executable, private to the repo, kept 3 days. Unsigned (ad-hoc). Packed even
+      # when the runner fails the timing checks.
+      - name: Pack the NDI probe program
+        if: always() && inputs.probe == 'ndi' && inputs.profile == 'release'
+        run: |
+          mkdir -p probe-out/kinetra-ndi-probe
+          cp src-tauri/target/release/examples/ndi_probe probe-out/kinetra-ndi-probe/
+          ditto -c -k --keepParent probe-out/kinetra-ndi-probe probe-out/kinetra-ndi-probe.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.probe == 'ndi' && inputs.profile == 'release'
+        with: { name: kinetra-ndi-probe-macos, path: probe-out/kinetra-ndi-probe.zip, retention-days: 3, if-no-files-found: error }

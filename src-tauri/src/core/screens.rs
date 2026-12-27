@@ -845,6 +845,7 @@ impl LoadedTemplate {
                     name: v.name.clone(),
                     vars: v.vars.clone(),
                     def: Arc::new(TemplateDef {
+                        template_id: Some(Arc::from(doc.id.as_str())),
                         html,
                         css,
                         fields: doc.meta.fields.clone(),

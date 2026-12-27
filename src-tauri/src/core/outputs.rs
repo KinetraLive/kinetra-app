@@ -44,13 +44,16 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::core::decklink::{
+    plan_decklink, DeckLinkHost, DeckLinkPlan, DECKLINK_MISSING, DECKLINK_UNAVAILABLE,
+};
 use crate::core::events::names;
 use crate::core::frame_out::{AlphaMode, FrameRate, PixelFormat};
 use crate::core::model::{
-    DisplayInfo, NdiBus, NdiLive, NdiRate, OutputAudio, OutputBackground, OutputConfig,
-    OutputDisplayRef, OutputKind, OutputMode, OutputState, OutputStatus, ServerStatus, TestPattern,
-    CHROMA_GREEN, NDI_GROUPS_MAX, NDI_OUTPUTS_MAX, OUTPUTS_MAX, OUTPUT_AUDIO_DEVICE_MAX,
-    OUTPUT_NAME_MAX,
+    DeckLinkLive, DisplayInfo, NdiBus, NdiLive, NdiRate, OutputAudio, OutputBackground,
+    OutputConfig, OutputDisplayRef, OutputKind, OutputMode, OutputState, OutputStatus,
+    ServerStatus, TestPattern, CHROMA_GREEN, DECKLINK_DEVICE_MAX, DECKLINK_OUTPUTS_MAX,
+    NDI_GROUPS_MAX, NDI_OUTPUTS_MAX, OUTPUTS_MAX, OUTPUT_AUDIO_DEVICE_MAX, OUTPUT_NAME_MAX,
 };
 use crate::core::state::AppState;
 use crate::core::templates::is_id;
@@ -153,11 +156,41 @@ pub fn clamp_outputs(list: Vec<OutputConfig>) -> Vec<OutputConfig> {
             };
         }
         match c.kind {
-            OutputKind::Display => c.ndi = None,
+            OutputKind::Display => {
+                c.ndi = None;
+                c.decklink = None;
+            }
+            OutputKind::DeckLink => {
+                let count = out
+                    .iter()
+                    .filter(|o| o.kind == OutputKind::DeckLink)
+                    .count();
+                if count >= DECKLINK_OUTPUTS_MAX {
+                    continue;
+                }
+                // A card's output: no display, no window key pair (the card keys), no audio (v1).
+                c.display = OutputDisplayRef::default();
+                c.mode = OutputMode::Fill;
+                c.key_of = None;
+                c.audio = None;
+                c.always_on_top = false;
+                c.ndi = None;
+                let mut dl = c.decklink.take().unwrap_or_default();
+                dl.device = dl
+                    .device
+                    .map(|d| clean(d.trim(), DECKLINK_DEVICE_MAX).trim().to_string())
+                    .filter(|d| !d.is_empty());
+                dl.device_name = dl
+                    .device_name
+                    .map(|d| clean(d.trim(), DECKLINK_DEVICE_MAX).trim().to_string())
+                    .filter(|d| !d.is_empty());
+                c.decklink = Some(dl);
+            }
             OutputKind::Ndi => {
                 if out.iter().filter(|o| o.kind == OutputKind::Ndi).count() >= NDI_OUTPUTS_MAX {
                     continue;
                 }
+                c.decklink = None;
                 // An NDI source is a fill with alpha: no display, no key pair, no audio (v1).
                 c.display = OutputDisplayRef::default();
                 c.mode = OutputMode::Fill;
@@ -214,6 +247,15 @@ pub fn clamp_outputs(list: Vec<OutputConfig>) -> Vec<OutputConfig> {
                     c.key_of = None;
                     c.enabled = false;
                 }
+            }
+        }
+    }
+    // One enabled output per DeckLink device.
+    let mut cards = HashSet::new();
+    for c in out.iter_mut().filter(|c| c.enabled) {
+        if let Some(d) = c.decklink.as_ref().and_then(|d| d.device.clone()) {
+            if !cards.insert(d) {
+                c.enabled = false;
             }
         }
     }
@@ -628,6 +670,7 @@ pub fn plan_with(
             pattern: None,
             message: None,
             ndi: None,
+            decklink: None,
         };
         if !active[i] {
             statuses.push(st);
@@ -721,7 +764,11 @@ pub fn identify_plan(displays: &[DisplayInfo]) -> Vec<WindowPlan> {
 /// The NDI host's failure for "the NDI Runtime isn't installed" (status `ndiMissing`; other
 /// failures are shown as `failed` with the message).
 pub const NDI_MISSING: &str = "ndiMissing";
-/// Shown where no NDI host exists (macOS for now).
+/// The NDI host's failure on a Mac when Kinetra may not record the screen (shown as `failed`
+/// with this message; Preferences offers System Settings next to it).
+pub const SCREEN_RECORDING_OFF: &str = "Screen Recording is off for Kinetra";
+// ⇄ `SCREEN_RECORDING_OFF` in src/lib/components/outputs/ndi-links.ts.
+/// Shown where no NDI host exists.
 pub const NDI_UNAVAILABLE: &str = "NDI output isn't available on this computer yet";
 
 /// An NDI source that should be sending.
@@ -759,6 +806,20 @@ pub fn default_ndi_rate(region: Option<&str>) -> NdiRate {
         Some(r) if EUROPE.contains(&r.trim().to_ascii_uppercase().as_str()) => NdiRate::R50,
         _ => NdiRate::R59_94,
     }
+}
+
+/// NDI output memory budget (app process + the captures' WebView2 processes), MB.
+pub mod ndi_budget {
+    /// The first output (owner, 2026-12-21: raised from 250 MB when the captures moved to their
+    /// own sRGB browser, about +130 MB, issue #49; the probe measured 363 MB in a release build).
+    pub const FIRST_MB: f64 = 375.0;
+    /// Each further output (owner, 2026-10-21; measured about +75 MB).
+    pub const FURTHER_MB: f64 = 100.0;
+}
+
+/// The memory budget for `outputs` NDI outputs (MB); `None` with no output.
+pub fn ndi_memory_budget_mb(outputs: usize) -> Option<f64> {
+    (outputs > 0).then(|| ndi_budget::FIRST_MB + ndi_budget::FURTHER_MB * (outputs - 1) as f64)
 }
 
 pub fn frame_rate(r: NdiRate) -> FrameRate {
@@ -801,6 +862,7 @@ pub fn plan_ndi(
             pattern: None,
             message: None,
             ndi: Some(NdiLive::default()),
+            decklink: None,
         };
         if c.enabled {
             let settings = c.ndi.clone().unwrap_or_default();
@@ -862,8 +924,12 @@ pub fn plan_ndi(
 
 /// Whether an output counts as "on air" for Exit, updates, license changes and cloud backup:
 /// a display output while its window shows anything; an NDI output only while a receiver is
-/// connected (owner decision 2026-10-21).
+/// connected (owner decision 2026-10-21); a DeckLink output while it plays (a card has no
+/// receiver count: whatever is plugged in may be on air).
 pub fn status_on_air(s: &OutputStatus) -> bool {
+    if s.decklink.is_some() {
+        return s.state == OutputState::Showing;
+    }
     match &s.ndi {
         Some(live) => s.state == OutputState::Showing && live.receivers > 0,
         None => matches!(
@@ -900,6 +966,14 @@ pub trait NdiHost: Send + Sync {
     fn close_all(&self);
 }
 
+/// Which kinds of output show graphics now (usage data).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct OnAirKinds {
+    pub window: bool,
+    pub ndi: bool,
+    pub sdi: bool,
+}
+
 /// What the last reconcile applied.
 #[derive(Default)]
 struct Applied {
@@ -907,6 +981,8 @@ struct Applied {
     failures: HashMap<String, String>,
     ndi: Vec<NdiPlan>,
     ndi_failures: HashMap<String, String>,
+    decklink: Vec<DeckLinkPlan>,
+    decklink_failures: HashMap<String, String>,
 }
 
 /// Output runtime (one per `AppState`).
@@ -916,6 +992,11 @@ pub struct Outputs {
     ndi_host: RwLock<Option<Arc<dyn NdiHost>>>,
     /// An NDI live update is queued on the blocking pool.
     ndi_pending: AtomicBool,
+    decklink_host: RwLock<Option<Arc<dyn DeckLinkHost>>>,
+    /// A DeckLink live update is queued on the blocking pool.
+    decklink_pending: AtomicBool,
+    /// Tests: DeckLink offered whatever the channel (`crate::core::decklink::OFFERED` otherwise).
+    decklink_test_offer: AtomicBool,
     rt: Mutex<Option<tokio::runtime::Handle>>,
     /// A reconcile is queued on the blocking pool.
     pending: AtomicBool,
@@ -945,6 +1026,13 @@ impl Outputs {
 
     fn ndi_host(&self) -> Option<Arc<dyn NdiHost>> {
         self.ndi_host
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn decklink_host(&self) -> Option<Arc<dyn DeckLinkHost>> {
+        self.decklink_host
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -1043,7 +1131,10 @@ impl AppState {
             return;
         }
         match serde_json::to_value(&statuses) {
-            Ok(v) => self.events().emit(names::OUTPUTS_CHANGED, v),
+            Ok(v) => {
+                self.events().emit(names::OUTPUTS_CHANGED, v);
+                self.as_run_outputs_refresh();
+            }
             Err(e) => tracing::warn!("outputs-changed not sent: {e}"),
         }
         if on_air_changed {
@@ -1054,6 +1145,101 @@ impl AppState {
         }
     }
 
+    /// Tests: plan DeckLink outputs as a canary build does.
+    #[cfg(test)]
+    pub(crate) fn offer_decklink_for_tests(&self) {
+        self.outputs_rt()
+            .decklink_test_offer
+            .store(true, Ordering::SeqCst);
+    }
+
+    /// Sets the DeckLink host (the app) and reconciles.
+    pub fn set_decklink_host(&self, host: Option<Arc<dyn DeckLinkHost>>) {
+        *self
+            .outputs_rt()
+            .decklink_host
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = host;
+        self.outputs_rt().new_host.store(true, Ordering::SeqCst);
+        self.outputs_request();
+    }
+
+    /// A DeckLink output's reference, counters or running state changed, or it failed (called by
+    /// the host from its threads; never blocks): statuses are patched on the blocking pool,
+    /// coalesced. A failed output gets a whole reconcile (its status comes from `apply`).
+    pub fn outputs_decklink_changed(&self) {
+        let o = self.outputs_rt();
+        let rt = lock(&o.rt).clone();
+        let Some(rt) = rt else {
+            self.outputs_decklink_refresh();
+            return;
+        };
+        if o.decklink_pending.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let weak = self.downgrade();
+        rt.spawn_blocking(move || {
+            if let Some(st) = weak.upgrade() {
+                st.outputs_rt()
+                    .decklink_pending
+                    .store(false, Ordering::SeqCst);
+                st.outputs_decklink_refresh();
+            }
+        });
+    }
+
+    /// Copies the host's live state into the statuses of playing DeckLink outputs; emits
+    /// `outputs-changed` when they changed.
+    fn outputs_decklink_refresh(&self) {
+        let o = self.outputs_rt();
+        let Some(host) = o.decklink_host() else {
+            return;
+        };
+        let live = host.live();
+        let (changed, statuses) = {
+            let mut g = lock(&o.statuses);
+            let mut changed = false;
+            for s in g.iter_mut() {
+                if s.state != OutputState::Showing {
+                    continue;
+                }
+                let Some(cur) = s.decklink else { continue };
+                if let Some(l) = live.get(&s.id) {
+                    // The plan owns `letterboxed`.
+                    let next = DeckLinkLive {
+                        letterboxed: cur.letterboxed,
+                        ..*l
+                    };
+                    if next != cur {
+                        s.decklink = Some(next);
+                        changed = true;
+                    }
+                }
+            }
+            (changed, g.clone())
+        };
+        if changed {
+            match serde_json::to_value(&statuses) {
+                Ok(v) => {
+                    self.events().emit(names::OUTPUTS_CHANGED, v);
+                    self.as_run_outputs_refresh();
+                }
+                Err(e) => tracing::warn!("outputs-changed not sent: {e}"),
+            }
+        }
+    }
+
+    /// Blackmagic Desktop Video was found (Preferences asked `decklink_info`): outputs that
+    /// couldn't start without it start now.
+    pub fn outputs_decklink_found(&self) {
+        let missing = lock(&self.outputs_rt().statuses)
+            .iter()
+            .any(|s| s.state == OutputState::DeckLinkMissing);
+        if missing {
+            self.outputs_request();
+        }
+    }
+
     /// The NDI Runtime is installed (Preferences found its file): outputs that couldn't start
     /// without it start now, so installing it needs no restart.
     pub fn outputs_ndi_runtime_found(&self) {
@@ -1061,6 +1247,17 @@ impl AppState {
             .iter()
             .any(|s| s.state == OutputState::NdiMissing);
         if missing {
+            self.outputs_request();
+        }
+    }
+
+    /// Screen Recording is allowed now (Preferences checked): NDI outputs that couldn't start
+    /// without it start now.
+    pub fn outputs_screen_recording_allowed(&self) {
+        let waiting = lock(&self.outputs_rt().statuses).iter().any(|s| {
+            s.state == OutputState::Failed && s.message.as_deref() == Some(SCREEN_RECORDING_OFF)
+        });
+        if waiting {
             self.outputs_request();
         }
     }
@@ -1084,6 +1281,25 @@ impl AppState {
         match *lock(&self.outputs_rt().server) {
             ServerState::Running { port } => Some(port),
             _ => None,
+        }
+    }
+
+    /// How the NDI and DeckLink outputs keep up (a render pauses while they fall behind): the
+    /// DeckLink cards' late and dropped frames so far, and whether an NDI output drops now.
+    pub(crate) fn outputs_strain(&self) -> crate::core::render_jobs::Strain {
+        let dl = self
+            .outputs_rt()
+            .decklink_host()
+            .map(|h| h.live())
+            .unwrap_or_default();
+        let ndi = self
+            .outputs_rt()
+            .ndi_host()
+            .map(|h| h.live())
+            .unwrap_or_default();
+        crate::core::render_jobs::Strain {
+            count: dl.values().map(|d| d.late + d.dropped).sum(),
+            dropping: ndi.values().any(|n| n.dropping),
         }
     }
 
@@ -1195,6 +1411,53 @@ impl AppState {
             }
             run.ndi = ndi_plans;
         }
+        let (dl_plans, dl_statuses) = plan_decklink(
+            &configs,
+            project,
+            crate::core::decklink::OFFERED || o.decklink_test_offer.load(Ordering::SeqCst),
+        );
+        for (i, s) in dl_statuses {
+            statuses[i] = s;
+        }
+        if (new_host || dl_plans != run.decklink || !run.decklink_failures.is_empty())
+            && !o.closed.load(Ordering::SeqCst)
+        {
+            run.decklink_failures = match o.decklink_host() {
+                Some(h) if !(dl_plans.is_empty() && run.decklink.is_empty() && !new_host) => {
+                    h.apply(&dl_plans)
+                }
+                Some(_) => HashMap::new(),
+                None => dl_plans
+                    .iter()
+                    .map(|p| (p.id.clone(), DECKLINK_UNAVAILABLE.to_string()))
+                    .collect(),
+            };
+            for (id, e) in &run.decklink_failures {
+                if e != DECKLINK_MISSING {
+                    tracing::warn!("DeckLink output {id}: {e}");
+                }
+            }
+            run.decklink = dl_plans;
+        }
+        let dl_live = o.decklink_host().map(|h| h.live()).unwrap_or_default();
+        for s in statuses
+            .iter_mut()
+            .filter(|s| s.decklink.is_some() && s.state == OutputState::Showing)
+        {
+            if let Some(e) = run.decklink_failures.get(&s.id) {
+                if e == DECKLINK_MISSING {
+                    s.state = OutputState::DeckLinkMissing;
+                } else {
+                    s.state = OutputState::Failed;
+                    s.message = Some(e.clone());
+                }
+            } else if let (Some(cur), Some(l)) = (s.decklink, dl_live.get(&s.id)) {
+                s.decklink = Some(DeckLinkLive {
+                    letterboxed: cur.letterboxed,
+                    ..*l
+                });
+            }
+        }
         let live = o.ndi_host().map(|h| h.live()).unwrap_or_default();
         for s in statuses
             .iter_mut()
@@ -1249,7 +1512,10 @@ impl AppState {
         };
         if changed {
             match serde_json::to_value(&statuses) {
-                Ok(v) => self.events().emit(names::OUTPUTS_CHANGED, v),
+                Ok(v) => {
+                    self.events().emit(names::OUTPUTS_CHANGED, v);
+                    self.as_run_outputs_refresh();
+                }
                 Err(e) => tracing::warn!("outputs-changed not sent: {e}"),
             }
         }
@@ -1261,6 +1527,70 @@ impl AppState {
             self.cloud_outputs_changed();
             self.telemetry_output_check();
         }
+    }
+
+    /// The running outputs for the as-run stream, with their delays (`core::as_run`): a DeckLink
+    /// output its pre-roll (measured), an NDI output one frame and a display one refresh
+    /// (estimates), browser sources unknown (listed while a project is open). Subscribers get
+    /// `outputs` when the list changes.
+    pub(crate) fn as_run_outputs_refresh(&self) {
+        use crate::core::as_run::{browser_output, frames_us, Output};
+        let statuses = lock(&self.outputs_rt().statuses).clone();
+        let configs = self.prefs().outputs;
+        let displays = self.displays_cached();
+        let mut list = Vec::new();
+        for s in statuses.iter().filter(|s| s.state == OutputState::Showing) {
+            let Some(c) = configs.iter().find(|c| c.id == s.id) else {
+                continue;
+            };
+            let (kind, delay_us) = match c.kind {
+                OutputKind::Ndi => (
+                    "ndi",
+                    c.ndi.as_ref().map(|n| frames_us(1, frame_rate(n.rate))),
+                ),
+                OutputKind::DeckLink => {
+                    if !s.decklink.is_some_and(|d| d.running) {
+                        continue;
+                    }
+                    (
+                        "decklink",
+                        c.decklink.as_ref().map(|d| {
+                            frames_us(
+                                u64::from(crate::core::decklink::PREROLL_FRAMES),
+                                d.mode.frame_rate(),
+                            )
+                        }),
+                    )
+                }
+                OutputKind::Display => {
+                    let hz = s
+                        .display_id
+                        .as_ref()
+                        .and_then(|id| displays.iter().find(|d| &d.id == id))
+                        .map_or(60, |d| d.refresh_hz)
+                        .max(1);
+                    ("display", Some(frames_us(1, FrameRate { num: hz, den: 1 })))
+                }
+            };
+            // A key output shows its fill's screen.
+            let screen = c.screen_id.clone().or_else(|| {
+                c.key_of
+                    .as_ref()
+                    .and_then(|f| configs.iter().find(|x| &x.id == f))
+                    .and_then(|f| f.screen_id.clone())
+            });
+            list.push(Output {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                kind,
+                screen,
+                delay_us,
+            });
+        }
+        if self.project_cloud_id().is_some() {
+            list.push(browser_output());
+        }
+        self.live().as_run().set_outputs(list);
     }
 
     /// Every configured output's status.
@@ -1281,7 +1611,7 @@ impl AppState {
     pub fn output_test_pattern(&self, id: &str, pattern: Option<TestPattern>) -> AppResult<()> {
         match self.prefs().outputs.iter().find(|c| c.id == id) {
             None => return Err(AppError::NotFound(format!("output {id}"))),
-            Some(c) if c.kind == OutputKind::Ndi => {
+            Some(c) if c.kind != OutputKind::Display => {
                 return Err(AppError::Invalid(
                     "Test patterns are for display outputs".into(),
                 ))
@@ -1328,24 +1658,27 @@ impl AppState {
         lock(&self.outputs_rt().statuses).iter().any(status_on_air)
     }
 
-    /// Whether a display output / an NDI output with a receiver shows graphics (usage data:
-    /// the first output on air).
-    pub(crate) fn outputs_on_air_kinds(&self) -> (bool, bool) {
+    /// Whether a display output / an NDI output with a receiver / a DeckLink output shows
+    /// graphics (usage data: the first output on air).
+    pub(crate) fn outputs_on_air_kinds(&self) -> OnAirKinds {
         let configs = self.prefs().outputs;
         let st = lock(&self.outputs_rt().statuses);
-        let mut out = (false, false);
+        let mut out = OnAirKinds::default();
         for s in st
             .iter()
             .filter(|s| s.state == OutputState::Showing && status_on_air(s))
         {
-            let ndi = s.ndi.is_some()
-                || configs
-                    .iter()
-                    .any(|c| c.id == s.id && c.kind == OutputKind::Ndi);
-            if ndi {
-                out.1 = true;
+            let kind = configs
+                .iter()
+                .find(|c| c.id == s.id)
+                .map(|c| c.kind)
+                .unwrap_or(OutputKind::Display);
+            if s.decklink.is_some() || kind == OutputKind::DeckLink {
+                out.sdi = true;
+            } else if s.ndi.is_some() || kind == OutputKind::Ndi {
+                out.ndi = true;
             } else {
-                out.0 = true;
+                out.window = true;
             }
         }
         out
@@ -1359,6 +1692,9 @@ impl AppState {
             h.close_all();
         }
         if let Some(h) = o.ndi_host() {
+            h.close_all();
+        }
+        if let Some(h) = o.decklink_host() {
             h.close_all();
         }
         self.displays_shutdown();

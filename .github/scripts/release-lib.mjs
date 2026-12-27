@@ -80,15 +80,25 @@ export function changelogSection(text, heading) {
 
 const MAX_NOTES = 4000;
 
+/** The line in a CHANGELOG section after which the full list starts: the dialog shows what's above. */
+const FULL_LIST = /^\s*<!--\s*full list\s*-->\s*$/im;
+
+/** A section's highlights: everything above its `<!-- full list -->` line (all of it without one). */
+export function highlights(section) {
+  const text = String(section);
+  const m = FULL_LIST.exec(text);
+  return (m ? text.slice(0, m.index) : text).trim();
+}
+
 /**
  * Release notes. Stable: the version's CHANGELOG section, else the tag message (required).
- * Canary: the Unreleased section, else the commit subjects.
+ * Canary: the Unreleased section, else the commit subjects. Either section stops at its
+ * `<!-- full list -->` line: the update dialog shows the highlights, CHANGELOG.md keeps the rest.
  */
 export function releaseNotes({ channel, version, changelog, fallback }) {
-  const section =
-    channel === "stable"
-      ? changelogSection(changelog, version)
-      : changelogSection(changelog, "Unreleased");
+  const section = highlights(
+    channel === "stable" ? changelogSection(changelog, version) : changelogSection(changelog, "Unreleased"),
+  );
   let notes = section || String(fallback ?? "").trim();
   if (!notes && channel === "stable") {
     throw new Error(`No notes: add a "## ${version}" section to CHANGELOG.md or annotate the tag`);

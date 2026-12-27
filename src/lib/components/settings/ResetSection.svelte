@@ -88,7 +88,7 @@
 
 <SettingsSection title="Reset">
   {#each shown as item (item.scope)}
-    <SettingsRow label={item.label} description={item.description}>
+    <SettingsRow label={item.label} description={item.description} keep>
       <Button
         id="pref-reset-{item.scope}"
         size="sm"

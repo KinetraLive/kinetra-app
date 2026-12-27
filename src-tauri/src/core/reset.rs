@@ -28,6 +28,11 @@ pub fn reset(state: &AppState, scope: ResetScope) -> AppResult<()> {
                 ..state.ui_state()?
             };
             state.set_ui_state(ui)?;
+            // The strip's height and collapse are this computer's part of Control's layout.
+            state.set_prefs(Prefs {
+                control_strip: Default::default(),
+                ..state.prefs()
+            });
         }
         ResetScope::Preferences => {
             if project_open {
@@ -68,8 +73,12 @@ fn defaults_keeping_mode(state: &AppState) -> Prefs {
     let now = state.prefs();
     let mut p = Prefs {
         ui_mode: now.ui_mode,
+        // Hints: the user's switch and a new install's week are not settings to reset.
+        hints: now.hints,
         // Saved views are this computer's desk, not a preference.
         views: now.views,
+        // What Getting started has seen happen here (and its Hide) isn't a setting either.
+        getting_started: now.getting_started,
         ..Prefs::default()
     };
     p.updates.dismissed = now.updates.dismissed;
@@ -162,9 +171,18 @@ mod tests {
     fn control_layout_resets_control_only() {
         let tmp = tempfile::tempdir().unwrap();
         let (st, dir) = setup(tmp.path());
+        st.set_prefs(Prefs {
+            control_strip: crate::core::model::ControlStripPrefs {
+                height: Some(300),
+                collapsed: true,
+            },
+            ..st.prefs()
+        });
         reset(&st, ResetScope::ControlLayout).unwrap();
         let ui = st.ui_state().unwrap();
         assert_eq!(ui.control, ControlViewState::default());
+        // The strip under the stage is this computer's part of Control's layout.
+        assert!(st.prefs().control_strip.is_default());
         assert!(ui.sidebar_pinned);
         assert_eq!(st.prefs().theme, Theme::Dark);
         assert_eq!(pre_reset_count(&dir), 1);

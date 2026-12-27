@@ -1,5 +1,6 @@
 <!--
-  PanelDivider: the vertical line between Control's stage and its right panel; drag it (or focus
+  PanelDivider: the gap between Control's stage card and its side panel (design B: invisible at
+  rest, a neutral line while hovered, focused or dragged); drag it (or focus
   it and use ← / →, 16 px a step; Home / End for the smallest / largest) to resize the panel,
   280–640 px (panel.ts).
 
@@ -145,26 +146,23 @@
 ></div>
 
 <style>
+  /* Fills the gap between the cards; the line shows only while it's used. */
   .divider {
+    --vf-radius: var(--r-control);
     position: relative;
     z-index: 1;
-    width: 1px;
-    background: var(--line);
     cursor: col-resize;
     touch-action: none;
   }
-  /* A wider grab area than the 1px line. */
-  .divider::before {
+  .divider::after {
     content: "";
     position: absolute;
-    inset: 0 -4px;
+    inset: var(--r-panel) calc(50% - 1px);
+    border-radius: var(--r-sm);
   }
-  .divider:hover,
-  .divider.dragging,
-  .divider:focus-visible {
-    background: var(--accent);
-  }
-  .divider:focus-visible {
-    outline-offset: 0;
+  .divider:hover::after,
+  .divider.dragging::after,
+  .divider:focus-visible::after {
+    background: var(--line-strong);
   }
 </style>

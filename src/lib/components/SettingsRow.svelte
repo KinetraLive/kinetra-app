@@ -6,23 +6,30 @@
 
   Props:
     label: string
-    description?: string
+    description?: string an explanation: shown under the label while "Show hints" is on, else in
+                         a "?" tooltip beside it
+    keep?: boolean       the description is data or a consequence (network access, moving files,
+                         resetting, memory, the plan): always shown under the label
     for?: string         id of the control; makes the label a real <label for>
     stacked?: boolean    the control spans the full width below the label (lists, text areas)
     children: Snippet    the control(s)
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  import { showHints } from "$lib/stores/prefs.svelte";
 
   type Props = {
     label: string;
     description?: string;
+    keep?: boolean;
     for?: string;
     stacked?: boolean;
     children: Snippet;
   };
 
-  let { label, description, for: forId, stacked = false, children }: Props = $props();
+  let { label, description, keep = false, for: forId, stacked = false, children }: Props = $props();
+  const inline = $derived(!!description && (keep || showHints()));
 </script>
 
 <div class="settings-row" class:stacked>
@@ -32,7 +39,8 @@
     {:else}
       <span class="label">{label}</span>
     {/if}
-    {#if description}<p class="desc">{description}</p>{/if}
+    {#if description && !keep}<HelpTip text={description} />{/if}
+    {#if inline}<p class="desc">{description}</p>{/if}
   </div>
   <div class="control">{@render children()}</div>
 </div>
@@ -55,14 +63,14 @@
     min-width: 0;
   }
   .label {
-    display: block;
+    display: inline;
     font-size: var(--fs-md);
     font-weight: 500;
     line-height: 1.35;
     color: var(--text);
   }
   .desc {
-    margin-top: 2px;
+    margin: 2px 0 0;
     max-width: 60ch;
     color: var(--text-muted);
     font-size: var(--fs-sm);

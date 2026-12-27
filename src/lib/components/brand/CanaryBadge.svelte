@@ -1,6 +1,6 @@
 <!--
   CANARY badge after the wordmark, canary builds only: BrandLogo imports it as `$channel-badge`,
-  which svelte.config.js points here only when KINETRA_CHANNEL=canary (stable builds get
+  which kit.config.js points here only when KINETRA_CHANNEL=canary (stable builds get
   NoBadge.svelte, so they carry none of this). Sits exactly on the wordmark's x-height band
   (the artwork's x-height runs from 59.4 to 119 of its 160 units).
 -->
@@ -28,7 +28,7 @@
     align-items: center;
     height: calc(var(--logo-h, 32px) * 59.6 / 160);
     padding: 0 6px;
-    border-radius: 999px;
+    border-radius: var(--r-sm);
     background: #f5c400;
     color: #111111;
     font-family: var(--font-mono);

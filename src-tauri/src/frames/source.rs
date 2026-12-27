@@ -1,6 +1,7 @@
 //! A frame source: one captured page, converted at a fixed rate and handed to its senders.
 //!
-//! The output clock thread wakes on each tick ([`Ticker`]) and never waits on anything else:
+//! The output clock thread wakes on each tick ([`SourceClock`]: its timer, or a card's frame clock)
+//! and never waits on anything else:
 //! - the page drew something new → convert it on the GPU ([`Converter::submit`]);
 //! - collect the newest finished conversion ([`Converter::collect`]; the GPU had one tick);
 //! - hand the newest frame to every outlet (a latest-wins `Mailbox`). Nothing new (still
@@ -8,13 +9,18 @@
 //!
 //! A sender that doesn't take a frame before the next one replaces it, and the replaced one is
 //! counted on that outlet as dropped. One slow sender never slows the clock or another sender.
+//!
+//! A direct outlet ([`FrameSource::subscribe_direct`], a DeckLink card) works otherwise: its
+//! sender lends memory (a card frame) and each new picture is read back straight into it, so the
+//! picture is copied once and no pooled frame exists. Nothing new → nothing handed out (the sender
+//! plays its last picture again). A source with a direct outlet serves only that outlet.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::capture::{Capture, CaptureOptions, OnFailed, Page};
-use super::clock::{boost_thread, Ticker};
+use super::clock::{boost_thread, Pacing, SourceClock};
 use super::convert::{Collected, Converter};
 use super::gpu::{self, Adapter, Gpu};
 use super::outlet::Outlet;
@@ -64,6 +70,15 @@ impl FrameSource {
     /// Starts capturing and ticking. `on_failed`: the page's process failed (see
     /// [`CaptureOptions::on_failed`]).
     pub fn start(config: SourceConfig, on_failed: Option<OnFailed>) -> Result<Self, FrameError> {
+        Self::start_paced(config, Pacing::Timer, on_failed)
+    }
+
+    /// [`FrameSource::start`], ticking as `pacing` says (a DeckLink card's frame clock).
+    pub fn start_paced(
+        config: SourceConfig,
+        pacing: Pacing,
+        on_failed: Option<OnFailed>,
+    ) -> Result<Self, FrameError> {
         let gpu = gpu::shared(config.adapter)?;
         let capture = Capture::start(
             &gpu,
@@ -76,6 +91,8 @@ impl FrameSource {
                 on_failed,
                 browser_args: config.browser_args.clone(),
                 language: config.language.clone(),
+                on_message: None,
+                init_script: None,
             },
         )?;
         let converter = Converter::new(
@@ -90,7 +107,8 @@ impl FrameSource {
         let counters = Arc::new(FrameCounters::default());
         let outlets: Arc<Mutex<Vec<Arc<Outlet>>>> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
-        let ticker = Ticker::new(config.rate).map_err(|e| FrameError::Gpu(e.to_string()))?;
+        let ticker =
+            SourceClock::new(config.rate, pacing).map_err(|e| FrameError::Gpu(e.to_string()))?;
         let clock = {
             let job = ClockJob {
                 gpu: gpu.clone(),
@@ -130,12 +148,22 @@ impl FrameSource {
         o
     }
 
+    /// A direct outlet: its sender lends the memory each new picture is read back into (BGRA
+    /// only). The source then serves only this outlet.
+    pub fn subscribe_direct(&self) -> Arc<Outlet> {
+        let o = Arc::new(Outlet::direct());
+        if let Ok(mut v) = self.outlets.lock() {
+            v.push(o.clone());
+        }
+        o
+    }
+
     /// Stops feeding `outlet` and closes it.
     pub fn unsubscribe(&self, outlet: &Arc<Outlet>) {
         if let Ok(mut v) = self.outlets.lock() {
             v.retain(|o| !Arc::ptr_eq(o, outlet));
         }
-        outlet.mailbox.close();
+        outlet.close();
     }
 
     pub fn counters(&self) -> FrameCountersView {
@@ -151,7 +179,7 @@ impl Drop for FrameSource {
         }
         if let Ok(v) = self.outlets.lock() {
             for o in v.iter() {
-                o.mailbox.close();
+                o.close();
             }
         }
         self.capture.take();
@@ -161,7 +189,7 @@ impl Drop for FrameSource {
 struct ClockJob {
     gpu: Arc<Gpu>,
     converter: Converter,
-    ticker: Ticker,
+    ticker: SourceClock,
     captured: Arc<AtomicU64>,
     counters: Arc<FrameCounters>,
     outlets: Arc<Mutex<Vec<Arc<Outlet>>>>,
@@ -180,6 +208,7 @@ impl ClockJob {
         // Conversions submitted before the source went idle are stale when it wakes.
         let mut stale_upto = 0u64;
         let mut idle = false;
+        let mut warned_size = false;
         while !self.stop.load(Ordering::Relaxed) {
             let tick = self.ticker.wait();
             let c = &self.counters;
@@ -189,11 +218,16 @@ impl ClockJob {
             }
             let now_captured = self.captured.load(Ordering::Relaxed);
             c.captured.store(now_captured, Ordering::Relaxed);
-            let wanted = self
+            let (wanted, direct) = self
                 .outlets
                 .lock()
-                .map(|o| o.iter().any(|o| o.wanted.load(Ordering::Relaxed)))
-                .unwrap_or(true);
+                .map(|o| {
+                    (
+                        o.iter().any(|o| o.wanted.load(Ordering::Relaxed)),
+                        o.iter().find(|o| o.lender.is_some()).cloned(),
+                    )
+                })
+                .unwrap_or((true, None));
             if !wanted {
                 // Nobody receives: no GPU work, nothing handed out (a stale frame never reaches
                 // the next receiver).
@@ -219,6 +253,36 @@ impl ClockJob {
                 if self.converter.submit(&self.gpu.context).is_some() && submitted_at.is_none() {
                     submitted_at = Some(tick.index);
                 }
+            }
+            if let Some(lender) = direct.as_ref().and_then(|o| o.lender.as_ref()) {
+                // Straight into the sender's memory, only when it has some lent and took the
+                // last picture; otherwise the GPU keeps the newest one for the next tick.
+                let Some(mut lent) = lender.take_empty() else {
+                    continue;
+                };
+                let filled = match self.converter.collect_into(&self.gpu.context, &mut lent) {
+                    Ok(Collected::Frame(seq)) if seq <= stale_upto => false,
+                    Ok(Collected::Frame(_)) => {
+                        submitted_at = None;
+                        true
+                    }
+                    Ok(Collected::Pending) => {
+                        if submitted_at.is_some_and(|t| t < tick.index) {
+                            c.late.fetch_add(1, Ordering::Relaxed);
+                        }
+                        false
+                    }
+                    Ok(Collected::Idle) => false,
+                    Err(e) => {
+                        if !warned_size {
+                            warned_size = true;
+                            tracing::warn!("frames: read-back into the sender's frame failed: {e}");
+                        }
+                        false
+                    }
+                };
+                lender.give(lent, filled);
+                continue;
             }
             let mut buf = self.pool.take();
             let frame = match self.converter.collect(&self.gpu.context, &mut buf) {

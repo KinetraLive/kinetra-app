@@ -68,6 +68,9 @@ pub struct TemplateDef {
     /// The template's design size (`template.json` `design`), for `fit` sizing. Not part of the
     /// look: a change is a same-rev `layer` message.
     pub design: Option<DesignSize>,
+    /// The project template this look was loaded from (`None`: the built-in test and preview
+    /// templates, media layers). Names the template in the as-run stream (`core::as_run`).
+    pub template_id: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +116,7 @@ pub fn media_template() -> Arc<TemplateDef> {
     static T: std::sync::OnceLock<Arc<TemplateDef>> = std::sync::OnceLock::new();
     T.get_or_init(|| {
         Arc::new(TemplateDef {
+            template_id: None,
             html: String::new(),
             css: String::new(),
             fields: Vec::new(),
@@ -581,6 +585,7 @@ const TEST_TEMPLATE_CSS: &str =
 
 fn test_template() -> TemplateDef {
     TemplateDef {
+        template_id: None,
         html: TEST_TEMPLATE_HTML.to_string(),
         css: TEST_TEMPLATE_CSS.to_string(),
         fields: vec![
@@ -766,6 +771,7 @@ impl LiveState {
                 PREVIEW_LAYER_ID,
                 "Template",
                 TemplateDef {
+                    template_id: None,
                     html: "<div></div>".into(),
                     css: String::new(),
                     fields: Vec::new(),

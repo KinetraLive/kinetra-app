@@ -1,8 +1,13 @@
 mod close;
 mod commands;
 pub mod core;
+pub mod decklink;
 pub mod error;
 pub mod frames;
+#[cfg(target_os = "macos")]
+pub mod mac_main;
+#[cfg(target_os = "macos")]
+pub mod mac_page;
 mod menu;
 pub mod ndi;
 mod outputs;
@@ -11,6 +16,10 @@ mod popouts;
 mod power;
 #[cfg(windows)]
 pub mod preview;
+#[cfg(windows)]
+pub mod render;
+#[cfg(target_os = "macos")]
+pub mod render_mac;
 pub mod server;
 mod updates;
 mod webview2;
@@ -240,23 +249,93 @@ pub fn run() {
                         st.outputs_host_changed();
                     }
                 });
-                // Capture pages share the app's WebView2 browser process (its folder, wry's
-                // arguments and language), else their own `ndi-capture` folder.
-                let app_env = ndi::host::AppEnvironment {
-                    data_dir: app.path().app_local_data_dir()?,
-                    browser_args: ndi::host::APP_BROWSER_ARGS.to_string(),
-                    language: frames::capture::system_language(),
-                };
+                // Capture pages (NDI, DeckLink, remote preview) share ONE WebView2 browser of
+                // their own in the `ndi-capture` folder, drawing in plain sRGB (the app's
+                // windows follow the monitor's color profile; issue #49). It runs only while a
+                // capture does: about 130 MB more than sharing the app's browser.
                 state.set_ndi_host(Some(ndi::host::NdiOutputs::new(
                     data.clone(),
-                    Some(app_env.clone()),
+                    None,
                     notify,
                     restart,
                 )));
                 // Remote preview pictures (remote control, protocol 2): the same capture
                 // environments; nothing runs until a collaborator watches.
-                state.set_preview_host(Some(preview::PreviewCaptures::new(data, Some(app_env))));
+                // DeckLink outputs: the card's clock paces their captures; the DeckLink API loads
+                // only when one is on or Preferences lists the devices.
+                let weak = state.downgrade();
+                let dl_notify: decklink::OnChanged = Arc::new(move || {
+                    if let Some(st) = weak.upgrade() {
+                        st.outputs_decklink_changed();
+                    }
+                });
+                let weak = state.downgrade();
+                let dl_restart: decklink::OnChanged = Arc::new(move || {
+                    if let Some(st) = weak.upgrade() {
+                        st.outputs_host_changed();
+                    }
+                });
+                state.set_decklink_host(Some(decklink::host::DeckLinkOutputs::new(
+                    decklink::system(),
+                    data.clone(),
+                    None,
+                    dl_notify,
+                    dl_restart,
+                )));
+                state.set_preview_host(Some(preview::PreviewCaptures::new(data, None)));
+                // Render jobs for editing tools (Control API): nothing runs until a job streams.
+                state.set_render_host(Some(Arc::new(render::WindowsRenderHost {
+                    data_dir: core::devprofile::dir(app.path().app_local_data_dir()?, profile)
+                        .join("render-capture"),
+                })));
             }
+            // NDI outputs on macOS (Beta, Canary builds on Apple silicon with macOS 14+): pages
+            // behind the desktop picture, captured with ScreenCaptureKit; nothing loads or runs
+            // until one is on. Elsewhere no host: a saved NDI output says it isn't available.
+            #[cfg(target_os = "macos")]
+            if ndi::available() {
+                let weak = state.downgrade();
+                let notify: ndi::sender::OnChange = Arc::new(move || {
+                    if let Some(st) = weak.upgrade() {
+                        st.outputs_ndi_changed();
+                    }
+                });
+                let weak = state.downgrade();
+                let restart: ndi::sender::OnChange = Arc::new(move || {
+                    if let Some(st) = weak.upgrade() {
+                        st.outputs_host_changed();
+                    }
+                });
+                state.set_ndi_host(Some(ndi::host::NdiOutputs::new(
+                    core::devprofile::dir(app.path().app_local_data_dir()?, profile)
+                        .join("ndi-capture"),
+                    None,
+                    notify,
+                    restart,
+                )));
+            }
+            // Testers: `Kinetra Canary --ndi-probe` measures NDI on this Mac (capture, colors,
+            // drops, an NDI loopback with the runtime), writes the report and a picture to a
+            // Desktop folder, then quits (`ndi::mac_probe`).
+            #[cfg(target_os = "macos")]
+            if ndi::available() && std::env::args().any(|a| a == "--ndi-probe") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    let out = ndi::mac_probe::run(&ndi::mac_probe::Options {
+                        out_dir: Some(ndi::mac_probe::desktop_dir()),
+                        min_fps: None,
+                        ..Default::default()
+                    });
+                    handle.exit(if out.passed { 0 } else { 1 });
+                });
+            }
+            // Render jobs on macOS: pages behind the desktop picture, captured with WebKit's
+            // snapshots; nothing runs until a job streams.
+            #[cfg(target_os = "macos")]
+            state.set_render_host(Some(Arc::new(render_mac::MacRenderHost {
+                data_dir: core::devprofile::dir(app.path().app_local_data_dir()?, profile),
+            })));
             t.step("outputs");
             app.manage(server);
             // OSC control: no task or socket until a project enables it.
@@ -272,6 +351,8 @@ pub fn run() {
             state.cloud_start();
             // Usage data: nothing unless the user said yes (or the prompt is due: one request).
             state.telemetry_start(&app.package_info().version.to_string());
+            // The Dashboard's Getting started steps follow what goes on air (one atomic load each).
+            state.dashboard_init();
             t.step("license");
             // Measuring probes (debug): every window off-screen and out of the taskbar.
             if core::devprofile::windows_offscreen() {
@@ -357,6 +438,8 @@ pub fn run() {
             commands::recents::list_recents,
             commands::recents::remove_recent,
             commands::recents::clear_recents,
+            commands::dashboard::screen_viewers,
+            commands::dashboard::news_get,
             commands::prefs::get_prefs,
             commands::prefs::set_prefs,
             commands::prefs::get_ui_state,
@@ -501,6 +584,8 @@ pub fn run() {
             commands::outputs::identify_displays,
             commands::outputs::all_outputs_off,
             commands::outputs::ndi_info,
+            commands::outputs::open_screen_recording_settings,
+            commands::outputs::decklink_info,
             commands::control_api::control_api_view,
             commands::control_api::control_api_set,
             commands::control_api::control_api_token,

@@ -1,1 +1,1 @@
-<!-- Stable builds' `$channel-badge`: nothing (see CanaryBadge.svelte and svelte.config.js). -->
+<!-- Stable builds' `$channel-badge`: nothing (see CanaryBadge.svelte and kit.config.js). -->

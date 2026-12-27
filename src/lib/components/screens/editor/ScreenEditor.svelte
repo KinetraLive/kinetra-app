@@ -92,7 +92,7 @@
   import type { UnlinkCopy } from "$lib/components/sources/link";
   import { pickerHex } from "$lib/components/templates/editor/model";
   import { Autosave, diskReaction, type SaveState } from "$lib/components/templates/editor/sync";
-  import { copyUrl, lanScreenUrl, screenUrl, server, statusText } from "$lib/stores/server.svelte";
+  import { copyUrl, lanScreenUrl, screenUrl, server, statusText } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   // Imported together with the project store so both stay in their one shared chunk.
   import { project } from "$lib/stores/project.svelte";

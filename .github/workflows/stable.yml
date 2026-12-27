@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   version:
+    if: github.repository == 'KinetraLive/kinetra-app'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -37,6 +38,7 @@ jobs:
         run: node .github/scripts/release.mjs version --channel stable --tag "$TAG"
 
   build:
+    if: github.repository == 'KinetraLive/kinetra-app'
     needs: version
     uses: ./.github/workflows/build.yml
     # id-token: Windows code signing signs in to Azure with OIDC (build.yml's windows job).
@@ -45,6 +47,7 @@ jobs:
     secrets: inherit
 
   publish:
+    if: github.repository == 'KinetraLive/kinetra-app'
     needs: [version, build]
     uses: ./.github/workflows/publish.yml
     with: { channel: stable, version: "${{ needs.version.outputs.version }}", tag: "${{ github.ref_name }}" }

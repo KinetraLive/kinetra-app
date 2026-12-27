@@ -1,6 +1,8 @@
 <!--
-  App top bar, left to right: Kinetra logo (mark centred over the rail) · divider · project
-  switcher · flexible space · the on-air chip (what is on air in Program, a link to Control:
+  App top bar (design B: 52 px, on the canvas, no divider), left to right: Kinetra logo (mark
+  centred over the folded rail; its slot is the sidebar's width, --nav-w, so the project switcher
+  starts where the content does when the sidebar is labelled) · project switcher (a pill) ·
+  flexible space · the on-air chip (what is on air in Program, a link to Control:
   ./OnAirChip.svelte, a lazy chunk) · cloud backup's chip (only in builds with cloud backup and while the
   open project backs up or restores: a lazy chunk that also hosts the version history; `$cloud`) ·
   remote control's chip (only in builds with remote control and while
@@ -8,7 +10,7 @@
   in its own window, ./popout.ts) · theme toggle. Watches remote control (`remote`: the view and
   the cue list's position, which Control's cue strip reads) on every app page.
 
-  Server status is a tally dot + text, never the program (on-air) colour:
+  Server status is a pill: a tally dot + text, never the program (on-air) colour:
     running      preview dot + mono URL (127.0.0.1:7770, or LAN 192.168.x.x:7770) + copy button
     starting     idle dot + "Starting…"
     port in use  warning dot + "Port 7770 is in use", linking to Preferences > Server
@@ -24,7 +26,7 @@
   import TallyDot from "$lib/components/TallyDot.svelte";
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
   import Tooltip from "$lib/components/Tooltip.svelte";
-  import { copyUrl, hostPort, server } from "$lib/stores/server.svelte";
+  import { copyUrl, hostPort, server } from "$lib/stores/output-server.svelte";
   import { preferencesLink } from "$lib/components/settings/open";
   import Logo from "./Logo.svelte";
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
@@ -47,8 +49,7 @@
 </script>
 
 <header class="topbar">
-  <Logo />
-  <span class="divider" aria-hidden="true"></span>
+  <span class="brand"><Logo /></span>
   <ProjectSwitcher />
   <div class="right">
     {#await loadOnAir() then OnAir}<OnAir.default />{/await}
@@ -58,7 +59,7 @@
     {#if loadTopBar}
       {#await loadTopBar() then CloudPart}<CloudPart />{/await}
     {/if}
-    <div class="status" role="status">
+    <div class="status" class:chip={!!status && status.state !== "stopped"} role="status">
       {#if status?.state === "running"}
         <span class="state">
           <TallyDot state="preview" />
@@ -102,20 +103,28 @@
   .topbar {
     display: flex;
     align-items: center;
-    gap: var(--s-2);
+    gap: var(--s-3);
     min-width: 0;
-    /* Centres the logo's mark over the --rail-w rail: in the 32px-high artwork the mark's centre
-       is 16px from its left edge (inside the logo's --s-1 padding). */
-    padding: 0 var(--s-2) 0 calc(var(--rail-w) / 2 - 16px - var(--s-1));
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-1);
+    padding-right: var(--s-4);
+    background: var(--bg);
   }
-  .divider {
+  /* The sidebar's width, so the project switcher lines up with the content. The logo's mark
+     (16 px from the artwork's left edge, inside the logo's --s-1 padding) is centred over the
+     folded rail's icons, and over the labelled rows' icons (--s-3 + --s-3 + 9 px in). */
+  .brand {
+    display: flex;
     flex: none;
-    width: 1px;
-    height: 20px;
-    margin: 0 var(--s-1);
-    background: var(--line);
+    align-items: center;
+    min-width: var(--nav-w);
+    padding-left: calc(var(--rail-w) / 2 - 16px - var(--s-1));
+  }
+  :global(.shell[data-sidebar="pinned"]) .brand {
+    padding-left: calc(var(--s-3) * 2 + 9px - 16px - var(--s-1));
+  }
+  @media (min-width: 1600px) {
+    .brand {
+      padding-left: calc(var(--s-3) * 2 + 9px - 16px - var(--s-1));
+    }
   }
   .right {
     display: flex;
@@ -131,6 +140,11 @@
     align-items: center;
     gap: var(--s-1);
     height: var(--control-h);
+  }
+  .status.chip {
+    padding: 0 var(--s-1) 0 var(--s-2);
+    border-radius: var(--r-control);
+    background: var(--surface-1);
   }
   .state {
     display: inline-flex;

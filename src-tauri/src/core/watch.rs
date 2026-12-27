@@ -334,6 +334,16 @@ mod tests {
     fn classifies_only_project_files() {
         let root = Path::new("C:/p");
         let c = |rel: &str| classify(root, &root.join(rel));
+        // The as-run copies of aired templates are never templates.
+        assert_eq!(
+            c("as-run/templates/t1/9f2c41e07ab35d1c/template.html"),
+            None
+        );
+        assert_eq!(
+            c("as-run/templates/t1/9f2c41e07ab35d1c/template.json"),
+            None
+        );
+        assert_eq!(c("as-run/templates/t1"), None);
         assert_eq!(
             c("screens/abc123.json"),
             Some((FileKind::Screen, "abc123".into()))

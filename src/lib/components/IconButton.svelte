@@ -98,16 +98,15 @@
   .danger:active:not(:disabled) {
     background: color-mix(in srgb, var(--danger) 18%, transparent);
   }
+  /* Secondary is a ghost in the text colour (design B, owner 2026-12-09). */
   .secondary {
-    background: var(--surface-3);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text);
   }
   .secondary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--text) 6%, var(--surface-3));
+    background: var(--hover-tint);
   }
   .secondary:active:not(:disabled) {
-    background: var(--surface-2);
+    background: var(--press-tint);
   }
   .ib.fill[aria-pressed="true"],
   .ib.fill[aria-pressed="true"]:hover:not(:disabled) {

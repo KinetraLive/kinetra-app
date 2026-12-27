@@ -304,22 +304,24 @@
     min-width: 0;
   }
 
+  /* Design B: a pill on --surface-1. */
   .trigger {
     --vf-radius: var(--r-control);
     display: inline-flex;
     align-items: center;
     gap: var(--s-2);
     max-width: 100%;
-    height: var(--control-h);
-    padding: 0 var(--s-2);
+    height: 36px;
+    padding: 0 var(--s-3);
     border-radius: var(--r-control);
+    background: var(--surface-1);
     color: var(--text);
     font-size: var(--fs-md);
-    font-weight: 500;
+    font-weight: 600;
   }
   .trigger:hover,
   .trigger[aria-expanded="true"] {
-    background: var(--surface-3);
+    background: var(--surface-2);
   }
   .trigger :global(svg) {
     flex: none;

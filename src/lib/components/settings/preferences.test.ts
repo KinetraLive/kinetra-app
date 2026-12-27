@@ -4,22 +4,20 @@
 // store sync.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Prefs, Project, UiState, UpdateCheck } from "$lib/types";
 
 // ---- Mocks --------------------------------------------------------------------------------------
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/settings/BackupList.svelte"),
-    import("$lib/components/settings/midi/Osc.svelte"),
-    import("$lib/components/settings/midi/MidiSettings.svelte"),
-    import("$lib/components/settings/StyleBrand.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/settings/BackupList.svelte"),
+  import("$lib/components/settings/midi/Osc.svelte"),
+  import("$lib/components/settings/midi/MidiSettings.svelte"),
+  import("$lib/components/settings/StyleBrand.svelte"),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Handler>() }));
@@ -286,7 +284,8 @@ describe("Preferences window", () => {
       "About",
     ]);
     expect(active()?.textContent?.trim()).toBe("General");
-    expect(active()?.querySelector(".dot")).toBeTruthy();
+    // Design B: neutral (a raised surface in CSS), no accent dot.
+    expect(active()?.querySelector(".dot")).toBeNull();
     await screen.findByRole("radiogroup", { name: "Mode" });
     await waitFor(() => expect(project.current).toEqual(current));
     expect(api.currentProject).toHaveBeenCalled();
@@ -294,7 +293,7 @@ describe("Preferences window", () => {
     await fireEvent.click(within(list()).getByRole("button", { name: "Appearance" }));
     await screen.findByRole("radiogroup", { name: "Theme" });
     expect(active()?.textContent?.trim()).toBe("Appearance");
-    expect(nav.goto).toHaveBeenLastCalledWith("?section=appearance", { replaceState: true, noScroll: true, keepFocus: true });
+    expect(nav.goto).toHaveBeenLastCalledWith("?section=appearance", { replace: true, reset: false });
   });
 
   it("arrow keys move through the list and show the section", async () => {
@@ -456,7 +455,7 @@ describe("About: updates", () => {
     await fireEvent.click(screen.getByRole("link", { name: /^kinetra\.live$/ }));
     await waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://kinetra.live"));
     await fireEvent.click(screen.getByRole("button", { name: "Join our Discord" }));
-    await waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://discord.gg/nK4JaEh3"));
+    await waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://discord.gg/UZyU6NSVHC"));
   });
 
   it("up to date", async () => {

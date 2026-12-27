@@ -903,6 +903,7 @@ impl AppState {
     /// re-applied with their on-air layers forced, `source-changed` per changed source and
     /// `poll-live` for watchers. Also how the e2e fixture feeds results.
     pub fn poll_apply(&self, data: PollData) {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
         let changed = self.poll_put(&data.id, |kind| {
             let SourceKind::Poll { cache, gone, .. } = kind else {
                 return false;

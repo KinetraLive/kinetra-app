@@ -526,6 +526,7 @@ impl AppState {
 
     /// One automatic step (see the module docs). Runs on the blocking pool.
     fn rotation_tick(&self, id: &str, gen: u64) -> Tick {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
         let (delay, wrapped_now) = {
             let Ok((dir, _w)) = self.screen_guard() else {
                 return Tick::Stop;
@@ -620,6 +621,7 @@ impl AppState {
         layers: Vec<(String, String, u64)>,
         step: (u32, bool),
     ) -> Tick {
+        let _cause = crate::core::as_run::cause_scope(crate::core::as_run::Cause::Automation);
         let mut wrapped_now = false;
         let delay = {
             let Ok((dir, _w)) = self.screen_guard() else {

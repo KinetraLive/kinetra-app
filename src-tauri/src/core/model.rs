@@ -567,7 +567,16 @@ pub struct ProjectFile {
     /// while the folder recorded for this ID still holds it is a copy (`core::cloud::projects`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_id: Option<String>,
+    /// The `cloudId`s this project had before it became a copy of its own (a copied folder, a
+    /// restore as a separate project, "Back up as a separate project"), newest last, at most
+    /// [`COPIED_FROM_MAX`]. A render job naming one of them is accepted
+    /// (`docs/kinetra-render-api.md`, "Rendering on another computer").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copied_from: Vec<String>,
 }
+
+/// How many earlier ids `ProjectFile::copied_from` keeps.
+pub const COPIED_FROM_MAX: usize = 32;
 
 /// An open project as the UI sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -662,6 +671,33 @@ impl UiMode {
     }
 }
 
+/// How long a new install shows hints on its own (`Prefs.hints`): 7 days from the first start.
+pub const HINTS_AUTO_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+/// `Prefs.hints`: the short helper lines under settings and panels (Preferences › General ›
+/// "Show hints"). Off, the same text is in a "?" tooltip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HintsPrefs {
+    /// The switch, once the user set it. `None`: shown until `auto_until_ms`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<bool>,
+    /// Epoch ms when a new install stops showing hints on its own ([`HINTS_AUTO_MS`] after the
+    /// first start). Set once, when prefs load with neither field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_until_ms: Option<u64>,
+}
+
+impl HintsPrefs {
+    /// A prefs.json written before hints existed: an existing install knows the app.
+    fn existing_install() -> Self {
+        HintsPrefs {
+            show: Some(false),
+            auto_until_ms: None,
+        }
+    }
+}
+
 /// `Prefs.zoom` range and step (the WebView zoom of the app windows).
 pub const ZOOM_RANGE: std::ops::RangeInclusive<f64> = 0.5..=2.0;
 pub const ZOOM_STEP: f64 = 0.1;
@@ -675,6 +711,10 @@ pub struct Prefs {
     /// the key loads `Advanced` (an install from before the mode existed).
     #[serde(default = "UiMode::existing_install")]
     pub ui_mode: UiMode,
+    /// Always serialized. A missing prefs.json shows hints for [`HINTS_AUTO_MS`]; a prefs.json
+    /// without the key loads them off (an install from before hints existed).
+    #[serde(default = "HintsPrefs::existing_install")]
+    pub hints: HintsPrefs,
     /// WebView zoom of the app windows, within [`ZOOM_RANGE`] in steps of [`ZOOM_STEP`];
     /// `None` (omitted) = 1. `clamp_prefs` rounds it and turns 1 into `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -711,6 +751,80 @@ pub struct Prefs {
     /// Automatic update checks on this machine. Omitted while default.
     #[serde(skip_serializing_if = "UpdatePrefs::is_default")]
     pub updates: UpdatePrefs,
+    /// Preferences › General "Show news on Dashboard". Omitted while on (the default).
+    #[serde(skip_serializing_if = "NewsPrefs::is_default")]
+    pub news: NewsPrefs,
+    /// The Dashboard's Getting started card on this computer: what it has seen done, and Hide.
+    /// Never exported; kept by reset and import (like `hints`). Omitted while empty.
+    #[serde(skip_serializing_if = "GettingStartedPrefs::is_default")]
+    pub getting_started: GettingStartedPrefs,
+    /// Control's strip under the stage (cues, sources) on this machine. Omitted while default.
+    #[serde(skip_serializing_if = "ControlStripPrefs::is_default")]
+    pub control_strip: ControlStripPrefs,
+}
+
+/// `Prefs.news`: the Dashboard's "From kinetra.live" card (`core::news`). Off = no request at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NewsPrefs {
+    pub show: bool,
+}
+
+impl Default for NewsPrefs {
+    fn default() -> Self {
+        NewsPrefs { show: true }
+    }
+}
+
+impl NewsPrefs {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `Prefs.gettingStarted`: the two steps the open project can't show by itself, remembered the
+/// first time they happen on this computer (`AppState::getting_started_*`), and the card's Hide.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GettingStartedPrefs {
+    /// The card was hidden ("Hide").
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// A browser source (OBS, vMix, a browser; not Kinetra's own windows or previews) connected.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub connected: bool,
+    /// A graphic went on air in Program.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_air: bool,
+}
+
+impl GettingStartedPrefs {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `Prefs.controlStrip.height` range: the strip's height in px, as dragged on Control's divider.
+pub const CONTROL_STRIP_HEIGHT: std::ops::RangeInclusive<u32> = 48..=4096;
+
+/// `Prefs.controlStrip`: the height of Control's strip under the stage (cues and the sources
+/// card), set by dragging the divider above it, and whether it is collapsed to its headers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ControlStripPrefs {
+    /// px, within [`CONTROL_STRIP_HEIGHT`]; absent = as tall as its content (up to 40 % of the
+    /// column). The page keeps the stage at least 200 px whatever is stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// Only the headers show.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+}
+
+impl ControlStripPrefs {
+    pub fn is_default(&self) -> bool {
+        self.height.is_none() && !self.collapsed
+    }
 }
 
 /// `Prefs.views`: saved desk layouts (`core::views`, `src-tauri/src/popouts.rs`).
@@ -1298,6 +1412,10 @@ pub enum OutputKind {
     /// An NDI® source on the network (`OutputConfig.ndi`; Windows). Its source name is the
     /// output's name.
     Ndi,
+    /// A Blackmagic Design DeckLink card's SDI / HDMI output (`OutputConfig.decklink`; Windows
+    /// for now, `core::decklink`).
+    #[serde(rename = "decklink")]
+    DeckLink,
 }
 
 /// The frame rates an NDI output can send.
@@ -1378,6 +1496,174 @@ pub struct NdiLive {
     pub dropping: bool,
 }
 
+/// A DeckLink output's video mode (`core::decklink` has each mode's size, rate and code).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum DeckLinkMode {
+    #[default]
+    #[serde(rename = "1080i50")]
+    Hd1080i50,
+    #[serde(rename = "1080i59.94")]
+    Hd1080i5994,
+    #[serde(rename = "1080i60")]
+    Hd1080i60,
+    #[serde(rename = "1080p25")]
+    Hd1080p25,
+    #[serde(rename = "1080p29.97")]
+    Hd1080p2997,
+    #[serde(rename = "1080p30")]
+    Hd1080p30,
+    #[serde(rename = "1080p50")]
+    Hd1080p50,
+    #[serde(rename = "1080p59.94")]
+    Hd1080p5994,
+    #[serde(rename = "1080p60")]
+    Hd1080p60,
+    #[serde(rename = "720p50")]
+    Hd720p50,
+    #[serde(rename = "720p59.94")]
+    Hd720p5994,
+    #[serde(rename = "720p60")]
+    Hd720p60,
+    #[serde(rename = "2160p25")]
+    Uhd2160p25,
+    #[serde(rename = "2160p29.97")]
+    Uhd2160p2997,
+    #[serde(rename = "2160p30")]
+    Uhd2160p30,
+    #[serde(rename = "2160p50")]
+    Uhd2160p50,
+    #[serde(rename = "2160p59.94")]
+    Uhd2160p5994,
+    #[serde(rename = "2160p60")]
+    Uhd2160p60,
+}
+
+/// How a DeckLink output keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeckLinkKeying {
+    /// Fill only: the graphics composited on black, no key.
+    #[default]
+    None,
+    /// Fill on this connector, key (alpha) on the paired one, for a downstream keyer.
+    External,
+    /// The card keys the graphics over its own SDI input.
+    Internal,
+}
+
+/// A DeckLink output's settings (see `types.ts` `DeckLinkOutputSettings`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckLinkOutputSettings {
+    /// The device (`DeckLinkDevice.id`); `None` = not chosen yet.
+    #[serde(default)]
+    pub device: Option<String>,
+    /// The device's name when it was chosen (for "not connected" while it's missing).
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub mode: DeckLinkMode,
+    #[serde(default)]
+    pub keying: DeckLinkKeying,
+    /// Internal keying: how much of the graphics shows over the input, 0–255.
+    #[serde(default = "default_key_level")]
+    pub key_level: u8,
+    /// Fill alpha for the keyers: color multiplied by alpha (shaped). Off = straight (unshaped).
+    #[serde(default)]
+    pub premultiplied: bool,
+    /// Start when Kinetra starts. Off: the output is stopped after every start of Kinetra.
+    #[serde(default)]
+    pub auto_start: bool,
+}
+
+fn default_key_level() -> u8 {
+    255
+}
+
+impl Default for DeckLinkOutputSettings {
+    fn default() -> Self {
+        Self {
+            device: None,
+            device_name: None,
+            mode: DeckLinkMode::default(),
+            keying: DeckLinkKeying::None,
+            key_level: 255,
+            premultiplied: false,
+            auto_start: false,
+        }
+    }
+}
+
+/// Most DeckLink outputs per machine (within [`OUTPUTS_MAX`]).
+pub const DECKLINK_OUTPUTS_MAX: usize = 4;
+/// Longest stored DeckLink device id / name.
+pub const DECKLINK_DEVICE_MAX: usize = 128;
+
+/// A DeckLink output's genlock reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeckLinkReference {
+    /// No reference input on this card (or not known yet).
+    #[default]
+    None,
+    Locked,
+    NotLocked,
+}
+
+/// What a running DeckLink output does right now (in [`OutputStatus::decklink`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckLinkLive {
+    /// Frames are playing out.
+    pub running: bool,
+    pub reference: DeckLinkReference,
+    /// Frames the card showed late, since the output started.
+    pub late: u64,
+    /// Frames the card dropped, since the output started.
+    pub dropped: u64,
+    /// The screen's shape differs from the video mode's (letterboxed).
+    pub letterboxed: bool,
+}
+
+/// A DeckLink device (or sub-device) with an output (`decklink_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckLinkDevice {
+    /// Stable across restarts when the card reports a persistent id, else its position.
+    pub id: String,
+    /// The display name ("DeckLink Duo (2)").
+    pub name: String,
+    pub model: String,
+    pub internal_keying: bool,
+    pub external_keying: bool,
+    /// Video modes it can play out (fill only).
+    pub modes: Vec<DeckLinkMode>,
+    /// Video modes it can play out with its keyer on.
+    pub key_modes: Vec<DeckLinkMode>,
+}
+
+/// What Preferences needs to offer DeckLink outputs (`decklink_info`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckLinkInfo {
+    /// DeckLink output is offered in this build (canary builds only, for now). False: nothing
+    /// else is filled in and Preferences shows no DeckLink section.
+    pub offered: bool,
+    /// DeckLink outputs can run on this computer (frames exist: Windows for now).
+    pub available: bool,
+    /// Blackmagic Desktop Video's DeckLink API was found.
+    pub installed: bool,
+    /// The DeckLink API's version ("12.4.1"), when installed.
+    pub api_version: Option<String>,
+    pub devices: Vec<DeckLinkDevice>,
+    /// Where to get Desktop Video.
+    pub download_url: String,
+    /// A new output's video mode for this region.
+    pub default_mode: DeckLinkMode,
+    /// Why outputs can't run here, when `available` is false.
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputMode {
@@ -1430,6 +1716,10 @@ pub struct OutputConfig {
     /// NDI outputs' settings (`Some` for `kind: ndi` after `clamp_outputs`, else `None`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ndi: Option<NdiOutputSettings>,
+    /// DeckLink outputs' settings (`Some` for `kind: decklink` after `clamp_outputs`, else
+    /// `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decklink: Option<DeckLinkOutputSettings>,
 }
 
 /// Where an output's media audio plays (see `types.ts` `OutputConfig.audio`).
@@ -1457,6 +1747,8 @@ pub enum OutputState {
     Failed,
     /// An NDI output, but the NDI Runtime isn't installed.
     NdiMissing,
+    /// A DeckLink output, but Blackmagic Desktop Video isn't installed.
+    DeckLinkMissing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1492,6 +1784,9 @@ pub struct OutputStatus {
     /// NDI outputs that are sending: receivers and tally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ndi: Option<NdiLive>,
+    /// DeckLink outputs: what the card does (`Some` for every DeckLink output).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decklink: Option<DeckLinkLive>,
 }
 
 // `zoom` is the only float: JSON has no NaN and `clamp_prefs` keeps it finite, so equality is
@@ -1540,9 +1835,10 @@ pub struct ControlViewState {
     /// The key toggles the layer (TAKE when off air, CLEAR when on air) while the Control page is
     /// focused. Invalid and duplicate combos are dropped by `clamp_ui_state` (the last one wins).
     pub hotkeys: std::collections::BTreeMap<String, String>,
-    /// Automation off (next to PANIC): no automatic trigger fires, auto-advance holds, a
-    /// countdown with `end: hide` stays on air. Cues and hotkeys still run. Persisted so a
-    /// restart mid-show keeps it off.
+    /// The Automation switch next to Clear screen, turned off (the switch shows the inverse; the
+    /// field keeps its name so older projects load unchanged): no automatic trigger fires,
+    /// auto-advance holds, a countdown with `end: hide` stays on air. Cues and hotkeys still run.
+    /// Persisted so a restart mid-show keeps it off.
     pub automation_off: bool,
     /// Width of Control's right panel in px (dragged; clamped to `CONTROL_PANEL_WIDTH_RANGE`);
     /// `None` = the default width.

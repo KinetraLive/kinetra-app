@@ -201,7 +201,6 @@
     overflow: auto;
     border-radius: var(--r-control);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
     line-height: 1.5;
   }
   .notes:focus-visible {

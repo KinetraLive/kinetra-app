@@ -91,7 +91,7 @@ A project is a plain folder of JSON, HTML and CSS, portable and git-friendly:
   immediately, depending on the Live edit setting.
 - **Studio mode** (Preview / Program): edits go to a per-screen Preview diff; Take moves it to
   Program with a cut, crossfade or out-and-in transition, or by hand with the T-bar.
-- **Clear and PANIC:** clear animates out; PANIC cuts every screen at once with no animation.
+- **Clear and Clear all:** clear (a screen, or every screen) animates out; Clear all (was PANIC; id `live.panic`, `live_panic`) cuts every screen at once with no animation.
 - `/ws` speaks protocol v1 (`core/protocol.rs`): the server sends snapshots and diffs (`layer`,
   `state`, `fields`, `vars`, `rect`, `take`, …). The only message a renderer sends is media
   readiness.
@@ -180,6 +180,25 @@ builds get it from a CI variable once the relay is live; see [RELEASING.md](RELE
   the native menus.
 - Heavy UI (CodeMirror, the flow canvas, dialogs) loads with dynamic `import()`. Live preview
   iframes are expensive (a WebView2 process each): they exist only while visible.
+- Memory budgets for outputs (app process + the captures' WebView2 processes): NDI ≤ 375 MB for
+  the first output and ≤ +100 MB for each further one (`core::outputs::ndi_memory_budget_mb`,
+  checked by `examples/ndi_probe.rs --check`); DeckLink ≤ 350 MB for the first 720p / 1080
+  output, ≤ +150 MB for each further one, ≤ 750 MB for one 2160p output and ≤ +500 MB for a
+  second (`core::decklink::memory_budget_mb`, `examples/decklink_probe.rs --check`).
+  - **2026-12-21, NDI's first output raised from 250 MB to 375 MB (owner's decision):** capture
+    pages moved from the app's WebView2 browser to one of their own that draws in plain sRGB (a
+    wide-gamut monitor shifted every NDI / DeckLink color, issue #49), about +130 MB while any
+    capture runs. `ndi_probe --check` measured 363 MB in a release build (161 MB the probe
+    process with the NDI runtime and GPU capture, 203 MB the capture browser); debug 361 MB.
+- Size budgets, initial JS gzipped (level 9): the project picker ≤ 58 KB; `/control` and
+  `/screens/[id]` ≤ +29 KB each over the app shell (the shell itself has no budget). Reports flag
+  a budget past 90 %.
+  - **2026-12-19, picker raised from 54 KB (owner's decision):** SvelteKit 3's router and
+    page-state code is about 6 KB larger than SvelteKit 2's and no option removes it; it took the
+    picker from 49.53 to 54.47 KB (the shell from 64.59 to 69.37 KB). No load-time cost was
+    measured: the dashboard's cold start went from 497 to 426 ms, and page switches stayed
+    within noise.
+  - 2026-10-10, set at 54 KB (from 50 KB).
 - Styling is plain CSS with design tokens in `src/app.css`; `src/lib/styles/tokens.test.ts`
   checks contrast and token use. Icons are imported per icon from `lucide-svelte/icons/<name>`.
 - Every user-facing string goes through `t()` (`src/lib/i18n.ts`).

@@ -157,6 +157,7 @@ pub fn init_in(path: &Path, name: &str) -> Result<ProjectFile, ProjectError> {
         settings: ProjectSettings::default(),
         id: None,
         cloud_id: None,
+        copied_from: Vec::new(),
     };
     persist::save(path, &file)?;
     Ok(file)

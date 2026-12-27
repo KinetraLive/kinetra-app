@@ -52,7 +52,7 @@
       // An NDI output is on air only while a receiver has it.
       if (!s || !isOnAir(s)) return [];
       const what = s.pattern ? "Test pattern" : nameOf(screenOf(configs, o));
-      const name = o.kind === "ndi" ? `${o.name} (NDI®)` : o.name;
+      const name = o.kind === "ndi" ? `${o.name} (NDI®)` : o.kind === "decklink" ? `${o.name} (DeckLink)` : o.name;
       return [{ id: o.id, warn: null, text: what ? `${name} · ${what}` : name }];
     }),
   );

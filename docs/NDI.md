@@ -8,6 +8,10 @@ plan, Free included.
 NDI® output works on **Windows 10 and later**. It isn't available on macOS yet
 ([Kinetra on macOS](MACOS.md)).
 
+> **Beta.** NDI® output is marked Beta in Preferences › Outputs. Please try it with your setup
+> before a show, and tell us how it went on the
+> [feedback board](https://feedback.kinetra.live/suggestions/new), in the **Output hardware** category.
+
 ## What you need
 
 - The free **NDI® Runtime** on the computer running Kinetra. Kinetra doesn't include it. Get it

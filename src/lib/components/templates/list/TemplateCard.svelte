@@ -80,11 +80,11 @@
     padding: var(--s-3) var(--s-4);
     border-radius: var(--r-panel);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
     cursor: pointer;
     user-select: none;
   }
   .card:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
     background: var(--surface-2);
   }
   /* Selected: --selected-bg + the 1px accent border from .vf (no second border). */

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { goto } from "$app/navigation";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ControlViewState,
   FlowInfo,
@@ -19,16 +20,14 @@ import type { SheetEditorProps } from "$lib/components/sheet/types";
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/control/PanelDivider.svelte"),
-    import("$lib/components/recipes/Automation.svelte"),
-    import("$lib/components/control/SourcesStrip.svelte"),
-    import("$lib/components/flows/LinearEditor.svelte"),
-    import("$lib/components/EmptyState.svelte"),
-    import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/control/PanelDivider.svelte"),
+  import("$lib/components/recipes/Automation.svelte"),
+  import("$lib/components/control/SourcesStrip.svelte"),
+  import("$lib/components/flows/LinearEditor.svelte"),
+  import("$lib/components/EmptyState.svelte"),
+  import("$lib/components/control/Menu.svelte").then((m) => m.loadMenuList()),
+]);
 
 type Handler = (payload: unknown) => void;
 const events = vi.hoisted(() => ({ handlers: new Map<string, Handler>() }));
@@ -131,7 +130,7 @@ import { installShortcuts } from "$lib/commands/testing";
 import { session } from "./variants.svelte";
 import { live } from "$lib/stores/live.svelte";
 import { project } from "$lib/stores/project.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
 
@@ -258,6 +257,7 @@ async function mount(screens: LiveScreenView[], ui: UiState = control()) {
 const frames = () => [...document.querySelectorAll("iframe")];
 const lastUi = (): ControlViewState => (api.setUiState.mock.calls.at(-1)![0] as UiState).control;
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-layer="${id}"]`)!;
+const fields = (id: string) => document.querySelector<HTMLElement>(`[data-fields="${id}"]`)!;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -317,7 +317,7 @@ describe("Control layout", () => {
 
   it("warns while a browser source of a screen runs on an old browser", async () => {
     // The notice is a lazy chunk: preloaded so the test never waits on a cold import.
-    await import("$lib/components/server/OutdatedBrowsers.svelte");
+    await import("$lib/components/output-server/OutdatedBrowsers.svelte");
     await mount([s1()]);
     expect(screen.queryByText(/old browser/)).toBeNull();
     server.status = { ...running, outdatedRenderers: [{ screen: "s1", chromium: 103 }] };
@@ -368,15 +368,15 @@ describe("Control layout", () => {
     uiState.set(control());
     await tick();
 
-    const cols = screen.getByLabelText("Columns") as HTMLInputElement;
-    cols.value = "4";
-    await fireEvent.change(cols);
+    // Columns and Live edit are in the More menu (design B).
+    await fireEvent.click(screen.getByRole("button", { name: "More Control options" }));
+    await fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "4 columns" }));
     expect(lastUi().gridColumns).toBe(4);
-
-    await fireEvent.click(screen.getByRole("radio", { name: "Immediate" }));
+    await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Live edit: Immediate" }));
     expect(lastUi().liveEdit).toBe("immediate");
+    await fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Screens" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Show or hide screens" }));
     await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Screen s2/ }));
     expect(lastUi().hiddenScreenIds).toEqual(["s2"]);
   });
@@ -395,7 +395,7 @@ describe("Control layers", () => {
     await mount([s1()]);
     const rows = [...document.querySelectorAll("[data-layer]")].map((el) => el.getAttribute("data-layer"));
     expect(rows).toEqual(["lower", "logo"]);
-    expect(row("lower").textContent).toContain("Classic bar");
+    expect(row("lower").querySelector(".names")?.getAttribute("title")).toBe("Classic bar");
     const strip = document.querySelector('[data-source="guests"]')!;
     expect(strip.textContent).toContain("Ada · CTO");
     expect(strip.textContent).toContain("2 / 3");
@@ -427,7 +427,7 @@ describe("Control layers", () => {
   it("field edits are debounced into setLayerFields and flushed before TAKE", async () => {
     await mount([s1()]);
     await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Lower third" }));
-    const input = within(row("lower")).getByLabelText("Name") as HTMLInputElement;
+    const input = within(fields("lower")).getByLabelText("Name") as HTMLInputElement;
     expect(input.value).toBe("Grace");
 
     vi.useFakeTimers();
@@ -456,7 +456,7 @@ describe("Control layers", () => {
   it("a bound field is read-only with its source, and Prev/Next step the source", async () => {
     await mount([s1()]);
     await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Lower third" }));
-    const r = row("lower");
+    const r = fields("lower");
     // Read-only: no editable input for the bound field.
     const title = within(r).queryByLabelText("Title");
     expect(title instanceof HTMLInputElement || title instanceof HTMLTextAreaElement).toBe(false);
@@ -514,38 +514,43 @@ describe("Control hotkeys", () => {
     await fireEvent.keyDown(window, { key: "F1", repeat: true });
     expect(await fireEvent.keyDown(window, { key: "F2" })).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Lower third" }));
-    const input = within(row("lower")).getByLabelText("Name");
+    const input = within(fields("lower")).getByLabelText("Name");
     await fireEvent.keyDown(input, { key: "F1" });
     expect(api.liveShow).not.toHaveBeenCalled();
   });
 
-  it("Shift+Esc is PANIC, no confirm, and announces it", async () => {
+  it("Shift+Esc is Clear all (was PANIC), no confirm, and announces it; the toolbar has no PANIC button", async () => {
     await mount([view("s1", [layer("lower", { onAir: true })])]);
-    // Something on air: PANIC is the solid red button.
-    expect(screen.getByRole("button", { name: /Panic/ }).classList.contains("live")).toBe(true);
+    expect(screen.queryByRole("button", { name: /panic/i })).toBeNull();
     expect(await fireEvent.keyDown(window, { key: "Escape", shiftKey: true })).toBe(false);
     expect(api.livePanic).toHaveBeenCalledOnce();
     expect(within(row("lower")).getByRole("img", { name: "Off air" })).toBeTruthy();
     await flush();
-    expect(toasts.list.at(-1)?.message).toContain("PANIC");
-    const panic = screen.getByRole("button", { name: /Panic/ });
-    // An emergency control: the danger button (the toolbar's .panic rule), outlined now that nothing
-    // is on air, and still there to press.
-    expect(panic.classList.contains("danger")).toBe(true);
-    expect(panic.classList.contains("panic")).toBe(true);
-    expect(panic.classList.contains("live")).toBe(false);
-    await fireEvent.click(panic);
-    expect(api.livePanic).toHaveBeenCalledTimes(2);
+    expect(toasts.list.at(-1)?.message).toBe("Clear all: every screen is off air.");
+  });
+
+  it("Clear all is the last item of the Clear screen menu: destructive, with its key, always there to press", async () => {
+    await mount([view("s1", [layer("lower")])]);
+    await fireEvent.click(screen.getByRole("button", { name: "More clear options" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Clear every screen", "Clear all Shift+Esc"]);
+    const all = items.at(-1)!;
+    expect(all.classList.contains("danger")).toBe(true);
+    // Nothing on air: Clear every screen waits, Clear all doesn't.
+    expect((items[0] as HTMLButtonElement).disabled).toBe(true);
+    expect((all as HTMLButtonElement).disabled).toBe(false);
+    await fireEvent.click(all);
+    expect(api.livePanic).toHaveBeenCalledOnce();
   });
 
   it("Set hotkey captures the next F-key (the previous owner loses it); Esc cancels", async () => {
     await mount([s1()], control({ hotkeys: { "s1/logo": "Shift+F2" } }));
     await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Lower third" }));
     await fireEvent.click(screen.getByRole("button", { name: "Set hotkey for Lower third" }));
-    expect(row("lower").textContent).toContain("Esc cancels");
+    expect(fields("lower").textContent).toContain("Esc cancels");
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(api.setUiState).not.toHaveBeenCalled();
-    expect(row("lower").textContent).not.toContain("Esc cancels");
+    expect(fields("lower").textContent).not.toContain("Esc cancels");
 
     await fireEvent.click(screen.getByRole("button", { name: "Set hotkey for Lower third" }));
     await fireEvent.keyDown(window, { key: "F2", shiftKey: true });
@@ -562,7 +567,7 @@ describe("Control hotkeys", () => {
     try {
       await mount([s1()], control({ hotkeys: { "s1/lower": "F5" } }));
       await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Lower third" }));
-      const alert = await within(row("lower")).findByRole("alert");
+      const alert = await within(fields("lower")).findByRole("alert");
       expect(alert.textContent).toContain("F5 runs nothing: it is also assigned to Toggle theme.");
       expect(within(alert).getByRole("link", { name: "Change one in Keyboard shortcuts" }).getAttribute("href")).toBe("/settings#shortcuts");
     } finally {
@@ -636,6 +641,7 @@ describe("Control auto-advance", () => {
     await fireEvent.change(every);
     await fireEvent.click(within(pop).getByRole("radio", { name: "Play out & in" }));
     expect(api.setAutoAdvance).not.toHaveBeenCalled();
+    expect(within(pop).getByRole("button", { name: "Help" })).toBeTruthy();
     expect(pop.textContent).toContain("Used when Auto is on");
 
     await fireEvent.click(within(strip()).getByRole("button", { name: "Auto-advance Guests" }));
@@ -792,6 +798,29 @@ describe("Control cues", () => {
     expect(await screen.findByRole("dialog", { name: "New cue" })).toBeTruthy();
   });
 
+  it("Edit on a cue opens it in the linear editor; a read-only cue has no Edit", async () => {
+    api.listFlows.mockResolvedValue([open, cueFlow("f2", "Recipe cue", { readOnly: true })]);
+    await mount([s1()]);
+    expect(within(cues()).queryByRole("button", { name: "Edit Recipe cue" })).toBeNull();
+    await fireEvent.click(within(cues()).getByRole("button", { name: "Edit Open show" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit cue" });
+    expect(dialog).toBeTruthy();
+    expect(api.runFlow).not.toHaveBeenCalled();
+  });
+
+  it("a cue too complex for the linear editor offers Edit in Flows", async () => {
+    const forked = cueFlow("f3", "Forked");
+    forked.nodes.push({ id: "f3-b", type: "action.clear", config: { screenId: "s1", layerId: "lower" }, position: { x: 240, y: 120 } });
+    forked.edges.push({ id: "f3-e2", from: { node: "f3-t", port: "fired" }, to: { node: "f3-b", port: "in" }, kind: "event" });
+    api.listFlows.mockResolvedValue([forked]);
+    await mount([s1()]);
+    await fireEvent.click(within(cues()).getByRole("button", { name: "Edit Forked" }));
+    const dlg = within(await screen.findByRole("dialog", { name: "Edit cue" }));
+    expect(dlg.getByText("Too complex to edit here.")).toBeTruthy();
+    await fireEvent.click(dlg.getByRole("button", { name: "Edit in Flows" }));
+    expect(goto).toHaveBeenCalledWith("/flows/f3");
+  });
+
   it("a flow file changed on disk reloads that flow; a removed one goes", async () => {
     api.listFlows.mockResolvedValue([open]);
     await mount([s1()]);
@@ -833,8 +862,8 @@ describe("Control cues, scoped to the selected screen", () => {
   it("none for this screen: says so and offers New cue and Show all cues", async () => {
     api.listFlows.mockResolvedValue([other]);
     await mount([s1(), view("s2", [])]);
-    expect(within(cues()).getByText("No cues for this screen.")).toBeTruthy();
-    // Once each: the header's pair hides while the empty block offers it.
+    expect(within(cues()).getByText("No cues for this screen")).toBeTruthy();
+    // One line: New cue and Show all cues once each, beside it.
     expect(within(cues()).getAllByRole("button", { name: "New cue" }).length).toBe(1);
     const show = within(cues()).getAllByRole("button", { name: "Show all cues" });
     expect(show.length).toBe(1);
@@ -845,29 +874,37 @@ describe("Control cues, scoped to the selected screen", () => {
   });
 });
 
-describe("Automation off", () => {
-  it("the switch next to PANIC writes ui-state and shows the amber state with text", async () => {
+describe("the Automation switch", () => {
+  it("on = running; switching it off writes automationOff and shows the amber pill", async () => {
     await mount([s1()]);
-    const sw = screen.getByRole("switch", { name: "Automation off" });
-    expect(sw.getAttribute("aria-checked")).toBe("false");
-    expect(sw.closest(".auto")?.classList.contains("on")).toBe(false);
+    const sw = screen.getByRole("switch", { name: "Automation" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.closest(".auto")?.classList.contains("off")).toBe(false);
     await fireEvent.click(sw);
     expect(lastUi().automationOff).toBe(true);
     await tick();
-    expect(sw.getAttribute("aria-checked")).toBe("true");
-    expect(sw.closest(".auto")?.classList.contains("on")).toBe(true);
-    expect(sw.closest(".auto")?.textContent).toContain("Automation off");
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.closest(".auto")?.classList.contains("off")).toBe(true);
     await fireEvent.click(sw);
     expect(lastUi().automationOff).toBe(false);
+    await tick();
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("a project saved with automation off (the old switch on) opens with the switch off", async () => {
+    await mount([s1()], control({ automationOff: true }));
+    const sw = screen.getByRole("switch", { name: "Automation" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.closest(".auto")?.classList.contains("off")).toBe(true);
   });
 
   it("a failed write rolls back and toasts", async () => {
     api.setUiState.mockRejectedValueOnce(new Error("disk full"));
     await mount([s1()]);
-    const sw = screen.getByRole("switch", { name: "Automation off" });
+    const sw = screen.getByRole("switch", { name: "Automation" });
     await fireEvent.click(sw);
     await flush();
-    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(toasts.list.at(-1)?.message).toBe("Couldn't switch automation off: disk full");
   });
 });
@@ -875,16 +912,18 @@ describe("Automation off", () => {
 describe("Control automation", () => {
   const side = () => screen.getByRole("complementary", { name: "Selected screen" });
 
-  it("sections in order: layers, cues, automation (lazy); no flows list; Manage in Flows at the bottom", async () => {
+  it("side panel: layers then automation (lazy); cues in the strip under the stage; Manage in Flows at the bottom", async () => {
     api.listRecipeInstances.mockResolvedValue([]);
     await mount([s1()]);
     const strip = screen.getByRole("region", { name: "Automation" });
-    await waitFor(() => expect(within(strip).getByText("Nothing runs on its own here.")).toBeTruthy());
+    await waitFor(() => expect(within(strip).getByText(/No automation yet./)).toBeTruthy());
     expect(within(strip).getAllByRole("button", { name: "Add automation…" }).length).toBe(1);
     expect(api.listRecipeInstances).toHaveBeenCalledTimes(1);
     const order = [...side().querySelectorAll("section")].map((s) => s.getAttribute("aria-label") ?? s.querySelector("h2")?.textContent);
-    expect(order.indexOf("Cues")).toBeGreaterThan(0);
-    expect(order.indexOf("Cues")).toBeLessThan(order.indexOf("Automation"));
+    expect(order.indexOf("Automation")).toBeGreaterThan(0);
+    // Design B: the cues card is in the strip under the stage, not in the side panel.
+    expect(order.indexOf("Cues")).toBe(-1);
+    expect(document.querySelector(".cstrip")?.querySelector("h2")?.textContent).toBe("Cues");
     expect(screen.queryByRole("region", { name: "Flows" })).toBeNull();
     const link = within(side()).getByRole("link", { name: "Manage in Flows →" });
     expect(link.getAttribute("href")).toBe("/flows");
@@ -945,7 +984,7 @@ describe("Control variants", () => {
 
   async function expandLower() {
     await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Lower third" }));
-    return (await vi.waitFor(() => within(row("lower")).getByLabelText("Variant of Lower third"))) as HTMLSelectElement;
+    return (await vi.waitFor(() => within(fields("lower")).getByLabelText("Variant of Lower third"))) as HTMLSelectElement;
   }
 
   it("the expanded row lists the variants (default marked) with the transition, Crossfade first", async () => {
@@ -954,18 +993,18 @@ describe("Control variants", () => {
     await vi.waitFor(() => expect(select.disabled).toBe(false));
     expect([...select.options].map((o) => o.textContent)).toEqual(["Full (default)", "Compact", "Split"]);
     expect(select.value).toBe("full");
-    const crossfade = within(row("lower")).getByRole("radio", { name: "Crossfade" });
+    const crossfade = within(fields("lower")).getByRole("radio", { name: "Crossfade" });
     expect(crossfade.getAttribute("aria-checked")).toBe("true");
     // The eager row has no variant select; a single-variant template has none when expanded.
     await fireEvent.click(screen.getByRole("button", { name: "Fields and hotkey of Logo" }));
-    expect(within(row("logo")).queryByLabelText("Variant of Logo")).toBeNull();
+    expect(screen.queryByLabelText("Variant of Logo")).toBeNull();
   });
 
   it("a change calls setLayerVariant with the chosen transition; staged under onTake", async () => {
     await mount([s1v()]);
     const select = await expandLower();
     await vi.waitFor(() => expect(select.disabled).toBe(false));
-    await fireEvent.click(within(row("lower")).getByRole("radio", { name: "Out and in" }));
+    await fireEvent.click(within(fields("lower")).getByRole("radio", { name: "Out and in" }));
     await fireEvent.change(select, { target: { value: "compact" } });
     await flush();
     expect(api.setLayerVariant).toHaveBeenCalledExactlyOnceWith("s1", "lower", "compact", "outIn");
@@ -976,11 +1015,11 @@ describe("Control variants", () => {
   it("the transition is remembered for the session", async () => {
     const r = await mount([s1v()]);
     await expandLower();
-    await fireEvent.click(within(row("lower")).getByRole("radio", { name: "Out and in" }));
+    await fireEvent.click(within(fields("lower")).getByRole("radio", { name: "Out and in" }));
     r.unmount();
     await mount([s1v()]);
     await expandLower();
-    expect(within(row("lower")).getByRole("radio", { name: "Out and in" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(fields("lower")).getByRole("radio", { name: "Out and in" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("a failed switch puts the select back and toasts", async () => {
@@ -1041,9 +1080,9 @@ describe("Control list fields", () => {
     api.setLayerFields.mockImplementation(async (_s: string, _l: string, f: Record<string, string>) => board({ fields: f }));
     await mount([view("s1", [layer("logo"), layer("lower"), board()])]);
     await expand();
-    const edit = await within(row("board")).findByRole("button", { name: "Edit items of Rows" }, { timeout: 5000 });
+    const edit = await within(fields("board")).findByRole("button", { name: "Edit items of Rows" }, { timeout: 5000 });
     expect(line(edit)).toBe("2 items · Edit");
-    expect(within(row("board")).queryByRole("table")).toBeNull();
+    expect(within(fields("board")).queryByRole("table")).toBeNull();
 
     await fireEvent.click(edit);
     await screen.findByRole("dialog", { name: "Rows" }, { timeout: 5000 });
@@ -1083,7 +1122,7 @@ describe("Control list fields", () => {
     api.saveSource.mockImplementation(async (d: unknown) => d);
     await mount([view("s1", [layer("logo"), layer("lower"), board()])]);
     await expand();
-    const edit = await within(row("board")).findByRole("button", { name: "Edit data table Guests" }, { timeout: 5000 });
+    const edit = await within(fields("board")).findByRole("button", { name: "Edit data table Guests" }, { timeout: 5000 });
     expect(line(edit)).toBe("Linked to: Guests · Edit source");
 
     await fireEvent.click(edit);

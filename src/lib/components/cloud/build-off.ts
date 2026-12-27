@@ -1,5 +1,5 @@
 // `$cloud` in builds without cloud backup (release builds until the production API has cloud
-// projects switched on; see svelte.config.js and ./build-on.ts): nothing to show, nothing to ask.
+// projects switched on; see kit.config.js and ./build-on.ts): nothing to show, nothing to ask.
 // The core refuses and runs nothing in such builds too (core::cloud::projects::CLOUD_BUILD).
 
 import type { Component } from "svelte";

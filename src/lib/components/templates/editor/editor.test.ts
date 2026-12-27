@@ -52,18 +52,16 @@ vi.mock("$app/state", () => ({
 /** Fake CodeMirror: records each view; `set` simulates typing (new text + change callback). */
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/ConfirmDialog.svelte"),
-    import("$lib/components/templates/UpdateNotice.svelte"),
-    import("$lib/components/ai/AiEntry.svelte"),
-    import("$lib/components/AdvancedHint.svelte"),
-    import("$lib/components/templates/editor/FieldsForm.svelte"),
-    import("$lib/components/templates/editor/VariablesForm.svelte"),
-    import("$lib/components/templates/editor/VariantMenu.svelte"),
-    import("$lib/components/templates/editor/TrialLocked.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/ConfirmDialog.svelte"),
+  import("$lib/components/templates/UpdateNotice.svelte"),
+  import("$lib/components/ai/AiEntry.svelte"),
+  import("$lib/components/AdvancedHint.svelte"),
+  import("$lib/components/templates/editor/FieldsForm.svelte"),
+  import("$lib/components/templates/editor/VariablesForm.svelte"),
+  import("$lib/components/templates/editor/VariantMenu.svelte"),
+  import("$lib/components/templates/editor/TrialLocked.svelte"),
+]);
 
 interface FakeView {
   lang: string;
@@ -129,7 +127,7 @@ import { prefs } from "$lib/stores/prefs.svelte";
 import TemplateEditor from "./TemplateEditor.svelte";
 import { commands, titleOf } from "$lib/commands/registry.svelte";
 import RoutePage from "../../../../routes/(app)/templates/[id]/+page.svelte";
-import { server } from "$lib/stores/server.svelte";
+import { server } from "$lib/stores/output-server.svelte";
 
 // ---- Fixtures -----------------------------------------------------------------------------------
 

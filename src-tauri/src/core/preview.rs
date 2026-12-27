@@ -65,6 +65,7 @@ pub fn load_unchecked_for_tests(layer: &mut LayerLive, html: &str, css: &str) ->
     // The layer keeps its field definitions and values (later tests set them).
     let fields = layer.template.fields.clone();
     layer.template = Arc::new(TemplateDef {
+        template_id: None,
         html: html.to_string(),
         css: css.to_string(),
         fields,
@@ -102,6 +103,7 @@ pub fn load_template(
         .collect();
     let css_vars = templates::resolve_vars(&meta.variables, &values)?;
     layer.template = Arc::new(TemplateDef {
+        template_id: None,
         html: variant.html.clone(),
         css: variant.css.clone(),
         motion_css: variant.motion_css.clone(),
@@ -308,6 +310,7 @@ pub fn apply_draft(layer: &mut LayerLive, draft: TemplateDraft) -> TemplateResul
     // ---- Commit --------------------------------------------------------------------------
     if html_changed || css_changed || motion_changed || fields_changed {
         let next = TemplateDef {
+            template_id: None,
             html: draft.html.unwrap_or_else(|| old.html.clone()),
             css: draft.css.unwrap_or_else(|| old.css.clone()),
             fields: draft.fields.unwrap_or_else(|| old.fields.clone()),
@@ -440,6 +443,7 @@ mod tests {
             "template",
             "Template",
             TemplateDef {
+                template_id: None,
                 html: "<div></div>".into(),
                 css: String::new(),
                 fields: Vec::new(),

@@ -6,9 +6,9 @@
  * light blocks below must stay identical.
  *
  * Design B "Air" (owner 2026-12-08; docs/design-draft/README.md in PR #31). One meaning per colour:
- * - --accent is the brand fill (#0A9CC4): TAKE and the logo's short bar, nothing else; text on it
- *   uses --accent-ink. Brand used AS text or a focus ring is --accent-text (AA on bg/surface-1/2).
- *   Primary buttons are neutral (--primary: light on dark, dark on light).
+ * - --accent is the brand fill (#0A9CC4): primary buttons (--primary = the accent), TAKE and the
+ *   logo's short bar; text on it uses --accent-ink (AA; white is not). Brand used AS text or a
+ *   focus ring is --accent-text (AA on bg/surface-1/2). Secondary buttons are ghosts.
  * - --tally-program (on air) and --tally-preview (Preview / cued, healthy status) are reserved for
  *   status, per theme. Never decorative, never for buttons. Text on a tally fill: --tally-ink.
  * - --warning (amber): a problem that needs attention. --danger: destructive actions, errors and
@@ -17,8 +17,9 @@
  *   never cyan. --focus draws the focus ring.
  * - Screen tiles and cards: --selected-line when selected, --program-line (solid) on air,
  *   --preview-line (dashed) with a Studio Preview pending.
- * - No shadows, no gradients. Depth comes from the surfaces (bg < surface-1 < 2 < 3) and 1px lines;
- *   --line-strong is the field line (input borders, 3:1 on cards).
+ * - No shadows, no gradients. Depth comes from the surfaces (bg < surface-1 < 2 < 3): cards and
+ *   panels are told apart by their fill, a border shows only on hover or selection. --line-strong
+ *   is the soft field line (input borders, 2:1 on cards).
  * - Type: Instrument Sans for the UI (headings semibold), IBM Plex Mono only for technical values;
  *   the logo is an outlined SVG (src/assets/brand/), no display font. Every font is bundled
  *   (fonts.css); nothing loads from a CDN.
@@ -58,16 +59,25 @@
   --row-h: 32px;
   --control-h: 32px;
   --control-h-sm: 24px;
-  --topbar-h: 44px;
-  --rail-w: 48px;
+  --topbar-h: 52px;
+  --rail-w: 72px;
   --sidebar-w: 208px;
+  --card-gap: 10px; /* between cards on the canvas (design B) */
 
   /* ---- Shape ---- */
-  /* Small parts (chips, keys), controls / rows / inputs, cards. */
-  --r-sm: 6px;
-  --r-control: 8px;
-  --r-panel: 14px;
-  --r-full: 999px;
+  /* Owner 2026-12-09: 4px for small parts (chips, keys) and controls (buttons, inputs, segmented
+   * controls), 6px for cards, panels, menus and dialogs. No pills: --r-round only for switches
+   * (track and knob), --r-dot only for true dots (status dots, ports, spinners). Components never
+   * hardcode a radius (tokens.test.ts). */
+  --r-sm: 4px;
+  --r-control: 4px;
+  --r-panel: 6px;
+  --r-round: 999px;
+  --r-dot: 50%;
+
+  /* Hover / press on ghost controls: a tint of the text colour, readable on every surface. */
+  --hover-tint: color-mix(in srgb, var(--text) 8%, transparent);
+  --press-tint: color-mix(in srgb, var(--text) 12%, transparent);
 
   /* ---- Motion: 120–220 ms, transform/opacity only ---- */
   --dur-fast: 120ms;
@@ -105,7 +115,9 @@
   --surface-2: #1a2127;
   --surface-3: #222a31;
   --line: #28313a;
-  --line-strong: #66727c;
+  --line-strong: #4c5862;
+  /* Edges that must read at 3:1: switch tracks, checkboxes. */
+  --line-control: #66727c;
   /* Scrollbar thumbs: 3:1 on every surface, so a scrollable area reads as one. */
   --scrollbar: #6e7a84;
   --text: #eef2f5;
@@ -117,9 +129,9 @@
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --focus: var(--accent-text);
   --selected-bg: var(--surface-3);
-  --primary: #eef2f5;
-  --primary-hover: #f8fafb;
-  --primary-ink: #0c0f12;
+  --primary: var(--accent);
+  --primary-hover: var(--accent-hover);
+  --primary-ink: var(--accent-ink);
   --tally-program-ring: transparent;
   --tally-preview-ring: transparent;
   --selected-line: #6e7a84;
@@ -142,7 +154,8 @@
     --surface-2: #f3f6f8;
     --surface-3: #e9eef1;
     --line: #d4dce1;
-    --line-strong: #86939b;
+    --line-strong: #a8b3b9;
+  --line-control: #86939b;
     --scrollbar: #76838b;
     --text: #0e1417;
     --text-muted: #53616a;
@@ -153,9 +166,9 @@
     --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
     --focus: var(--accent-text);
     --selected-bg: var(--surface-3);
-    --primary: #0e1417;
-    --primary-hover: #1f262b;
-    --primary-ink: #ffffff;
+    --primary: var(--accent);
+    --primary-hover: var(--accent-hover);
+    --primary-ink: var(--accent-ink);
     --tally-program: #d42a2a;
     --tally-preview: #13804a;
     --tally-ink: #ffffff;
@@ -181,7 +194,8 @@
   --surface-2: #f3f6f8;
   --surface-3: #e9eef1;
   --line: #d4dce1;
-  --line-strong: #86939b;
+  --line-strong: #a8b3b9;
+  --line-control: #86939b;
   --scrollbar: #76838b;
   --text: #0e1417;
   --text-muted: #53616a;
@@ -192,9 +206,9 @@
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --focus: var(--accent-text);
   --selected-bg: var(--surface-3);
-  --primary: #0e1417;
-  --primary-hover: #1f262b;
-  --primary-ink: #ffffff;
+  --primary: var(--accent);
+  --primary-hover: var(--accent-hover);
+  --primary-ink: var(--accent-ink);
   --tally-program: #d42a2a;
   --tally-preview: #13804a;
   --tally-ink: #ffffff;

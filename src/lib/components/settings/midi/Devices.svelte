@@ -7,6 +7,9 @@
   are per machine (the prefs store).
 -->
 <script lang="ts">
+  import Hint from "$lib/components/Hint.svelte";
+  import HelpTip from "$lib/components/HelpTip.svelte";
+  const NONE_HELP = "Connect a controller; it shows up here at once.";
   import { onMount } from "svelte";
   import { toAppError } from "$lib/api";
   import { listMidiDevices, onMidiDevices, testMidiFeedback, watchMidiDevices } from "$lib/api/midi";
@@ -70,7 +73,8 @@
 
 <div class="devices">
   {#if loaded && rows.length === 0}
-    <p class="empty">Connect a MIDI controller. It shows up here at once.</p>
+    <p class="empty">No MIDI controllers connected.<HelpTip text={NONE_HELP} /></p>
+    <Hint text={NONE_HELP} />
   {:else}
     <ul class="rows" aria-label="MIDI devices">
       {#each rows as r (r.name)}

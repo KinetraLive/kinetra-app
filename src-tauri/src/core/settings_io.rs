@@ -62,7 +62,14 @@ pub fn export_value(prefs: &Prefs, project: Option<ProjectPart<'_>>) -> AppResul
         controls: project.map(|p| p.2),
         panel: project.map(|p| p.3),
     };
-    Ok(serde_json::to_value(&file)?)
+    let mut v = serde_json::to_value(&file)?;
+    // "Show hints" is this computer's (a new install's first week, the user's switch): never exported.
+    // So is the Dashboard's Getting started record.
+    if let Some(p) = v.get_mut("prefs").and_then(Value::as_object_mut) {
+        p.remove("hints");
+        p.remove("gettingStarted");
+    }
+    Ok(v)
 }
 
 type ProjectOwned = (ProjectSettings, UiState, ControlsDoc, PanelDoc);
@@ -233,9 +240,16 @@ pub fn preview_against(
 ) -> AppResult<ImportPreview> {
     let mut sections = Vec::new();
     if let Some(p) = &file.prefs {
+        // "Show hints" and Getting started stay this computer's on import (`apply`), so they are
+        // never a change.
+        let p = Prefs {
+            hints: prefs.hints,
+            getting_started: prefs.getting_started,
+            ..p.clone()
+        };
         sections.push(SectionDiff {
             section: SettingsSection::Prefs,
-            changes: diff(prefs, p)?,
+            changes: diff(prefs, &p)?,
         });
     }
     if let Some((settings, ui, controls, panel)) = project {
@@ -332,6 +346,10 @@ pub fn apply(state: &AppState, file: &ImportFile, sections: &[SettingsSection]) 
         let now = state.prefs().updates;
         p.updates.dismissed = now.dismissed;
         p.updates.installed = now.installed;
+        // So is "Show hints" (never in an export; a file without it would load it off).
+        p.hints = state.prefs().hints;
+        // And the Dashboard's Getting started record (never in an export).
+        p.getting_started = state.prefs().getting_started;
         state.set_prefs(p);
     }
     if let Some(p) = project {
@@ -446,6 +464,34 @@ mod tests {
         let pv = preview(&st, &parsed).unwrap();
         assert_eq!(pv.sections.len(), 5);
         assert!(pv.sections.iter().all(|s| s.changes.is_empty()));
+    }
+
+    #[test]
+    fn show_hints_stay_on_this_computer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let st = state(tmp.path());
+        let mut p = st.prefs();
+        p.hints.show = Some(true);
+        st.set_prefs(p);
+        let file = tmp.path().join("settings.json");
+        export(&st, &file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("hints"), "never exported");
+        let mut p = st.prefs();
+        p.hints.show = Some(false);
+        st.set_prefs(p);
+        let parsed = read_file(&file).unwrap();
+        let pv = preview(&st, &parsed).unwrap();
+        assert!(
+            pv.sections.iter().all(|s| s.changes.is_empty()),
+            "not a change"
+        );
+        apply(&st, &parsed, &[SettingsSection::Prefs]).unwrap();
+        assert_eq!(
+            st.prefs().hints.show,
+            Some(false),
+            "this computer's switch is kept"
+        );
     }
 
     #[test]

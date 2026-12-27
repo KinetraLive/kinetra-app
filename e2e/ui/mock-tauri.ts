@@ -145,10 +145,19 @@ export interface MockScenario {
   installedNotes?: { version: string; notes: string };
   /** Commands that answer only after this many ms (a network round trip, e.g. `list_polls`). */
   slow?: Record<string, number>;
+  /** prefs.json `hints.show` (absent: no `hints`, so hints are off). */
+  prefsHints?: boolean;
   /** prefs.json `uiMode` (absent: the app treats it as Advanced). */
   prefsUiMode?: "simple" | "advanced";
+  /** `prefs.controlStrip`: Control's strip height / collapse on this computer. */
+  controlStrip?: { height?: number; collapsed?: boolean };
   /** The core's license view (`license_view`), merged over a signed-in Pro default. */
   license?: Partial<LicenseView>;
+  /** Dashboard: browser sources per screen (`screen_viewers`; default none), the cached news
+   *  (`news_get`; default none) and prefs.json `gettingStarted`. */
+  screenViewers?: Record<string, number>;
+  news?: { items: { title: string; link: string; date: string; category: string | null }[]; fetchedAt: number | null };
+  gettingStarted?: { hidden?: boolean; connected?: boolean; onAir?: boolean };
   /** Live polls: the account's polls (`list_polls`), the quota (null: no access) and this
    * project's poll sources (test or linked). */
   polls?: PollData[];
@@ -231,7 +240,10 @@ export function installMockTauri(s: MockScenario): void {
     keybindings: s.keybindings ?? {},
     ...(s.midiPrefs ? { midi: s.midiPrefs } : {}),
     ...(s.prefsUiMode ? { uiMode: s.prefsUiMode } : {}),
+    ...(s.prefsHints !== undefined ? { hints: { show: s.prefsHints } } : {}),
     ...(s.outputs ? { outputs: s.outputs } : {}),
+    ...(s.gettingStarted ? { gettingStarted: s.gettingStarted } : {}),
+    ...(s.controlStrip ? { controlStrip: s.controlStrip } : {}),
   } as Record<string, unknown>;
   let ui = {
     sidebarPinned: false,
@@ -1677,7 +1689,17 @@ export function installMockTauri(s: MockScenario): void {
       return null;
     },
     identify_displays: () => null,
-    ndi_info: () => ({ available: true, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" }),
+    ndi_info: () => ({ available: true, note: null, screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" }),
+    decklink_info: () => ({
+      offered: true,
+      available: true,
+      installed: false,
+      apiVersion: null,
+      devices: [],
+      downloadUrl: "https://www.blackmagicdesign.com/support/family/capture-and-playback",
+      defaultMode: "1080i50",
+      message: null,
+    }),
     all_outputs_off: () => {
       const configs = (prefs.outputs as OutputConfig[] | undefined) ?? [];
       prefs = { ...prefs, outputs: configs.map((o) => ({ ...o, enabled: false })) };
@@ -2013,6 +2035,8 @@ export function installMockTauri(s: MockScenario): void {
       probe: null,
     }),
     // ---- Licensing ----
+    screen_viewers: () => s.screenViewers ?? {},
+    news_get: () => s.news ?? { items: [], fetchedAt: null },
     license_view: () => {
       const now = Math.floor(Date.UTC(2026, 9, 10, 12) / 1000);
       const act = (id: string, name: string, own: boolean, slot = "main") => ({
@@ -2091,6 +2115,10 @@ export function installMockTauri(s: MockScenario): void {
       return null;
     },
     "plugin:window|show": () => null,
+    // Lists the app always gets as lists (null would be a crash, and SvelteKit 3 shows its error
+    // page for a rendering error): no sources without project screens, no AI jobs.
+    list_sources: () => [],
+    ai_jobs: () => [],
     // Project screens replace the old `screens` list when the scenario has them.
     ...(s.screenDocs ? screenHandlers : {}),
   };

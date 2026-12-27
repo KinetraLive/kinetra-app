@@ -74,6 +74,11 @@ pub mod names {
     pub const CLOUD_CHANGED: &str = "cloud-changed";
     /// Payload: `Prefs` after prefs changed (set_prefs, set_zoom, reset, import). Cross-window.
     pub const PREFS_CHANGED: &str = "prefs-changed";
+    /// Payload: `{ <screenId>: count }`, browser sources connected per user screen (screens with
+    /// none left out), when a count changed (`core::dashboard`).
+    pub const SCREEN_VIEWERS: &str = "screen-viewers";
+    /// Payload: `NewsView` after a fetch brought new posts (`core::news`).
+    pub const NEWS_CHANGED: &str = "news-changed";
     /// Payload: `UiState` after the open project's UI state changed (set_ui_state, Studio
     /// settings, open / reload: the new project's state; not the Studio cue-ins). Cross-window.
     pub const UI_STATE_CHANGED: &str = "ui-state-changed";

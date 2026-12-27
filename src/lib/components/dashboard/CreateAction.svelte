@@ -89,7 +89,7 @@
     place-items: center;
     width: var(--control-h);
     height: var(--control-h);
-    border-radius: var(--r-full);
+    border-radius: var(--r-control);
     box-shadow: inset 0 0 0 1px var(--line-strong);
     color: var(--text-muted);
   }

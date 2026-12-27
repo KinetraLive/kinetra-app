@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project, RecentProject } from "$lib/types";
 
 const h = vi.hoisted(() => {
@@ -63,12 +63,12 @@ import { uiState } from "$lib/stores/uiState.svelte";
 
 // Lazily loaded components these tests open: loaded once here, so the tests wait on them, not on
 // Vite compiling them on first use (docs/TESTING.md).
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/picker/NewProjectForm.svelte"),
-    import("$lib/components/picker/InitFolderPanel.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/picker/NewProjectForm.svelte"),
+  import("$lib/components/picker/InitFolderPanel.svelte"),
+  import("$lib/components/picker/CloudList.svelte"),
+  import("$lib/components/cloud/restore/RestorePanel.svelte"),
+]);
 
 const proj: Project = {
   path: "C:\\Shows\\friday",
@@ -167,7 +167,8 @@ describe("project picker", () => {
              doneBytes: 1, totalBytes: 1, paused: false, limited: false, result }),
     );
     expect(await screen.findByText("Restored into gala.", {}, { timeout: 5000 })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Open project" }));
+    // The restore panel's Open project (the picker's own card comes first).
+    await fireEvent.click(screen.getAllByRole("button", { name: "Open project" }).at(-1)!);
     await waitFor(() => expect(h.flow.openFolder).toHaveBeenCalledWith("C:\\Shows\\gala"));
     await waitFor(() => expect(h.goto).toHaveBeenCalledWith("/dashboard"));
   });
@@ -187,7 +188,7 @@ describe("project picker", () => {
   it("goes to the dashboard when a project is already open", async () => {
     h.api.currentProject.mockResolvedValue(proj);
     render(Page);
-    await waitFor(() => expect(h.goto).toHaveBeenCalledWith("/dashboard", { replaceState: true }));
+    await waitFor(() => expect(h.goto).toHaveBeenCalledWith("/dashboard", { replace: true }));
   });
 
   it("?new expands the form, focuses Name, and does not redirect", async () => {

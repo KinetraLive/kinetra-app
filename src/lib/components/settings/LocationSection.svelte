@@ -69,6 +69,7 @@
   <SettingsRow
     label="Move project"
     description="Copies everything, media included, to a new folder."
+    keep
   >
     <Button
       id="pref-move"

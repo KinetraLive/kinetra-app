@@ -48,7 +48,7 @@
   import ProgressBar from "$lib/components/ProgressBar.svelte";
   import Segmented from "$lib/components/control/Segmented.svelte";
   import { assetName, filterAssets, formatBytes, isAssetValue, renameIssue, thumbUrl } from "$lib/components/assets/assets";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { ASSET_IMAGE_MAX_BYTES, ASSET_MEDIA_MAX_BYTES, type AssetInfo, type MediaKind } from "$lib/types";
   import { importer, jobBytes } from "./importer.svelte";

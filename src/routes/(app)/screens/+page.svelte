@@ -27,7 +27,7 @@
   import { sortScreens } from "$lib/components/screens/list/format";
   import { NewScreenLauncher } from "$lib/components/screens/new/launcher.svelte";
   import { fetchKept, kept } from "$lib/stores/projectData";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { SCREEN_NAME_MAX } from "$lib/types";
   import type { ScreenSummary } from "$lib/types";

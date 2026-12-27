@@ -1,24 +1,23 @@
 <!--
-  ControlLayers: the right panel for the selected screen. Header (screen name, Clear screen for this
-  screen), one LayerRow per layer front first (the reverse of the doc order), then the sources
-  strip (Prev / Next, auto-advance; a lazy chunk, loaded the first time a selected screen has bound
-  sources) when the screen's layers are bound to sources. Without layers: "Open layout editor".
-  The Cues and Automation strips sit under this panel (the page renders them).
-
-  Studio mode: "Take preview" in the header (the grid view has no studio column).
+  ControlLayers: the right panel for the selected screen (design B). Header: the screen name with
+  "2 on air" (Studio: "· 1 cued"), Layout, pop-out. One LayerRow per layer front first (the reverse
+  of the doc order), one line each. The selected layer (one per screen, ctl.expanded) shows its
+  fields under the list: LayerBody (fields, variant, hotkey), as it is in Preview in Studio mode,
+  with Studio's on-air strip while it is on air. Without layers: "Open layout editor". The
+  Automation strip sits under this panel; cues and sources are in the strip under the stage
+  (ControlStrip).
 
   Props:
     ctl: ControlCtl
     view: LiveScreenView   the selected screen
 -->
 <script lang="ts">
-  import type { Component } from "svelte";
   import PencilRuler from "lucide-svelte/icons/pencil-ruler";
   import Button from "$lib/components/Button.svelte";
   import type { LiveScreenView } from "$lib/types";
   import { onAirCount, type ControlCtl } from "./control.svelte";
+  import { hotkeyKey } from "./hotkeys";
   import LayerRow, { lazy } from "./LayerRow.svelte";
-  import { loadSourcesStrip, type SourcesStripProps } from "./strips";
   import PopOutButton from "./PopOutButton.svelte";
 
   let { ctl, view }: { ctl: ControlCtl; view: LiveScreenView } = $props();
@@ -27,7 +26,12 @@
   const id = $derived(view.screen.id);
   const rows = $derived([...view.layers].reverse());
   const count = $derived(onAirCount(view));
-  const bound = $derived(ctl.screenSources.length > 0);
+  /** Layers cued in or out in Preview (Studio mode), for the header's "· 1 cued". */
+  const cued = $derived(ctl.studio.on ? (ctl.studio.ui?.previews.views.get(id)?.cues.filter((c) => c.visible !== null).length ?? 0) : 0);
+  /** The selected layer (one per screen; ctl.expanded), whose fields show under the list. */
+  const sel = $derived(rows.find((l) => ctl.expanded.has(hotkeyKey(id, l.id))) ?? null);
+  /** The selected layer as the fields show it: in Studio mode, as it is in Preview. */
+  const edited = $derived(sel && (ctl.studio.ui?.previews.views.get(id)?.layers.find((l) => l.id === sel.id) ?? sel));
 
   // While a layer here has several variants: "Switch <layer> to <variant>" in the palette (through
   // the rows' lazy chunk).
@@ -39,36 +43,15 @@
   // MIDI mappings (the rows' and cues' MIDI chips) while Control is open (lazy).
   $effect(() => lazy.body?.watchControls());
 
-  let SourcesStrip = $state.raw<Component<SourcesStripProps> | null>(null);
-  $effect(() => {
-    if (!bound || SourcesStrip) return;
-    let alive = true;
-    loadSourcesStrip().then(
-      (c) => alive && (SourcesStrip = c),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  });
 </script>
 
 <section class="panel" aria-labelledby="{uid}-title">
   <header class="head">
-    <h2 class="title" id="{uid}-title">{view.screen.name}</h2>
-    <span class="res mono">{view.screen.width}×{view.screen.height}</span>
+    <div class="titles">
+      <h2 class="title" id="{uid}-title">{view.screen.name}</h2>
+      <span class="count">{count} on air{#if cued > 0} · {cued} cued{/if}</span>
+    </div>
     <span class="spacer"></span>
-    {#if ctl.studio.on}
-      <Button
-        size="sm"
-        variant="accent"
-        disabled={!ctl.studio.ui?.previews.pending(id)}
-        onclick={() => ctl.studio.take(id)}
-        aria-label="Take the Preview of {view.screen.name}"
-      >
-        Take preview
-      </Button>
-    {/if}
     <Button size="sm" variant="ghost" href="/screens/{id}" aria-label="Open layout editor for {view.screen.name}">
       {#snippet icon()}<PencilRuler size={14} />{/snippet}
       Layout
@@ -85,29 +68,25 @@
       </Button>
     </div>
   {:else}
-    <div class="sub">
-      <span class="section-label">Layers</span>
-      <span class="count">{count} on air</span>
-    </div>
+    <span class="section-label sub">Layers</span>
     <ul class="rows" aria-label="Layers of {view.screen.name}, front to back">
       {#each rows as layer (layer.id)}
-        <LayerRow {ctl} screenId={id} {layer} />
+        <LayerRow {ctl} screenId={id} {layer} controls="{uid}-fields" />
       {/each}
     </ul>
+    {#if sel && edited}
+      <div class="fields" data-fields={sel.id}>
+        <span class="section-label sub">{sel.name}</span>
+        {#if ctl.studio.on && ctl.studio.ui && sel.onAir}
+          <ctl.studio.ui.StudioRow {ctl} screenId={id} layer={sel} part="onair" />
+        {/if}
+        {#if lazy.body}
+          <lazy.body.default {ctl} screenId={id} layer={edited} id="{uid}-fields" />
+        {/if}
+      </div>
+    {/if}
   {/if}
 
-  {#if bound && SourcesStrip}
-    <SourcesStrip
-      sources={ctl.screenSources}
-      onstep={ctl.step}
-      autoOf={(s) => ctl.autoOf(s)}
-      onauto={ctl.setAutoOn}
-      onautosettings={ctl.setAutoSettings}
-      onapi={ctl.putSource}
-    >
-      {#snippet actions()}<PopOutButton panel="sources" screen={id} name={view.screen.name} />{/snippet}
-    </SourcesStrip>
-  {/if}
 </section>
 
 <style>
@@ -124,6 +103,11 @@
     padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
     border-bottom: 1px solid var(--line);
   }
+  .titles {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
   .title {
     min-width: 0;
     margin: 0;
@@ -133,7 +117,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .res,
   .count {
     font-variant-numeric: tabular-nums;
     flex: none;
@@ -144,10 +127,11 @@
     flex: 1;
   }
   .sub {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--s-2) var(--s-3) 0;
+    display: block;
+    padding: var(--s-3) var(--s-3) 0;
+  }
+  .fields {
+    border-top: 1px solid var(--line);
   }
   .rows {
     display: flex;

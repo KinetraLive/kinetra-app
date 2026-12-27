@@ -330,6 +330,7 @@ const SYNC_ALLOWED: &[&str] = &[
     "save_panel",
     "set_prefs",
     "set_ui_state",
+    "screen_viewers",
     // live actions: in-memory, immediate (the operator's take / clear path)
     "list_screens",
     "live_clear",

@@ -1,16 +1,14 @@
 // Control's parts in their own windows (/pop/<part>/<screen>) and Control's Pop out buttons.
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LiveLayerView, LiveScreenView, ServerStatus, SourceSummary, UiState } from "$lib/types";
 
-beforeAll(async () => {
-  await Promise.all([
-    import("$lib/components/control/SourcesStrip.svelte"),
-    import("$lib/components/control/LayerBody.svelte"),
-    import("$lib/components/control/commands.svelte"),
-  ]);
-});
+await Promise.all([
+  import("$lib/components/control/SourcesStrip.svelte"),
+  import("$lib/components/control/LayerBody.svelte"),
+  import("$lib/components/control/commands.svelte"),
+]);
 
 const api = vi.hoisted(() => ({
   remoteView: vi.fn(async () => ({ state: "off", on: false, takeLocked: false, crew: [], showId: null, crewUrl: null, controllerUrl: null, serverVersion: null, rttMs: null, licenseWarning: null, lastError: null, hasShowId: false, available: true, screensHidden: 0 })),
@@ -173,8 +171,8 @@ describe("a Control part in its own window", () => {
     expect(screen.getByRole("heading", { name: "Cues" })).toBeTruthy();
     cleanup();
     await open("sources");
-    await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Sources" })).toBeTruthy());
-    expect(screen.getByText("Guests")).toBeTruthy();
+    // One bound source: its card is titled with the source's name.
+    await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Guests" })).toBeTruthy());
     expect(popTitle.text).toBe("Screen s1 · Sources");
   });
 

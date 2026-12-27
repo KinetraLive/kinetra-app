@@ -344,7 +344,7 @@ describe("menu clicks and the sync", () => {
     expect(api.setUiState).not.toHaveBeenCalled();
   });
 
-  it("runs confirm commands (Clear all, Panic) at once, like their keys", async () => {
+  it("runs confirm commands (Clear every screen, Clear all) at once, like their keys", async () => {
     const run = vi.fn();
     keep(registerCommands([cmd("live.panic", { run, confirm: true, live: true })]));
     expect(await runMenuCommand("live.panic")).toBe(true);

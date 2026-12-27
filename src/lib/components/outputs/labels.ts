@@ -6,11 +6,13 @@ import type { OutputConfig, OutputStatus } from "$lib/types";
 /** The Output menu's item text: "Output 1 — DELL U2720Q", "Kinetra Main — NDI®". */
 export function menuLabel(o: OutputConfig): string {
   if (o.kind === "ndi") return `${o.name} — NDI®`;
+  if (o.kind === "decklink") return `${o.name} — DeckLink`;
   return o.display.name ? `${o.name} — ${o.display.name}` : o.name;
 }
 
 /** Whether an output counts as on air (Exit asks, updates wait): a display output while its window
- * shows; an NDI output only while a receiver is connected (as the core decides). */
+ * shows; an NDI output only while a receiver is connected; a DeckLink output while it plays (as
+ * the core decides). */
 export function isOnAir(s: OutputStatus | undefined): boolean {
   if (!s || s.state !== "showing") return false;
   return s.ndi ? s.ndi.receivers > 0 : true;
@@ -23,6 +25,7 @@ export function warningText(o: OutputConfig, s: OutputStatus | undefined): strin
   if (s.state === "displayMissing") return `${o.name}: display disconnected`;
   if (s.state === "screenMissing") return `${o.name}: screen not found`;
   if (s.state === "ndiMissing") return `${o.name}: NDI® Runtime not installed`;
+  if (s.state === "deckLinkMissing") return `${o.name}: Blackmagic Desktop Video is not installed`;
   if (s.state === "failed") return `${o.name}: ${(s.message || "couldn't open").replace(/^\p{Lu}/u, (c) => c.toLowerCase())}`;
   if (s.state === "showing" && s.ndi?.dropping) return `${o.name}: dropping frames`;
   return null;

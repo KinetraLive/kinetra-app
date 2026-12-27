@@ -51,7 +51,6 @@
     margin-bottom: var(--s-2);
     border-radius: var(--r-panel);
     background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-muted);
   }
   .title {

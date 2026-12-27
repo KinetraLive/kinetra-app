@@ -151,6 +151,7 @@ impl ServerManager {
     /// Starts the supervisor task (idle until a project opens). Call where Tauri's async runtime
     /// is available (it is created on first use).
     pub fn new(events: Arc<dyn EventSink>, hub: Arc<LiveHub>) -> Self {
+        crate::core::as_run::set_font_digest(routes::font_digest);
         let shared = Arc::new(Shared {
             status: Mutex::new(ServerStatus::Stopped),
             events,

@@ -1,5 +1,5 @@
-// Control's sources strip with API sources: the status line, its relative time and the
-// Retry / Pause actions.
+// Control's sources card: API sources (the status line, its relative time and the Retry / Pause
+// actions) and the rows list (design B).
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -9,6 +9,8 @@ import type { ApiStatus, SourceSummary } from "$lib/types";
 
 const api = vi.hoisted(() => ({ retryApiSource: vi.fn(), setApiPaused: vi.fn() }));
 vi.mock("$lib/api/api-sources", () => api);
+const sourcesApi = vi.hoisted(() => ({ getSource: vi.fn() }));
+vi.mock("$lib/api/sources", () => sourcesApi);
 
 import SourcesStrip from "./SourcesStrip.svelte";
 
@@ -109,5 +111,50 @@ describe("sources strip: API sources", () => {
   it("no timers without an API status line", () => {
     render(SourcesStrip, { ...props([src("t", "Guests", "text")]) });
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("sources card: rows", () => {
+  const doc = {
+    rows: [
+      { team: "Bergen", points: "13" },
+      { team: "Oslo", points: "9" },
+      { team: "Tromsø", points: "" },
+    ],
+  };
+
+  it("one source: its name is the title; the rows list marks the current row; a click goes to that row", async () => {
+    vi.useRealTimers();
+    sourcesApi.getSource.mockResolvedValue(doc);
+    const p = { ...props([{ ...src("t", "Standings", "text"), index: 1 }]), onjump: vi.fn() };
+    render(SourcesStrip, p);
+    expect(screen.getByRole("heading", { name: "Standings" })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Rows of Standings" });
+    const rows = [...list.querySelectorAll("button")];
+    expect(rows.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Go to row 1: Bergen, 13",
+      "Go to row 2: Oslo, 9",
+      "Go to row 3: Tromsø",
+    ]);
+    expect(rows.map((b) => b.getAttribute("aria-current"))).toEqual([null, "true", null]);
+    await fireEvent.click(rows[2]);
+    expect(p.onjump).toHaveBeenCalledWith("t", 2);
+    expect(sourcesApi.getSource).toHaveBeenCalledTimes(1);
+  });
+
+  it("no onjump (or no rows): no list, the current row as a line; a step doesn't read the rows again", async () => {
+    vi.useRealTimers();
+    sourcesApi.getSource.mockResolvedValue(doc);
+    const { rerender } = render(SourcesStrip, props([src("t", "Standings", "text")]));
+    await tick();
+    expect(screen.queryByRole("list", { name: "Rows of Standings" })).toBeNull();
+    expect(document.querySelector('[data-source="t"]')?.textContent).toContain("Bergen · 13");
+    expect(sourcesApi.getSource).not.toHaveBeenCalled();
+
+    const p = { ...props([src("t", "Standings", "text")]), onjump: vi.fn() };
+    await rerender(p);
+    await screen.findByRole("list", { name: "Rows of Standings" });
+    await rerender({ ...p, sources: [{ ...src("t", "Standings", "text"), index: 2 }] });
+    expect(sourcesApi.getSource).toHaveBeenCalledTimes(1);
   });
 });

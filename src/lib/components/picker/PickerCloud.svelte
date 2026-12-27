@@ -6,6 +6,7 @@
 <script lang="ts">
   import Cloud from "lucide-svelte/icons/cloud";
   import Card from "$lib/components/Card.svelte";
+  import { showHints } from "$lib/stores/prefs.svelte";
   import type CloudListComponent from "./CloudList.svelte";
 
   let { onopened }: { onopened: (folder: string) => void } = $props();
@@ -38,7 +39,7 @@
   <span class="icon" class:on={open} aria-hidden="true"><Cloud size={18} /></span>
   <span class="text">
     <span class="title">In the cloud</span>
-    <span class="desc">Download a project from your cloud backup.</span>
+    {#if showHints()}<span class="desc">Download a project from your cloud backup.</span>{/if}
   </span>
 </Card>
 {#if open && CloudList}

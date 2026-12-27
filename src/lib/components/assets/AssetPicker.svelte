@@ -36,7 +36,7 @@
   import { deleteAsset, importAssets, listAssets, renameAsset } from "$lib/api/assets";
   import Button from "$lib/components/Button.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import { server } from "$lib/stores/server.svelte";
+  import { server } from "$lib/stores/output-server.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
   import { ASSET_EXTENSIONS, ASSET_MAX_BYTES, type AssetInfo } from "$lib/types";
   import { assetName, filterAssets, formatBytes, isAssetValue, renameIssue, thumbUrl } from "./assets";
