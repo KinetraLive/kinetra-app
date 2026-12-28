@@ -1,6 +1,11 @@
 # cargo-audit settings (`cargo audit`, run from src-tauri/).
 
 [advisories]
-# No ignores. The zip 4.6.1 ignores (RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548) went
-# with tauri-plugin-updater 2.14.1, which requires zip 9 (2026-12-07).
-ignore = []
+# The zip 4.6.1 ignores (RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548) went with
+# tauri-plugin-updater 2.14.1, which requires zip 9 (2026-12-07).
+ignore = [
+  # zbus 5.19.0 (D-Bus): Linux only, through tauri-plugin-opener; Kinetra has no Linux build, and
+  # the newest tauri-plugin-opener (2.7.3) still requires zbus 5. Revisit when tauri-plugin-opener
+  # moves to zbus 6 or a Linux build starts. (2026-12-28)
+  "RUSTSEC-2026-0724",
+]

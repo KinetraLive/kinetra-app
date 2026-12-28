@@ -197,6 +197,8 @@ const commands = {
 
     if (!present(names.installer)) throw new Error(`Missing the Windows installer ${names.installer}`);
     const macos = present(names.dmg);
+    const missing = lib.missingBuild({ channel, release, macos });
+    if (missing) throw new Error(missing);
     if (!macos) warn("No macOS build: this release has Windows only.");
     const updater = present(`${names.installer}.sig`);
     if (!updater) {

@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! KINETRA_TRUSTED_KEYS=src-tauri/license/dev-trusted-keys.json KINETRA_DEV_PROFILE=dev \
-//!   KINETRA_API_BASE=https://vps-b17d613f.tail33aa62.ts.net:8445 cargo run --example remote_live
+//!   KINETRA_API_BASE=https://dev-api.example:8445 cargo run --example remote_live
 //! ```
 //! Signs in as the dev profile (`cloud_live.rs` explains how). A throwaway project "Claude remote
 //! live test" switches remote control on: the protocol the server picked, its features, the link.

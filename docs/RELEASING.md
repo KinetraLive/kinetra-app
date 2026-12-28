@@ -13,8 +13,10 @@ Two channels, built by GitHub Actions in `KinetraLive/kinetra-app`, uploaded to 
 | Update manifest | `updates/latest.json` | `updates/latest-canary.json` |
 
 Platforms: **Windows x64** (NSIS `-setup.exe`; with Tauri v2 the updater installs that same
-file, signed by its `.sig`) and **macOS universal** (`.dmg` + updater `.app.tar.gz` + `.sig`). macOS is **optional**: a release goes
-out with Windows alone when the macOS job fails, and the manifest then lists Windows only.
+file, signed by its `.sig`) and **macOS universal** (`.dmg` + updater `.app.tar.gz` + `.sig`). A **canary needs both**: without
+the macOS build (failed, or no runner) the publish step stops before uploading anything (`missingBuild`).
+For a **stable** release macOS is optional: it goes out with Windows alone when the macOS job fails, and the
+manifest then lists Windows only.
 
 ## Workflows (`.github/workflows/`)
 

@@ -282,3 +282,38 @@ describe("R2 endpoint", () => {
     }
   });
 });
+
+describe("required builds", () => {
+  it("a canary release needs the macOS build; stable and dry runs don't", () => {
+    expect(lib.missingBuild({ channel: "canary", release: true, macos: false })).toMatch(/No macOS build.*Nothing was published/);
+    expect(lib.missingBuild({ channel: "canary", release: true, macos: true })).toBeNull();
+    expect(lib.missingBuild({ channel: "canary", release: false, macos: false })).toBeNull();
+    expect(lib.missingBuild({ channel: "stable", release: true, macos: false })).toBeNull();
+  });
+
+  it("assemble stops a canary without the macOS build before writing anything", async () => {
+    const { mkdtempSync, writeFileSync, existsSync: exists } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { spawnSync } = await import("node:child_process");
+    const version = `${conf.version}-canary.20261228.1`;
+    const names = lib.fileNames("canary", version);
+    const dir = mkdtempSync(join(tmpdir(), "kinetra-assemble-"));
+    const input = join(dir, "in");
+    const out = join(dir, "out");
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(input);
+    writeFileSync(join(input, names.installer), "exe");
+    writeFileSync(join(input, `${names.installer}.sig`), "sig");
+    writeFileSync(join(dir, "notes.md"), "### New\n- Something.\n");
+    const run = spawnSync(
+      process.execPath,
+      [".github/scripts/release.mjs", "assemble", "--channel", "canary", "--version", version, "--commit", "abc1234",
+        "--in", input, "--notes", join(dir, "notes.md"), "--out", out, "--release", "true"],
+      { encoding: "utf8" },
+    );
+    expect(run.status).not.toBe(0);
+    expect(run.stderr + run.stdout).toMatch(/goes out only with both the Windows and the macOS build/);
+    expect(exists(out)).toBe(false);
+  });
+});
