@@ -99,8 +99,10 @@ describe("Gallery", () => {
     const library = screen.getByRole("listbox", { name: "Start from" });
     expect(names(library)).toEqual(["Blank", "Lower third", "Countdown"]);
     const countdown = within(library).getByRole("option", { name: /^Countdown/ });
-    expect(countdown.querySelector(".styles")).toHaveAttribute("aria-label", "Styles: Classic, Frame");
-    // The card shows its default (first) look.
+    // Its style names are buttons; the option names the look it shows (default: the first).
+    expect([...countdown.querySelectorAll("button.style")].map((b) => b.textContent)).toEqual(["Classic", "Frame"]);
+    expect(countdown).toHaveAttribute("aria-label", "Countdown, Classic style");
+    expect(document.getElementById(countdown.getAttribute("aria-describedby")!)).toHaveTextContent("A countdown.");
     expect(countdown.querySelector(".style.on")).toHaveTextContent("Classic");
     expect(names(screen.getByRole("listbox", { name: "More" }))).toEqual(["Leaderboard"]);
 
@@ -135,6 +137,68 @@ describe("Gallery", () => {
     expect(names(screen.getByRole("listbox", { name: "Start from" }))).toEqual(["Countdown"]);
     await fireEvent.click(chip("All"));
     expect(names(screen.getByRole("listbox", { name: "Start from" }))).toEqual(["Blank", "Lower third", "Countdown"]);
+  });
+
+it("a style name on a card picks that card in that style; the filter and other cards stay", async () => {
+    await openGallery();
+    const countdown = screen.getByRole("option", { name: /^Countdown/ });
+    const lt = screen.getByRole("option", { name: /^Lower third/ });
+    await fireEvent.pointerEnter(countdown);
+    await fireEvent.click(countdown.querySelector<HTMLElement>('button.style[data-look="frame"]')!);
+    expect(countdown).toHaveAttribute("aria-selected", "true");
+    expect(countdown.querySelector(".style.on")).toHaveTextContent("Frame");
+    expect(countdown).toHaveAttribute("aria-label", "Countdown, Frame style");
+    // The live preview plays that look.
+    await waitFor(() => expect(preview.showPreview).toHaveBeenLastCalledWith(expect.anything(), "countdown", "frame"));
+    // The filter is still All, and the other cards keep their own look.
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    expect(names(screen.getByRole("listbox", { name: "Start from" }))).toEqual(["Blank", "Lower third", "Countdown"]);
+    expect(lt.querySelector(".style.on")).toHaveTextContent("Frame");
+    // The footer's Style menu follows; Create makes it the default look.
+    expect((screen.getByRole("combobox", { name: "Style" }) as HTMLSelectElement).value).toBe("frame");
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(api.setDefaultTemplateVariant).toHaveBeenCalledWith("new1", "frame"));
+  });
+
+  it("a double-click on a style name never creates", async () => {
+    await openGallery();
+    const countdown = screen.getByRole("option", { name: /^Countdown/ });
+    const frame = countdown.querySelector<HTMLElement>('button.style[data-look="frame"]')!;
+    await fireEvent.click(frame);
+    await fireEvent.click(frame);
+    await fireEvent.dblClick(frame);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.createTemplate).not.toHaveBeenCalled();
+    expect(countdown.querySelector(".style.on")).toHaveTextContent("Frame");
+  });
+
+  it("keyboard: the footer's Style menu sets the chosen card's style; the default needs no call", async () => {
+    await openGallery();
+    const countdown = screen.getByRole("option", { name: /^Countdown/ });
+    countdown.focus();
+    await fireEvent.keyDown(countdown, { key: "Enter" });
+    const menu = screen.getByRole("combobox", { name: "Style" });
+    expect((menu as HTMLSelectElement).value).toBe("classic");
+    await fireEvent.change(menu, { target: { value: "frame" } });
+    expect(countdown.querySelector(".style.on")).toHaveTextContent("Frame");
+    expect(countdown).toHaveAttribute("aria-label", "Countdown, Frame style");
+    await fireEvent.change(menu, { target: { value: "classic" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(nav.goto).toHaveBeenCalledWith("/templates/new1"));
+    // The created template already defaults to Classic.
+    expect(api.setDefaultTemplateVariant).not.toHaveBeenCalled();
+    // A card with one style has no menu.
+    await fireEvent.keyDown(screen.getByRole("option", { name: /^Lower third/ }), { key: "Enter" });
+  });
+
+  it("changing the filter drops the picks made on cards", async () => {
+    await openGallery();
+    const countdown = () => screen.getByRole("option", { name: /^Countdown/ });
+    await fireEvent.click(countdown().querySelector<HTMLElement>('button.style[data-look="frame"]')!);
+    await fireEvent.click(chip("Classic"));
+    expect(countdown().querySelector(".style.on")).toHaveTextContent("Classic");
+    await fireEvent.click(chip("All"));
+    expect(countdown().querySelector(".style.on")).toHaveTextContent("Classic");
   });
 
   it("a card's thumbnail is its look's static image (else the preset's own)", async () => {
@@ -364,6 +428,32 @@ describe("Gallery", () => {
     );
     await waitFor(() => expect(onclose).toHaveBeenCalled());
     expect(apply.applyToProject).not.toHaveBeenCalled();
+  });
+
+it("from a layer: a style picked on the card, or in the Style menu, is what Apply uses", async () => {
+    api.getTemplateMeta.mockResolvedValue({ id: "t2", preset: { id: "countdown", version: 2 } });
+    const layer = { screenId: "s1", layerId: "l2", name: "Clock", templateId: "t2" };
+    await openGallery(layer);
+    await waitFor(() => expect(names(screen.getByRole("listbox", { name: "Template" }))).toEqual(["Countdown"]));
+    const only = screen.getByRole("button", { name: "Apply to this layer only" });
+    expect(only).toBeDisabled();
+    expect(screen.getByText("Choose a style.")).toBeInTheDocument();
+    // The Style menu waits for a choice.
+    expect((screen.getByRole("combobox", { name: "Style" }) as HTMLSelectElement).value).toBe("");
+    const card = screen.getByRole("option", { name: /^Countdown/ });
+    await fireEvent.click(card.querySelector<HTMLElement>('button.style[data-look="frame"]')!);
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    expect(only).not.toBeDisabled();
+    expect((screen.getByRole("combobox", { name: "Style" }) as HTMLSelectElement).value).toBe("frame");
+    apply.applyToLayer.mockResolvedValueOnce({ switched: 1, unchanged: 0, unchangedTemplates: 0, added: 0, undo: "u3" });
+    await fireEvent.click(only);
+    await waitFor(() =>
+      expect(apply.applyToLayer).toHaveBeenCalledWith(expect.objectContaining({ id: "frame" }), {
+        screenId: "s1",
+        layerId: "l2",
+        name: "Clock",
+      }),
+    );
   });
 
   it("is loadable as a lazy chunk", async () => {

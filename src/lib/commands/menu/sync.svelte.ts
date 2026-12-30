@@ -36,6 +36,7 @@ import { keysFor } from "../bindings.svelte";
 import { commands, currentContext, getCommand, isAllowed, openFollowUp, registerCommands, registerProvider, type Command } from "../registry.svelte";
 import { appCommands, OUTPUT_PREFIX, outputsProvider, recentsProvider, viewsProvider } from "./commands";
 import { buildMenuSpec, type MenuInput } from "./spec";
+import { sidebarLabelled, sidebarWindow } from "$lib/components/shell/sidebar-state.svelte";
 
 /**
  * Show › Go on every page: Control registers its cues while it is mounted; on other pages the
@@ -104,7 +105,7 @@ export function menuInput(mac = isMac()): MenuInput {
     views,
     outputs,
     uiMode: uiMode(),
-    sidebarPinned: uiState.value?.sidebarPinned ?? false,
+    sidebarOpen: sidebarLabelled(uiState.value, sidebarWindow.wide),
   };
 }
 

@@ -43,6 +43,7 @@ struct Env {
 /// A project with screen "Main" holding lower third `l1`, the Control API on, and a server on a
 /// free port with the control routes.
 fn env() -> Env {
+    crate::server::install_font_digest_for_tests();
     let tmp = tempfile::tempdir().unwrap();
     let st = AppState::load_with_debounce(
         tmp.path().join("config"),

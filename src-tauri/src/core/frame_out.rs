@@ -361,6 +361,30 @@ impl Lent {
         }
         true
     }
+
+    /// Writes this lent's rows with `write(y, row)`, each `row` being `stride` bytes of the lent
+    /// memory, for a picture of `height` rows of `row_bytes` (a CPU conversion: macOS). `false`,
+    /// writing nothing, when the picture's size isn't the lent memory's.
+    pub fn fill_with(
+        &mut self,
+        row_bytes: usize,
+        height: usize,
+        mut write: impl FnMut(usize, &mut [u8]),
+    ) -> bool {
+        if row_bytes != self.stride
+            || height != self.height
+            || self.stride * self.height > self.len
+            || self.rows.step == 0
+        {
+            return false;
+        }
+        // SAFETY: `Lent::new`'s contract; the bounds were checked above.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) };
+        for y in (self.rows.first..height).step_by(self.rows.step) {
+            write(y, &mut dst[y * self.stride..(y + 1) * self.stride]);
+        }
+        true
+    }
 }
 
 /// The hand-over of [`Lent`] memory between a sender and its frame source: the sender lends one

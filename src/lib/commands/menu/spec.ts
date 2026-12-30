@@ -39,7 +39,8 @@ export interface MenuInput {
    * ("Output 1 — DELL U2720Q") and whether it is on. */
   outputs: readonly { id: string; text: string; checked: boolean }[];
   uiMode: UiMode;
-  sidebarPinned: boolean;
+  /** The sidebar shows names (not folded to icons). */
+  sidebarOpen: boolean;
 }
 
 interface ItemOpts {
@@ -122,7 +123,7 @@ export function buildMenuSpec(input: MenuInput): MenuSpec {
     item(input, "view.simple", { text: "Simple mode", checked: input.uiMode === "simple" }),
     item(input, "view.advanced", { text: "Advanced mode", checked: input.uiMode === "advanced" }),
     SEP,
-    submenu("menu.view.panels", t("Panels"), [item(input, "shell.pin", { text: "Sidebar", checked: input.sidebarPinned })]),
+    submenu("menu.view.panels", t("Panels"), [item(input, "shell.pin", { text: "Sidebar", checked: input.sidebarOpen })]),
     item(input, "view.popOut", { text: "Pop out this page" }),
     submenu("menu.view.views", t("Views"), [
       ...input.views.map((c) => item(input, c.id)),

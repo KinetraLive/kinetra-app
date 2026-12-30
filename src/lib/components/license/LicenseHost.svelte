@@ -7,7 +7,10 @@
   - "Pro is active on <computer>. Move Pro here?" and the seats-full choices;
   - the Pro trial popups (started, ends soon, ended; each once, never while on air);
   - the Beta Ended screen (signed end message), only when nothing is on air: beta and canary
-    builds stay blocked there ("Download the stable version"); stable builds can Continue (Free).
+    builds stay blocked there ("Download the stable version"); stable builds can Continue (Free);
+  - on Kinetra Free, a quiet notice when outputs didn't start at launch because of the plan's
+    output limit ("Kinetra Free runs 1 output at a time, so Stage didn't start."), with Upgrade to
+    Pro and Dismiss; never a dialog.
   Display only: the core decides and gates; nothing here sets license state.
 -->
 <script lang="ts">
@@ -17,6 +20,10 @@
   import { trialCopy } from "./trial";
   import { openInBrowser } from "./open";
   import { cloudMessage, saveFailedText } from "./messages";
+  import { on } from "$lib/api";
+  import { outputLimit } from "$lib/api/outputs";
+  import { notStartedNotice } from "$lib/components/outputs/limit";
+  import type { OutputLimitView } from "$lib/types";
   import AiJobsChip from "$lib/components/ai/AiJobsChip.svelte";
   import SignInCode from "./SignInCode.svelte";
   import Welcome from "./Welcome.svelte";
@@ -84,6 +91,21 @@
       toasts.push({ kind: "error", message: `Couldn't close the message: ${cloudMessage(e)}` });
     });
   }
+
+  /** The plan's output limit: outputs held back at launch get a quiet notice (until dismissed). */
+  let limit = $state.raw<OutputLimitView | null>(null);
+  let limitDismissed = $state<string | null>(null);
+  $effect(() => {
+    const off = on("output-limit", (x) => (limit = x));
+    outputLimit().then(
+      (x) => (limit = x),
+      () => {},
+    );
+    return off;
+  });
+  const outputsNotice = $derived(notStartedNotice(limit));
+  const showOutputsNotice = $derived(!!outputsNotice && limitDismissed !== outputsNotice && !v?.welcome);
+  const upgradeOutputs = () => void cloudLinks().then((l) => openInBrowser(l.billing));
 
   let busy = $state(false);
   async function act(label: string, f: () => Promise<void>) {
@@ -220,8 +242,17 @@
 
 <AiJobsChip />
 
-{#if notice && !v?.welcome}
-  <div class="notice" role="status">{notice}</div>
+{#if (notice && !v?.welcome) || showOutputsNotice}
+  <div class="notices">
+    {#if showOutputsNotice}
+      <div class="notice outputs" role="status" data-outputs-not-started>
+        <span>{outputsNotice}</span>
+        <Button variant="primary" size="sm" onclick={upgradeOutputs}>Upgrade to Pro</Button>
+        <Button variant="ghost" size="sm" onclick={() => (limitDismissed = outputsNotice)}>Dismiss</Button>
+      </div>
+    {/if}
+    {#if notice && !v?.welcome}<div class="notice" role="status">{notice}</div>{/if}
+  </div>
 {/if}
 
 <style>
@@ -297,18 +328,31 @@
     color: var(--text-muted);
     font-size: var(--fs-lg);
   }
-  .notice {
+  .notices {
     position: fixed;
     bottom: var(--s-4);
     left: 50%;
     z-index: 800;
-    max-width: min(640px, calc(100vw - 32px));
+    display: grid;
+    justify-items: center;
+    gap: var(--s-2);
+    max-width: min(720px, calc(100vw - 32px));
+    transform: translateX(-50%);
+  }
+  .notice {
     padding: var(--s-2) var(--s-3);
     border-radius: var(--r-control);
     background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text);
     font-size: var(--fs-sm);
-    transform: translateX(-50%);
+  }
+  .notice.outputs {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+  .notice.outputs span {
+    margin-right: var(--s-1);
   }
 </style>

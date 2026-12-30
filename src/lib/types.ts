@@ -348,6 +348,13 @@ export interface Prefs {
   gettingStarted?: GettingStartedPrefs;
   /** Control's strip under the stage (cues, sources) on this machine. Absent = defaults. */
   controlStrip?: ControlStripPrefs;
+  /** The Dashboard's layout on this computer (model.rs `DashboardPrefs`). Absent = default. */
+  dashboard?: DashboardPrefs;
+}
+
+/** `Prefs.dashboard` (model.rs `DashboardPrefs`): the right column folded away. */
+export interface DashboardPrefs {
+  sideFolded?: boolean;
 }
 
 /** `Prefs.controlStrip` (model.rs `ControlStripPrefs`). */
@@ -914,6 +921,30 @@ export type OutputState =
   | "deckLinkMissing";
 
 /** Live status per output (`list_outputs` / `outputs-changed`, on change only). */
+/** Why an output isn't on: turned on above the limit, or not started at launch. */
+export type OutputRefusal = "turnOn" | "start";
+
+export interface RefusedOutput {
+  id: string;
+  name: string;
+  reason: OutputRefusal;
+}
+
+/** How many outputs run and may run at once (`output_limit`, `output-limit`). */
+export interface OutputLimitView {
+  /** Outputs that count now (a fill and its key are one; DeckLink not while experimental). */
+  used: number;
+  limit: number;
+  /** Kinetra Free. */
+  free: boolean;
+  /** What Pro allows, when more than `limit`. */
+  upgradeTo: number | null;
+  /** The names of the outputs that count now, in list order. */
+  running: string[];
+  /** Outputs the limit kept off, in list order. */
+  refused: RefusedOutput[];
+}
+
 export interface OutputStatus {
   id: string;
   state: OutputState;
@@ -978,6 +1009,8 @@ export interface ControlViewState {
 export interface UiState {
   /** Sidebar pinned open; otherwise it is an icon rail that expands on hover. */
   sidebarPinned: boolean;
+  /** Folded to icons by the user at any width (model.rs `UiState.sidebar_folded`). */
+  sidebarFolded?: boolean;
   control: ControlViewState;
   /** The screen layout editor's view options. Optional only for values from before it existed. */
   screenEditor?: ScreenEditorView;

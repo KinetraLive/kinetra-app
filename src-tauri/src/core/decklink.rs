@@ -22,8 +22,10 @@ pub const DOWNLOAD_URL: &str =
     "https://www.blackmagicdesign.com/support/family/capture-and-playback";
 /// The host's failure for "Desktop Video isn't installed" (status `deckLinkMissing`).
 pub const DECKLINK_MISSING: &str = "deckLinkMissing";
-/// The status message where DeckLink outputs can't run yet (no frame capture on this platform).
-pub const DECKLINK_UNAVAILABLE: &str = "DeckLink output on Mac needs the Mac capture";
+/// The status message where DeckLink outputs can't run (no frame capture here: a Mac without
+/// Apple silicon or macOS 14; `decklink::availability` says which in Preferences).
+pub const DECKLINK_UNAVAILABLE: &str =
+    "DeckLink output on a Mac needs Apple silicon and macOS 14 or later";
 /// The status message of an output without a device.
 pub const NO_DEVICE: &str = "Choose a DeckLink device";
 /// A saved DeckLink output in a stable build (settings imported from a canary build).

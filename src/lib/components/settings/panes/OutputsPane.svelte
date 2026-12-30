@@ -8,7 +8,9 @@
   screen"). Windows and macOS; NDI® outputs only where `ndiInfo` says they're available
   (Windows); DeckLink outputs where `decklinkInfo` says so (Windows; on a Mac the cards are listed
   with "DeckLink output on Mac needs the Mac capture"). Without Blackmagic Desktop Video the
-  DeckLink part says so with Blackmagic's link and no Add button. No props.
+  DeckLink part says so with Blackmagic's link and no Add button. The plan's output limit
+  (`outputLimit`, `output-limit`): "1 of 2 in use" in the header, and under an output the limit
+  kept off, why (turned on above the limit, or didn't start). No props.
 -->
 <script lang="ts">
   import ExternalLink from "lucide-svelte/icons/external-link";
@@ -16,9 +18,13 @@
   import HelpTip from "$lib/components/HelpTip.svelte";
   const NONE_HELP = "Show a screen on a display, as fill or key, or send it over NDI®.";
   import Plus from "lucide-svelte/icons/plus";
+  import TriangleAlert from "lucide-svelte/icons/triangle-alert";
   import { onMount } from "svelte";
   import { on, toAppError } from "$lib/api";
-  import { decklinkInfo, identifyDisplays, listOutputs, ndiInfo, outputTestPattern, watchDisplays } from "$lib/api/outputs";
+  import { decklinkInfo, identifyDisplays, listOutputs, ndiInfo, outputLimit, outputTestPattern, watchDisplays } from "$lib/api/outputs";
+  import { cloudLinks } from "$lib/api/license";
+  import { openInBrowser } from "$lib/components/license/open";
+  import { inUse, limitParts, refusalOf } from "$lib/components/outputs/limit";
   import { listScreenDocs } from "$lib/api/screens";
   import Button from "$lib/components/Button.svelte";
   import SettingsSection from "$lib/components/SettingsSection.svelte";
@@ -29,7 +35,7 @@
   import { prefs } from "$lib/stores/prefs.svelte";
   import { project } from "$lib/stores/project.svelte";
   import { toasts } from "$lib/stores/toasts.svelte";
-  import { OUTPUTS_MAX, type DeckLinkInfo, type DisplayInfo, type NdiInfo, type OutputConfig, type OutputStatus, type TestPattern } from "$lib/types";
+  import { OUTPUTS_MAX, type DeckLinkInfo, type DisplayInfo, type NdiInfo, type OutputConfig, type OutputLimitView, type OutputStatus, type TestPattern } from "$lib/types";
   import DeckLinkOutputRow from "../outputs/DeckLinkOutputRow.svelte";
   import DisplayMap from "../outputs/DisplayMap.svelte";
   import NdiOutputRow from "../outputs/NdiOutputRow.svelte";
@@ -43,6 +49,12 @@
   let ndi = $state.raw<NdiInfo | null>(null);
   let decklink = $state.raw<DeckLinkInfo | null>(null);
   let refreshing = $state(false);
+  let limit = $state.raw<OutputLimitView | null>(null);
+
+  function upgrade(e: MouseEvent) {
+    e.preventDefault();
+    void cloudLinks().then((l) => openInBrowser(l.billing));
+  }
 
   async function askDeckLink() {
     refreshing = true;
@@ -63,6 +75,11 @@
       loaded = true;
     });
     const offStatus = on("outputs-changed", (s) => (status = s));
+    const offLimit = on("output-limit", (v) => (limit = v));
+    outputLimit().then(
+      (v) => (limit = v),
+      () => {},
+    );
     watchDisplays(true).then(
       (d) => {
         displays = d;
@@ -92,6 +109,7 @@
       window.removeEventListener("focus", onFocus);
       offDisplays();
       offStatus();
+      offLimit();
       void watchDisplays(false).catch(() => {});
     };
   });
@@ -184,6 +202,7 @@
 
 <SettingsSection title="Outputs">
   {#snippet actions()}
+    {#if limit && outputs.length > 0}<span class="in-use tnum" data-outputs-in-use>{inUse(limit)}</span>{/if}
     <Button size="sm" disabled={outputs.length >= OUTPUTS_MAX || displays.length === 0} onclick={add}>
       {#snippet icon()}<Plus size={14} />{/snippet}
       Add output
@@ -237,6 +256,16 @@
             onpattern={(p) => void pattern(o.id, p)}
           />
         {/if}
+        {@const refused = refusalOf(limit, o.id)}
+        {#if refused && limit}
+          {@const words = limitParts(limit)}
+          <li class="limit" role="status" data-output-limit={refused.reason}>
+            <TriangleAlert size={14} aria-hidden="true" />
+            <span>
+              {#if refused.reason === "start" && !limit.free}Didn't start when Kinetra opened. Turn it on to start it.{:else}{#if refused.reason === "start"}{"Didn't start. "}{/if}{words.lead}{#if limit.upgradeTo}, or <a class="link" href="#upgrade" onclick={upgrade}>upgrade to Pro</a> for up to {limit.upgradeTo}{/if}.{/if}
+            </span>
+          </li>
+        {/if}
       {/each}
     </ul>
   {/if}
@@ -263,18 +292,21 @@
   {/if}
 </SettingsSection>
 
-{#if decklink?.offered && (decklink.available || decklink.installed || hasDeckLink)}
+{#if decklink?.offered && (decklink.available || decklink.installed || hasDeckLink || decklink.message)}
   <SettingsSection title="DeckLink" keep description="Experimental">
     {#snippet actions()}
       <a class="link feedback" href={FEEDBACK_URL} onclick={(e) => void openExternal(e, FEEDBACK_URL)}>
         Send feedback <ExternalLink size={12} aria-hidden="true" />
       </a>
-      {#if decklink?.installed}
+      {#if decklink?.installed && decklink.available}
         <Button size="sm" loading={refreshing} onclick={() => void askDeckLink()}>Refresh</Button>
       {/if}
     {/snippet}
     <div class="dl" data-decklink>
-      {#if !decklink.installed}
+      {#if !decklink.available}
+        <!-- This computer can't play DeckLink outputs (a Mac without Apple silicon or macOS 14). -->
+        <p class="note" data-decklink-unsupported>{deckLinkNote}</p>
+      {:else if !decklink.installed}
         <p class="note" data-decklink-missing>
           Blackmagic Desktop Video is not installed.
           <a class="link" href={decklink.downloadUrl} onclick={(e) => void openExternal(e, decklink!.downloadUrl)}>Download</a>
@@ -291,7 +323,7 @@
           {/each}
         </ul>
       {/if}
-      {#if deckLinkNote}<p class="note">{deckLinkNote}</p>{/if}
+      {#if decklink.available && deckLinkNote}<p class="note">{deckLinkNote}</p>{/if}
     </div>
   </SettingsSection>
 {/if}
@@ -301,6 +333,26 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .in-use {
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+  .limit {
+    display: flex;
+    gap: var(--s-2);
+    align-items: baseline;
+    padding: 0 0 var(--s-3) var(--s-5);
+    color: var(--warning);
+    font-size: var(--fs-sm);
+  }
+  .limit :global(svg) {
+    flex: none;
+    align-self: center;
+  }
+  .limit span {
+    color: var(--text);
   }
   .empty {
     margin: 0;

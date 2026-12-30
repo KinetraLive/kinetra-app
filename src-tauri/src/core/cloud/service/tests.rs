@@ -1711,3 +1711,5 @@ fn every_template_edit_command_checks_the_trial_lock() {
         );
     }
 }
+
+mod output_limit;

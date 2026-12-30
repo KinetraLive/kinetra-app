@@ -5,7 +5,7 @@ import { defineConfig } from "@playwright/test";
 // Serves the built frontend with `vite preview` on UI_PORT and injects a mock Tauri backend
 // (e2e/ui/mock-tauri.ts) into every page, so no kinetra.exe is started or touched. Live thumbnails
 // load the real renderer from the fixture output server (e2e/fixture.ts), routed behind
-// http://127.0.0.1:7770 inside the browser only. PNGs go to review/kinetra-m3/ (gitignored).
+// http://localhost:7770 inside the browser only. PNGs go to review/kinetra-m3/ (gitignored).
 const UI_PORT = 4317;
 
 export default defineConfig({
@@ -17,7 +17,9 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     channel: "msedge",
-    baseURL: `http://127.0.0.1:${UI_PORT}`,
+    // localhost: the same site as the mock output server (http://localhost:7770), so previews aren't
+    // cross-site frames (those draw at the wrong scale with deviceScaleFactor 2).
+    baseURL: `http://localhost:${UI_PORT}`,
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
   },

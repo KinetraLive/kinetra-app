@@ -18,7 +18,7 @@
   import { controlApiView, onControlApi } from "$lib/api/control-api";
   import { listSources } from "$lib/api/control-calls";
   import { listMidiDevices, onMidiDevices, onOscStatus, oscStatus, watchMidiDevices } from "$lib/api/midi";
-  import { listOutputs } from "$lib/api/outputs";
+  import { listOutputs, outputLimit as getOutputLimit } from "$lib/api/outputs";
   import IconButton from "$lib/components/IconButton.svelte";
   import TallyDot from "$lib/components/TallyDot.svelte";
   import { cloud } from "$lib/components/cloud/state.svelte";
@@ -34,6 +34,7 @@
     LiveScreenView,
     MidiDevice,
     OscStatus,
+    OutputLimitView,
     OutputStatus,
     ServerStatus,
     SourceSummary,
@@ -45,6 +46,7 @@
   const uid = $props.id();
 
   let outputStatus = $state.raw<OutputStatus[]>([]);
+  let outputLimit = $state.raw<OutputLimitView | null>(null);
   let sources = $state.raw<SourceSummary[]>([]);
   let controlApi = $state.raw<ControlApiView | null>(null);
   let osc = $state.raw<OscStatus | null>(null);
@@ -61,6 +63,7 @@
   $effect(() => {
     const offs = [
       on("outputs-changed", (v) => (outputStatus = v)),
+      on("output-limit", (v) => (outputLimit = v)),
       on("source-changed", (s) => {
         const i = sources.findIndex((x) => x.id === s.id);
         sources = i < 0 ? [...sources, s] : sources.map((x) => (x.id === s.id ? s : x));
@@ -73,6 +76,7 @@
       onOscStatus((v) => (osc = v)),
     ];
     listOutputs().then((v) => (outputStatus = v), quiet);
+    getOutputLimit().then((v) => (outputLimit = v), quiet);
     listSources().then((v) => (sources = v), quiet);
     controlApiView().then((v) => (controlApi = v), quiet);
     oscStatus().then((v) => (osc = v), quiet);
@@ -112,6 +116,7 @@
       screens,
       viewers: viewers.counts,
       outputs: prefs.value?.outputs ?? [],
+      outputLimit,
       outputStatus,
       sources,
       controlApi,

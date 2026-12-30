@@ -111,6 +111,9 @@ pub mod names {
     pub const DISPLAYS_CHANGED: &str = "displays-changed";
     /// Payload: `OutputStatus[]` (every configured output) when any output's status changed.
     pub const OUTPUTS_CHANGED: &str = "outputs-changed";
+    /// Payload: `OutputLimitView` when the outputs in use, the plan's limit or the refused
+    /// outputs changed (`core::output_limit`); never at rest.
+    pub const OUTPUT_LIMIT: &str = "output-limit";
     /// Payload: `RemoteView` when remote control's state, crew, lock or round trip changed
     /// (`core::remote`); never while it is off and unchanged.
     /// `ControlApiView`: the Control API switch and connected clients (on change).

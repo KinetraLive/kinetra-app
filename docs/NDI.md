@@ -5,8 +5,20 @@ Kinetra can send any screen as an **NDI® source** on your network, with transpa
 and put your graphics over their cameras, without a browser source. NDI® output is part of every
 plan, Free included.
 
-NDI® output works on **Windows 10 and later**. It isn't available on macOS yet
-([Kinetra on macOS](MACOS.md)).
+**How many at once:** Kinetra Free runs 1 output at a time, NDI® and display outputs together;
+Pro, Team and Enterprise run up to 8. Only outputs that are on count, so you can set up as many
+as you like. A fill and its key output count as one. The limit only applies when you turn an
+output on: nothing that's running is ever stopped, also when a trial ends or Kinetra is offline.
+When Kinetra starts with more outputs set to start than the plan runs, it starts the first in the
+list and says which ones didn't start; your settings stay as they are, so they start again the
+next time Kinetra opens on a plan that runs them. To switch on Free, turn the running output off
+first: Kinetra names it.
+
+NDI® output works on **Windows 10 and later**. On a **Mac with Apple silicon and macOS 14 or
+later** it's in Beta in **Kinetra Canary** only, and it hasn't been tested on a real Mac yet. On a
+Mac, Kinetra needs **Screen Recording permission** (System Settings › Privacy & Security › Screen
+Recording), and macOS asks again after each Kinetra update. On an Intel Mac or an older macOS,
+Preferences › Outputs says why it isn't available ([Kinetra on macOS](MACOS.md)).
 
 > **Beta.** NDI® output is marked Beta in Preferences › Outputs. Please try it with your setup
 > before a show, and tell us how it went on the

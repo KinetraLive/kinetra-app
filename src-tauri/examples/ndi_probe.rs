@@ -32,7 +32,8 @@ fn main() {
 /// macOS (`kinetra_lib::ndi::mac_probe`): the capture's pictures per second, ticks, drops, colors
 /// and alpha, then an NDI loopback when the NDI Runtime is installed. AppKit and WebKit need the
 /// main thread's run loop, so the probe runs on its own thread while the main thread serves it.
-/// `ndi_probe [--out <folder>] [--secs N] [--rate 50|59.94|…] [--min-fps F]`; exit code 1 when
+/// `ndi_probe [--out <folder>] [--secs N] [--rate 50|59.94|…] [--min-fps F] [--decklink]`
+/// (`--decklink`: a DeckLink output's path too, with a stand-in card); exit code 1 when
 /// a check fails. Without `--out` the report goes to a new "Kinetra NDI probe …" folder on the
 /// Desktop, as with the app's `--ndi-probe`.
 #[cfg(target_os = "macos")]
@@ -63,6 +64,8 @@ fn main() {
         o.rate = r;
     }
     o.min_fps = arg("--min-fps").and_then(|f| f.parse().ok());
+    // A DeckLink output's path too, with a stand-in card (no Desktop Video needed).
+    o.decklink = args.iter().any(|a| a == "--decklink");
     // SAFETY: AppKit set up on the main thread before anything else uses it.
     unsafe {
         let app: Retained<AnyObject> = msg_send![

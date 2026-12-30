@@ -38,6 +38,7 @@ pub mod model;
 pub mod motion;
 pub mod news;
 pub mod osc;
+pub mod output_limit;
 pub mod outputs;
 pub mod panel;
 pub mod perf;

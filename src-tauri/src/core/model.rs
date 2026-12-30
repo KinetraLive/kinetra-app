@@ -761,6 +761,23 @@ pub struct Prefs {
     /// Control's strip under the stage (cues, sources) on this machine. Omitted while default.
     #[serde(skip_serializing_if = "ControlStripPrefs::is_default")]
     pub control_strip: ControlStripPrefs,
+    /// The Dashboard's layout on this computer. Omitted while default.
+    #[serde(skip_serializing_if = "DashboardPrefs::is_default")]
+    pub dashboard: DashboardPrefs,
+}
+
+/// `Prefs.dashboard`: the Dashboard's right column folded away (open by default).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DashboardPrefs {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub side_folded: bool,
+}
+
+impl DashboardPrefs {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `Prefs.news`: the Dashboard's "From kinetra.live" card (`core::news`). Off = no request at all.
@@ -1771,6 +1788,44 @@ impl TestPattern {
     }
 }
 
+/// Why an output isn't on (`OutputLimitView.refused`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputRefusal {
+    /// Turned on above the plan's limit: turned back off.
+    TurnOn,
+    /// On when Kinetra started, above the plan's limit: not started (and saved off).
+    Start,
+}
+
+/// An output the limit kept off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedOutput {
+    pub id: String,
+    pub name: String,
+    pub reason: OutputRefusal,
+}
+
+/// How many outputs run and may run at once (`output_limit`, `output-limit`;
+/// `core::output_limit`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputLimitView {
+    /// Outputs that count now (on; a fill and its key are one; DeckLink not while experimental).
+    pub used: u32,
+    /// The plan's limit.
+    pub limit: u32,
+    /// Kinetra Free.
+    pub free: bool,
+    /// What Pro allows, when that is more than `limit` (the message offers it).
+    pub upgrade_to: Option<u32>,
+    /// The names of the outputs that count now, in list order (the message names them).
+    pub running: Vec<String>,
+    /// Outputs the limit kept off, in list order.
+    pub refused: Vec<RefusedOutput>,
+}
+
 /// Live status per output (`list_outputs`, `outputs-changed`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1962,6 +2017,10 @@ pub struct UiState {
     /// Sidebar pinned open; otherwise an icon rail that expands on hover. Replaces the earlier
     /// `sidebarCollapsed`, which old files may still contain (unknown fields are ignored).
     pub sidebar_pinned: bool,
+    /// The sidebar folded to icons by the user, at any window width. Neither this nor
+    /// `sidebar_pinned` set = the default: labelled in a wide window, icons in a narrow one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_folded: bool,
     pub control: ControlViewState,
     /// The screen layout editor's view options (all screens of the project).
     pub screen_editor: ScreenEditorView,

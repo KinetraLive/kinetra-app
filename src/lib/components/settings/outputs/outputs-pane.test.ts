@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeckLinkDevice, DeckLinkInfo, DisplayInfo, NdiInfo, OutputConfig, OutputStatus, Prefs } from "$lib/types";
+import type { DeckLinkDevice, DeckLinkInfo, DisplayInfo, NdiInfo, OutputConfig, OutputLimitView, OutputStatus, Prefs } from "$lib/types";
 
 const out = vi.hoisted(() => ({
   listOutputs: vi.fn(async () => [] as OutputStatus[]),
@@ -12,7 +12,15 @@ const out = vi.hoisted(() => ({
   identifyDisplays: vi.fn(async () => {}),
   ndiInfo: vi.fn(async (): Promise<NdiInfo> => ({ available: true, note: null, screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" })),
   decklinkInfo: vi.fn(async () => NO_DECKLINK as DeckLinkInfo),
+  openScreenRecordingSettings: vi.fn(async () => {}),
+  outputLimit: vi.fn(async (): Promise<OutputLimitView> => ({ used: 0, limit: 1, free: true, upgradeTo: 8, running: [], refused: [] })),
 }));
+const lic = vi.hoisted(() => ({
+  cloudLinks: vi.fn(async () => ({ account: "", pricing: "", download: "", billing: "https://account.example/billing" })),
+  openInBrowser: vi.fn(async (_url: string) => {}),
+}));
+vi.mock("$lib/api/license", () => ({ cloudLinks: lic.cloudLinks }));
+vi.mock("$lib/components/license/open", () => ({ openInBrowser: lic.openInBrowser }));
 const BM = "https://www.blackmagicdesign.com/support/family/capture-and-playback";
 const NO_DECKLINK = vi.hoisted(() => ({
   offered: true,
@@ -83,6 +91,7 @@ const flush = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   out.watchDisplays.mockResolvedValue(DISPLAYS);
+  out.outputLimit.mockResolvedValue({ used: 0, limit: 1, free: true, upgradeTo: 8, running: [], refused: [] });
   out.decklinkInfo.mockResolvedValue(NO_DECKLINK as DeckLinkInfo);
   out.ndiInfo.mockResolvedValue({ available: true, note: null, screenRecording: null, installed: true, downloadUrl: "https://ndi.link/NDIRedistV6", defaultRate: "50" });
   prefs.set(base);
@@ -266,13 +275,38 @@ describe("Preferences › Outputs", () => {
     expect(within(note).getByRole("link", { name: "Download" }).getAttribute("href")).toBe(BM);
   });
 
-  it("on a Mac: the cards are listed, no Add button, the reason shown", async () => {
-    out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, available: false, installed: true, devices: [DEV], message: "DeckLink output on Mac needs the Mac capture" } as DeckLinkInfo);
+  it("on a Mac that can't run DeckLink: only the reason, no Add button, even without Desktop Video", async () => {
+    for (const installed of [true, false]) {
+      out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, available: false, installed, devices: installed ? [DEV] : [], message: "DeckLink output on a Mac needs Apple silicon." } as DeckLinkInfo);
+      const { unmount } = render(OutputsPane);
+      await flush();
+      const note = document.querySelector<HTMLElement>("[data-decklink-unsupported]")!;
+      expect(note.textContent).toBe("DeckLink output on a Mac needs Apple silicon.");
+      expect(document.querySelector("[data-decklink-missing]")).toBeNull();
+      expect(screen.queryByRole("list", { name: "DeckLink devices" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add DeckLink output" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+      unmount();
+    }
+  });
+
+  it("on a Mac that can run DeckLink: the Add button; Screen Recording off links to System Settings", async () => {
+    project.current = { path: "p", name: "P", createdAt: "", settings: {} } as unknown as typeof project.current;
+    out.decklinkInfo.mockResolvedValue({ ...NO_DECKLINK, installed: true, apiVersion: "12.0", devices: [DEV] } as DeckLinkInfo);
     render(OutputsPane);
     await flush();
-    expect(within(screen.getByRole("list", { name: "DeckLink devices" })).getByText("DeckLink 4K Extreme")).toBeTruthy();
-    expect(screen.getByText("DeckLink output on Mac needs the Mac capture")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add DeckLink output" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Add DeckLink output" }));
+    await flush();
+    const saved = (api.setPrefs.mock.calls.at(-1)?.[0] as Prefs).outputs![0];
+    prefs.set({ ...base, outputs: [saved] });
+    await flush();
+    api.handlers.get("outputs-changed")?.([{ id: saved.id, state: "failed", displayId: null, frameLocked: null, pattern: null, message: "Screen Recording is off for Kinetra" }]);
+    await flush();
+    const row = document.querySelector<HTMLElement>(`li[data-output="${saved.id}"]`)!;
+    expect(within(row).getByRole("status").textContent).toContain("Screen Recording is off for Kinetra");
+    await fireEvent.click(within(row).getByRole("link", { name: /Open System Settings/ }));
+    await flush();
+    expect(out.openScreenRecordingSettings).toHaveBeenCalled();
   });
 
   it("adds a DeckLink output; keying, key level, fill alpha and the live status", async () => {
@@ -331,3 +365,74 @@ const DEV: DeckLinkDevice = {
   modes: ["1080i50", "1080p50", "2160p50"],
   keyModes: ["1080i50", "1080p50"],
 };
+
+describe("Preferences › Outputs: the plan's output limit", () => {
+  const second: OutputConfig = { ...fill, id: "o2", name: "Stage", enabled: false, display: { ...fill.display, id: "main" } };
+  const limited = (refused: OutputLimitView["refused"]): OutputLimitView => ({ used: 1, limit: 1, free: true, upgradeTo: 8, running: ["Program"], refused });
+
+  it("shows how many outputs are in use, and follows output-limit", async () => {
+    prefs.set({ ...base, outputs: [fill, second] });
+    out.outputLimit.mockResolvedValue({ used: 0, limit: 1, free: true, upgradeTo: 8, running: [], refused: [] });
+    render(OutputsPane);
+    await flush();
+    expect(screen.getByText("0 of 1 in use")).toBeTruthy();
+    api.handlers.get("output-limit")?.(limited([]));
+    await flush();
+    expect(screen.getByText("1 of 1 in use")).toBeTruthy();
+  });
+
+  it("no count without outputs", async () => {
+    render(OutputsPane);
+    await flush();
+    expect(screen.queryByText(/in use/)).toBeNull();
+  });
+
+  it("a turn-on above the limit: the message under that output names what runs, with the upgrade link", async () => {
+    prefs.set({ ...base, outputs: [fill, second] });
+    out.outputLimit.mockResolvedValue(limited([{ id: "o2", name: "Stage", reason: "turnOn" }]));
+    render(OutputsPane);
+    await flush();
+    const msg = document.querySelector("[data-output-limit='turnOn']") as HTMLElement;
+    expect(msg).toBeTruthy();
+    expect(msg.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Kinetra Free runs 1 output at a time. Turn off Program first, or upgrade to Pro for up to 8.",
+    );
+    // It sits right after Stage's row.
+    const names = [...(msg.previousElementSibling?.querySelectorAll("input") ?? [])].map((i) => (i as HTMLInputElement).value);
+    expect(names).toContain("Stage");
+    await fireEvent.click(within(msg).getByRole("link", { name: "upgrade to Pro" }));
+    await flush();
+    expect(lic.openInBrowser).toHaveBeenCalledWith("https://account.example/billing");
+  });
+
+  it("an output that didn't start at launch says so", async () => {
+    prefs.set({ ...base, outputs: [fill, second] });
+    out.outputLimit.mockResolvedValue(limited([{ id: "o2", name: "Stage", reason: "start" }]));
+    render(OutputsPane);
+    await flush();
+    const msg = document.querySelector("[data-output-limit='start']") as HTMLElement;
+    expect(msg.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Didn't start. Kinetra Free runs 1 output at a time. Turn off Program first, or upgrade to Pro for up to 8.",
+    );
+  });
+
+  it("after an upgrade, an output that didn't start says how to start it, with no upgrade offer", async () => {
+    prefs.set({ ...base, outputs: [fill, second] });
+    out.outputLimit.mockResolvedValue({ used: 1, limit: 8, free: false, upgradeTo: null, running: ["Program"], refused: [{ id: "o2", name: "Stage", reason: "start" }] });
+    render(OutputsPane);
+    await flush();
+    const msg = document.querySelector("[data-output-limit='start']") as HTMLElement;
+    expect(msg.textContent?.replace(/\s+/g, " ").trim()).toBe("Didn't start when Kinetra opened. Turn it on to start it.");
+    expect(within(msg).queryByRole("link")).toBeNull();
+  });
+
+  it("paid plans get no upgrade offer", async () => {
+    prefs.set({ ...base, outputs: [fill, second] });
+    out.outputLimit.mockResolvedValue({ used: 8, limit: 8, free: false, upgradeTo: null, running: ["A", "B", "C", "D", "E", "F", "G", "H"], refused: [{ id: "o2", name: "Stage", reason: "turnOn" }] });
+    render(OutputsPane);
+    await flush();
+    const msg = document.querySelector("[data-output-limit='turnOn']") as HTMLElement;
+    expect(msg.textContent?.replace(/\s+/g, " ").trim()).toBe("Your plan runs 8 outputs at a time. Turn one off first.");
+    expect(within(msg).queryByRole("link")).toBeNull();
+  });
+});

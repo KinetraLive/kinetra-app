@@ -759,6 +759,20 @@ impl AppState {
         }
     }
 
+    /// What the license in use says about outputs (`core::output_limit`): paid while the
+    /// effective entitlements hold anything beyond the baseline (losses wait while on air, like
+    /// every gate). No license: Free.
+    pub fn output_tier(&self) -> crate::core::output_limit::Tier {
+        let g = lock(&self.cloud().st);
+        let s = g.as_ref();
+        let paid = s.is_some_and(|s| {
+            s.effective
+                .iter()
+                .any(|e| !kinetra_license::entitlements::BASELINE.contains(&e.as_str()))
+        });
+        crate::core::output_limit::Tier::of(paid)
+    }
+
     /// A template made with AI during the Pro trial (`ai_trial`) is locked while this computer
     /// has no Pro AI: no edits, the trial mark on air (`core::cloud::trial_mark`).
     pub fn template_locked(&self, ai_trial: bool) -> bool {
@@ -1135,6 +1149,8 @@ impl AppState {
         }
         // Signing in or out, or Pro changing, decides which polls may stream.
         self.polls_reconcile();
+        // ... and how many outputs may be turned on (running ones never stop).
+        self.emit_output_limit();
     }
 
     /// Writes `license.json`; `false` when that failed. A failure becomes

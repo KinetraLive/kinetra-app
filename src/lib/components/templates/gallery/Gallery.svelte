@@ -5,8 +5,14 @@
   preset's name; "Untitled template" for Blank) and focuses it, so Enter creates; a double-click
   creates at once with that name.
 
-  Fits the window: the title, the style chips and the footer (Name, Create) stay put; only the
-  cards scroll.
+  Each library card lists its styles as buttons: a click picks that card in that style (its
+  thumbnail and live preview switch to it) without touching the filter or the other cards, and
+  Create makes that style the new template's default look; a double-click on a style name never
+  creates. The keyboard and screen-reader way is the footer's Style menu, for the chosen card
+  (the card's own buttons are pointer-only: an option's content is presentational).
+
+  Fits the window: the title, the style chips and the footer (Name, Style, Create) stay put; only
+  the cards scroll.
 
   Lazy chunk: open it with `GalleryLauncher` / `loadGallery()` from ./launcher.svelte.ts.
 
@@ -14,7 +20,8 @@
     open: boolean          shows the dialog (showModal); false closes it
     layer?: GalleryLayer   opened from a layer's "Browse styles…": the title names the layer, only
                            its template's card shows, and the footer offers "Apply to project" and
-                           "Apply to this layer only" instead of Name / Create
+                           "Apply to this layer only" instead of Name / Create, for the style
+                           picked on the card (or in the footer), else the chip's
     onclose: () => void    Esc, Cancel, a backdrop click, after Create or an Apply. The parent sets
                            open=false.
 
@@ -51,6 +58,7 @@
     setDefaultTemplateVariant,
   } from "$lib/api/templates";
   import Button from "$lib/components/Button.svelte";
+  import Select from "$lib/components/Select.svelte";
   import { offered } from "$lib/components/styles/styles";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { PresetInfo, StyleInfo, TemplateSource } from "$lib/types";
@@ -91,6 +99,8 @@
   let thumbs = $state.raw<Record<string, string | null>>({});
   /** The style chip: ALL or a style id. */
   let style = $state(ALL);
+  /** Styles picked on single cards (choice key → variant id); a chip change clears them. */
+  let cardLook = $state<Record<string, string>>({});
   let legacyOpen = $state(false);
   let chosen = $state<string | null>(null);
   /** Roving tab stop per section while nothing in it is chosen. */
@@ -114,8 +124,14 @@
   });
   const ships = (p: PresetInfo, s: string) => p.variants?.some((v) => v.id === s) ?? false;
   const matches = (p: PresetInfo) => style === ALL || ships(p, style);
-  /** The look a card shows: the chosen style, else the preset's default (first) variant. */
-  const lookOf = (p: PresetInfo) => (style !== ALL && ships(p, style) ? style : (p.variants?.[0]?.id ?? ""));
+  /** The style picked for a card: its own pick, else the chip's when it ships it; null = none. */
+  const pickedLook = (p: PresetInfo): string | null => {
+    const own = cardLook[p.id];
+    if (own && ships(p, own)) return own;
+    return style !== ALL && ships(p, style) ? style : null;
+  };
+  /** The look a card shows: the picked style, else the preset's default (first) variant. */
+  const lookOf = (p: PresetInfo) => pickedLook(p) ?? p.variants?.[0]?.id ?? "";
 
   const styleName = $derived(styles.find((s) => s.id === style)?.name ?? "");
   const sections = $derived.by<Section[]>(() => {
@@ -138,6 +154,13 @@
   const allChoices = $derived(sections.flatMap((s) => s.choices));
   const choice = $derived(allChoices.find((c) => c.key === chosen) ?? null);
   const canCreate = $derived(choice !== null && validName(name) && !creating);
+  /** The card the footer's Style menu and Apply act on: the chosen one (layer mode: its one card). */
+  const footCard = $derived(choice ?? (layer ? (allChoices[0] ?? null) : null));
+  const footPreset = $derived(footCard?.preset?.kind && (footCard.preset.variants?.length ?? 0) > 1 ? footCard.preset : null);
+  /** Layer mode's Apply: the style picked for the card, else the chip's. */
+  const applyStyle = $derived(
+    (footCard?.preset ? pickedLook(footCard.preset) : null) ?? (layer && style !== ALL ? style : null),
+  );
 
   const tabStop = (s: Section) => {
     const i = s.choices.findIndex((c) => c.key === chosen);
@@ -206,6 +229,7 @@
       active = {};
       name = "";
       style = ALL;
+      cardLook = {};
       legacyOpen = false;
       if (typeof d.showModal === "function") d.showModal();
       else d.setAttribute("open", "");
@@ -257,6 +281,7 @@
 
   function chooseStyle(s: string) {
     style = s;
+    cardLook = {};
     // A chosen card the style hides is no longer chosen.
     if (chosen !== null && !allChoices.some((c) => c.key === chosen)) chosen = null;
   }
@@ -275,6 +300,12 @@
     if (chosen !== null && s.choices.some((c) => c.key === chosen)) pick(s.choices[i]);
     else active = { ...active, [s.key]: i };
     focusChoice(s.key, i);
+  }
+
+  /** A style name on a card: that card, in that style (the filter and other cards unchanged). */
+  function pickLook(c: Choice, look: string) {
+    cardLook = { ...cardLook, [c.key]: look };
+    if (c.preset) hovered = c.key;
   }
 
   function onChoiceKeydown(e: KeyboardEvent, c: Choice) {
@@ -322,7 +353,7 @@
     e?.preventDefault();
     if (layer || !canCreate || !choice) return;
     creating = true;
-    const look = style !== ALL && choice.preset && ships(choice.preset, style) ? style : null;
+    const look = choice.preset ? pickedLook(choice.preset) : null;
     let id: string;
     try {
       const doc = await createTemplate(name.trim(), choice.source);
@@ -342,7 +373,7 @@
   }
 
   async function apply(scope: "project" | "layer") {
-    const s = styles.find((x) => x.id === style);
+    const s = styles.find((x) => x.id === (layer ? applyStyle : style));
     if (!s || applying) return;
     applying = true;
     try {
@@ -367,10 +398,13 @@
   {@const p = c.preset}
   {@const look = p ? lookOf(p) : ""}
   {@const thumb = p ? thumbs[`${p.id}:${look}`] : null}
+  {@const lookName = p?.kind && (p.variants?.length ?? 0) > 1 ? p.variants?.find((v) => v.id === look)?.name : undefined}
   <div
     class="choice vf"
     role="option"
     aria-selected={chosen === c.key}
+    aria-label={lookName ? `${c.name}, ${lookName} style` : c.name}
+    aria-describedby="{uid}-desc-{c.key}"
     tabindex={i === tabStop(s) ? 0 : -1}
     data-choice={c.key}
     onclick={() => pick(c, true)}
@@ -397,11 +431,21 @@
       {/if}
     </span>
     <span class="name">{c.name}</span>
-    <span class="desc">{c.description}</span>
+    <span class="desc" id="{uid}-desc-{c.key}">{c.description}</span>
     {#if p?.kind && p.variants?.length}
-      <span class="styles" aria-label="Styles: {p.variants.map((v) => v.name).join(', ')}">
+      <span class="styles">
         {#each p.variants as v (v.id)}
-          <span class="style" class:on={v.id === look}>{v.name}</span>
+          <!-- Pointer-only (an option's content is presentational): the footer's Style menu is
+               the keyboard and screen-reader way. A double-click never creates. -->
+          <button
+            type="button"
+            class="style"
+            class:on={v.id === look}
+            tabindex="-1"
+            data-look={v.id}
+            onclick={() => pickLook(c, v.id)}
+            ondblclick={(e) => e.stopPropagation()}>{v.name}</button
+          >
         {/each}
       </span>
     {/if}
@@ -480,13 +524,27 @@
 
     <div class="foot">
       {#if layer}
+        {#if footPreset}
+          <div class="field style-field">
+            <label for="{uid}-style">Style</label>
+            <Select
+              id="{uid}-style"
+              value={applyStyle ?? ""}
+              options={[
+                ...(applyStyle ? [] : [{ value: "", label: "Choose a style", disabled: true }]),
+                ...(footPreset.variants ?? []).map((v) => ({ value: v.id, label: v.name })),
+              ]}
+              onchange={(v) => footCard && v && pickLook(footCard, v)}
+            />
+          </div>
+        {/if}
         <p class="hint" id="{uid}-hint">
-          {#if style === ALL}Choose a style above.{:else}On air, the change follows Live edit.{/if}
+          {#if !applyStyle}Choose a style.{:else}On air, the change follows Live edit.{/if}
         </p>
         <div class="actions">
           <Button variant="ghost" onclick={cancel} disabled={applying}>Close</Button>
           <Button
-            disabled={style === ALL || applying}
+            disabled={!applyStyle || applying}
             aria-describedby="{uid}-hint"
             onclick={() => void apply("project")}
           >
@@ -494,7 +552,7 @@
           </Button>
           <Button
             variant="primary"
-            disabled={style === ALL || applying}
+            disabled={!applyStyle || applying}
             loading={applying}
             aria-describedby="{uid}-hint"
             onclick={() => void apply("layer")}
@@ -519,6 +577,18 @@
             />
           </div>
         </div>
+        {#if footPreset && choice?.preset}
+          <div class="field style-field">
+            <label for="{uid}-style">Style</label>
+            <Select
+              id="{uid}-style"
+              value={lookOf(choice.preset)}
+              options={(footPreset.variants ?? []).map((v) => ({ value: v.id, label: v.name }))}
+              disabled={creating}
+              onchange={(v) => choice && pickLook(choice, v)}
+            />
+          </div>
+        {/if}
         <div class="actions">
           <Button variant="ghost" onclick={cancel} disabled={creating}>Cancel</Button>
           <Button variant="primary" type="submit" disabled={!canCreate && !creating} loading={creating}>
@@ -723,6 +793,10 @@
   }
   .style {
     padding: 0 6px;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
     border-radius: var(--r-control);
     color: var(--text-muted);
     font-size: var(--fs-xs);
@@ -756,6 +830,9 @@
     flex: 1 1 280px;
     max-width: 420px;
     gap: var(--s-1);
+  }
+  .style-field {
+    flex: 0 1 200px;
   }
   label {
     color: var(--text-muted);

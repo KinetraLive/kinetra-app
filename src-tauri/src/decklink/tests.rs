@@ -114,7 +114,7 @@ fn info_lists_devices_or_says_desktop_video_is_missing() {
     assert_eq!(i.api_version.as_deref(), Some("12.0.0"));
     assert_eq!(i.devices.len(), 1);
     assert_eq!(i.default_mode, DeckLinkMode::Hd1080i50);
-    assert_eq!(i.available, AVAILABLE);
+    assert_eq!(i.available, available());
     assert_eq!(i.download_url, DOWNLOAD_URL);
     backend.installed.store(false, Ordering::SeqCst);
     let i = info(&*backend, Some("US"), true);
@@ -257,6 +257,187 @@ fn a_full_card_queue_skips_frames_and_a_low_one_repeats() {
     assert_eq!(card.made(), made, "repeats make no frame");
     // Frames played are lent again.
     r.feed(31);
+}
+
+/// A page drawing at half the card's rate: a new picture every second frame played. Right after
+/// each new picture the sender tops the card's queue up to the pre-roll with repeats, so the card
+/// never runs out while the sender waits for the next one (up to two frames: 80 ms at 1080p25).
+/// The queue used to be topped up to 2 only: the rest came after that wait, and the card ran dry.
+#[test]
+fn a_page_slower_than_the_card_never_drains_it() {
+    let r = start(DeckLinkMode::Hd1080p25, DeckLinkKeying::None).unwrap();
+    let card = r.card();
+    for i in 1..=PREROLL as u8 {
+        r.feed(i);
+    }
+    until("started", || card.started.load(Ordering::SeqCst));
+    let mut slowest = Duration::ZERO;
+    for i in 0..8u8 {
+        card.complete(2, Completion::Completed);
+        r.feed(20 + i);
+        let t = Instant::now();
+        until("topped up to the pre-roll", || {
+            card.buffered() >= PREROLL as usize
+        });
+        slowest = slowest.max(t.elapsed());
+    }
+    // At once, not after the sender's wait for the next picture (80 ms).
+    assert!(
+        slowest < Duration::from_millis(40),
+        "topped up only after {slowest:?}"
+    );
+    assert_eq!(r.stats.underruns.load(Ordering::SeqCst), 0);
+    assert!(r.stats.repeated.load(Ordering::SeqCst) > 0);
+    assert!(
+        card.made() <= (PREROLL + 4) as usize,
+        "repeats make no frame"
+    );
+}
+
+/// The first byte of the upper and the lower field of a scheduled card frame.
+fn fields(rows: &[u8]) -> (u8, u8) {
+    (rows[0], rows[1])
+}
+
+/// The tags new pictures brought, in the order the card got them (repeats left out): motion
+/// must never go back to an older picture.
+fn new_tags(frames: &[Vec<u8>], from: u8) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for rows in frames {
+        let t = rows[0];
+        if t >= from && out.last() != Some(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_sender_looks_every_frame_and_a_half_and_tops_up_by_pass() {
+    use super::sender::{top_up_to, wait_for, Pass};
+    assert_eq!(wait_for(20_000), Duration::from_millis(30));
+    assert_eq!(wait_for(40_000), Duration::from_millis(60));
+    assert_eq!(top_up_to(Pass::Picture, 4), 4);
+    assert_eq!(top_up_to(Pass::Waited, 4), 4);
+    assert_eq!(top_up_to(Pass::FirstField, 4), 3);
+    assert_eq!(top_up_to(Pass::FirstField, 1), 1);
+}
+
+#[test]
+fn a_page_that_keeps_up_keeps_the_delay_at_the_preroll() {
+    // 1080p25: a card frame is 40 ms, the sender waits 60 ms for a picture. Each picture here
+    // comes a few ms after the card's tick, as from a page that keeps up.
+    let r = start(DeckLinkMode::Hd1080p25, DeckLinkKeying::None).unwrap();
+    let card = r.card();
+    for i in 1..=PREROLL as u8 {
+        r.feed(i);
+    }
+    until("started", || card.started.load(Ordering::SeqCst));
+    let repeated = r.stats.repeated.load(Ordering::SeqCst);
+    for t in 30..50u8 {
+        assert_eq!(card.complete(1, Completion::Completed), 1);
+        r.feed(t);
+        until("scheduled", || {
+            card.frames().last().map(|f| f[0]) == Some(t)
+        });
+        assert_eq!(
+            card.buffered(),
+            PREROLL as usize,
+            "picture {t}: the delay stays at the pre-roll"
+        );
+    }
+    assert_eq!(
+        r.stats.repeated.load(Ordering::SeqCst),
+        repeated,
+        "no repeat while the page keeps up"
+    );
+}
+
+#[test]
+fn a_page_that_stops_drawing_keeps_three_frames_queued_and_moves_on_when_it_draws_again() {
+    let r = start(DeckLinkMode::Hd720p50, DeckLinkKeying::None).unwrap();
+    let card = r.card();
+    for i in 1..=PREROLL as u8 {
+        r.feed(i);
+    }
+    until("started", || card.started.load(Ordering::SeqCst));
+    // The page stops drawing: the card keeps playing.
+    for _ in 0..12 {
+        assert_eq!(card.complete(1, Completion::Completed), 1);
+        assert!(card.buffered() >= PREROLL as usize - 1, "never below three");
+        until("topped up", || card.buffered() >= PREROLL as usize);
+    }
+    let frames = card.frames();
+    assert!(
+        frames.iter().rev().take(12).all(|f| f[0] == PREROLL as u8),
+        "every repeat is the last picture"
+    );
+    assert_eq!(r.stats.underruns.load(Ordering::SeqCst), 0);
+    // It draws again: every new picture reaches the card, in order.
+    for t in 50..56u8 {
+        card.complete(1, Completion::Completed);
+        r.feed(t);
+        until("scheduled", || card.frames().iter().any(|f| f[0] == t));
+    }
+    assert_eq!(new_tags(&card.frames(), 50), vec![50, 51, 52, 53, 54, 55]);
+    assert!(card.buffered() <= PREROLL as usize + 2);
+    assert_eq!(r.stats.underruns.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_1080i_first_field_without_its_second_repeats_the_last_whole_frame() {
+    let r = start(DeckLinkMode::Hd1080i50, DeckLinkKeying::None).unwrap();
+    let card = r.card();
+    for i in 0..(PREROLL as u8 * 2) {
+        r.feed(10 + i);
+    }
+    until("started", || card.started.load(Ordering::SeqCst));
+    let last_whole = fields(card.frames().last().unwrap());
+    assert_eq!(last_whole, (16, 17));
+    let before = card.scheduled.load(Ordering::SeqCst);
+    // The next frame's first field comes; its second doesn't.
+    r.feed(40);
+    for _ in 0..8 {
+        assert_eq!(card.complete(1, Completion::Completed), 1);
+        assert!(card.buffered() >= PREROLL as usize - 1, "never below three");
+        until("topped up", || card.buffered() >= PREROLL as usize);
+    }
+    let added = (card.scheduled.load(Ordering::SeqCst) - before) as usize;
+    assert!(added >= 8, "the card kept getting frames ({added})");
+    let frames = card.frames();
+    for rows in frames.iter().rev().take(added) {
+        assert_eq!(
+            fields(rows),
+            last_whole,
+            "a repeat is the last whole frame, never the half done one"
+        );
+        assert!(rows.iter().step_by(2).all(|v| *v == 16));
+        assert!(rows.iter().skip(1).step_by(2).all(|v| *v == 17));
+    }
+    assert_eq!(r.stats.underruns.load(Ordering::SeqCst), 0);
+    // The second field comes after all: the frame plays with its fields in order, and so do the
+    // next ones.
+    r.feed(41);
+    until("the frame plays", || {
+        card.frames().last().map(|f| fields(f)) == Some((40, 41))
+    });
+    for (a, b) in [(42u8, 43u8), (44, 45)] {
+        card.complete(1, Completion::Completed);
+        r.feed(a);
+        r.feed(b);
+        until("the next frame plays", || {
+            card.frames().last().map(|f| fields(f)) == Some((a, b))
+        });
+    }
+    let mut order: Vec<(u8, u8)> = card
+        .frames()
+        .iter()
+        .map(|f| fields(f))
+        .filter(|f| f.0 >= 40)
+        .collect();
+    // (Repeats of a frame while the test feeds the next one are fine.)
+    order.dedup();
+    assert_eq!(order, vec![(40, 41), (42, 43), (44, 45)]);
 }
 
 #[test]
@@ -440,4 +621,132 @@ fn the_shim_answers_with_or_without_desktop_video() {
             assert_eq!(n.watch(Arc::new(|| {})).err(), Some(BackendError::Missing));
         }
     }
+}
+
+#[test]
+fn decklink_runs_on_windows_and_on_macs_with_apple_silicon_and_macos_14() {
+    use crate::ndi::System;
+    let mac = |apple_silicon, macos_14| System::Mac {
+        apple_silicon,
+        macos_14,
+    };
+    assert_eq!(availability(System::Windows), (true, None));
+    assert_eq!(availability(mac(true, true)), (true, None));
+    assert_eq!(
+        availability(mac(false, true)),
+        (false, Some(MAC_NEEDS_APPLE_SILICON))
+    );
+    assert_eq!(availability(mac(true, false)), (false, Some(MAC_NEEDS_14)));
+    // An Intel Mac on an older macOS hears about the chip first, as with NDI.
+    assert_eq!(
+        availability(mac(false, false)),
+        (false, Some(MAC_NEEDS_APPLE_SILICON))
+    );
+    assert_eq!(
+        availability(System::Other),
+        (false, Some(crate::core::decklink::DECKLINK_UNAVAILABLE))
+    );
+    // The same limits as NDI on a Mac (canary builds).
+    for system in [
+        mac(true, true),
+        mac(false, true),
+        mac(true, false),
+        System::Windows,
+    ] {
+        assert_eq!(
+            availability(system).0,
+            crate::ndi::availability(system, true).0,
+            "{system:?}"
+        );
+    }
+}
+
+/// The probes' stand-in card plays queued frames on its own clock and reports what it played.
+#[test]
+fn the_stand_in_card_plays_frames_and_reports_their_pixels() {
+    use super::stand_in::StandInBackend;
+    let backend = StandInBackend::new(vec![(1, 0), (0, 1)]);
+    let completions = Arc::new(AtomicUsize::new(0));
+    let c = completions.clone();
+    let config = PortConfig {
+        mode: DeckLinkMode::Hd720p50,
+        keying: DeckLinkKeying::None,
+        key_level: 255,
+        frames_max: 2,
+    };
+    let mut port = backend
+        .open(
+            "stand-in",
+            &config,
+            Arc::new(move |_| {
+                c.fetch_add(1, Ordering::SeqCst);
+            }),
+        )
+        .unwrap();
+    let info = port.info();
+    assert_eq!((info.width, info.height), (1280, 720));
+    let f = port.acquire().unwrap();
+    assert_eq!(f.row_bytes, 1280 * 4);
+    // SAFETY: the frame is held (acquired) and the card is not playing yet.
+    let data = unsafe { std::slice::from_raw_parts_mut(f.data, f.len) };
+    data[4..8].copy_from_slice(&[1, 2, 3, 4]);
+    data[1280 * 4..1280 * 4 + 4].copy_from_slice(&[5, 6, 7, 8]);
+    port.acquire().unwrap();
+    assert_eq!(port.acquire().err(), Some(BackendError::Busy), "frames_max");
+    port.schedule(&f).unwrap();
+    assert_eq!(port.buffered().unwrap(), 1);
+    port.start().unwrap();
+    let t = Instant::now();
+    while backend.played() == 0 && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(backend.played(), 1);
+    assert_eq!(completions.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.seen(), Some(vec![[1, 2, 3, 4], [5, 6, 7, 8]]));
+    assert_eq!(port.buffered().unwrap(), 0);
+}
+
+/// The probe's control: a generated picture source feeding the real sender and the stand-in card
+/// on its clock, with the card's own timing kept.
+#[test]
+fn a_generated_source_plays_on_the_stand_in_card_and_it_times_itself() {
+    use super::stand_in::{GeneratedSource, StandInBackend};
+    use crate::core::frame_out::AlphaMode;
+    let mode = DeckLinkMode::Hd720p50;
+    let (w, h) = mode.size();
+    // Premultiplied: half-transparent red everywhere.
+    let picture = Arc::new([0u8, 0, 128, 128].repeat((w * h) as usize));
+    let backend = StandInBackend::new(vec![(10, 10), (w - 1, h - 1)]);
+    let outlet = Arc::new(Outlet::direct());
+    let stats = Arc::new(SenderStats::default());
+    let source = GeneratedSource::start(
+        outlet.clone(),
+        mode,
+        stats.card.clone(),
+        picture,
+        AlphaMode::Straight,
+        (1, 1),
+    )
+    .unwrap();
+    let sender = DeckLinkSender::start(
+        backend.clone(),
+        "stand-in".into(),
+        SenderConfig::new(mode, DeckLinkKeying::None, 255),
+        outlet.clone(),
+        stats.clone(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    until("playing", || backend.played() >= 10);
+    backend.reset_timing();
+    until("playing on", || backend.timing().ticks >= 10);
+    let t = backend.timing();
+    assert!(t.max_sender_gap_us > 0, "the sender's looks are timed");
+    assert!(t.empties.len() as u64 <= t.empty);
+    // Straight on the card: the red unpremultiplied.
+    assert_eq!(backend.seen(), Some(vec![[0, 0, 255, 128]; 2]));
+    assert!(stats.scheduled.load(Ordering::SeqCst) > 0);
+    drop(sender);
+    drop(source);
 }

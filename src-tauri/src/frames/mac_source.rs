@@ -7,7 +7,14 @@
 //! Apple silicon reads the capture's buffer straight from unified memory, so there is no GPU
 //! conversion or read-back. While no outlet is wanted (no NDI receiver) nothing is converted.
 //! While a source runs the app holds an activity (`NSProcessInfo`), so App Nap can't slow the
-//! clock of an app with no visible window. Direct outlets (DeckLink) aren't offered on macOS yet.
+//! clock of an app with no visible window.
+//!
+//! A direct outlet ([`FrameSource::subscribe_direct`], a DeckLink card) works as on Windows: its
+//! sender lends memory (a card frame) and each new picture is converted straight into it (BGRA,
+//! only the lent rows: one field of an interlaced frame), so no pooled frame exists. Nothing new,
+//! or nothing lent yet → nothing handed out (the sender plays its last picture again), and the
+//! picture waits for the next tick. A source with a direct outlet serves only that outlet; the
+//! card's frame clock paces it ([`FrameSource::start_paced`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -22,7 +29,7 @@ use super::mac_capture::MacCapture;
 pub use super::mac_capture::OnFailed;
 use super::outlet::Outlet;
 use super::FrameError;
-use crate::core::frame_convert::convert;
+use crate::core::frame_convert::{bgra_into, convert};
 use crate::core::frame_out::{
     AlphaMode, Frame, FrameCounters, FrameCountersView, FrameRate, PixelFormat, Pool,
 };
@@ -53,8 +60,18 @@ pub struct FrameSource {
 }
 
 impl FrameSource {
-    /// Starts capturing and ticking. `on_failed`: the capture stream stopped by itself.
+    /// Starts capturing and ticking on its own timer. `on_failed`: the capture stream stopped by
+    /// itself.
     pub fn start(config: SourceConfig, on_failed: Option<OnFailed>) -> Result<Self, FrameError> {
+        Self::start_paced(config, Pacing::Timer, on_failed)
+    }
+
+    /// [`FrameSource::start`], ticking on `pacing` (a DeckLink card's frame clock).
+    pub fn start_paced(
+        config: SourceConfig,
+        pacing: Pacing,
+        on_failed: Option<OnFailed>,
+    ) -> Result<Self, FrameError> {
         let capture = Arc::new(MacCapture::start(
             &config.url,
             config.width,
@@ -65,7 +82,7 @@ impl FrameSource {
         let counters = Arc::new(FrameCounters::default());
         let outlets: Arc<Mutex<Vec<Arc<Outlet>>>> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
-        let ticker = SourceClock::new(config.rate, Pacing::Timer)
+        let ticker = SourceClock::new(config.rate, pacing)
             .map_err(|e| FrameError::WebView(e.to_string()))?;
         let clock = {
             let job = ClockJob {
@@ -89,13 +106,23 @@ impl FrameSource {
             stop,
             clock: Some(clock),
             capture: Some(capture),
-            _activity: Activity::begin("Kinetra is sending an NDI output"),
+            _activity: Activity::begin("Kinetra is sending a video output"),
         })
     }
 
     /// A new outlet: frames from the next tick on.
     pub fn subscribe(&self) -> Arc<Outlet> {
         let o = Arc::new(Outlet::default());
+        if let Ok(mut v) = self.outlets.lock() {
+            v.push(o.clone());
+        }
+        o
+    }
+
+    /// A direct outlet: its sender lends the memory each new picture is converted into (BGRA
+    /// only). The source then serves only this outlet.
+    pub fn subscribe_direct(&self) -> Arc<Outlet> {
+        let o = Arc::new(Outlet::direct());
         if let Ok(mut v) = self.outlets.lock() {
             v.push(o.clone());
         }
@@ -158,11 +185,16 @@ impl ClockJob {
             }
             let now_captured = self.capture.captured();
             c.captured.store(now_captured, Ordering::Relaxed);
-            let wanted = self
+            let (wanted, direct) = self
                 .outlets
                 .lock()
-                .map(|o| o.iter().any(|o| o.wanted.load(Ordering::Relaxed)))
-                .unwrap_or(true);
+                .map(|o| {
+                    (
+                        o.iter().any(|o| o.wanted.load(Ordering::Relaxed)),
+                        o.iter().find(|o| o.lender.is_some()).cloned(),
+                    )
+                })
+                .unwrap_or((true, None));
             if !wanted {
                 // Nobody receives: nothing converted or handed out (a stale frame never reaches
                 // the next receiver).
@@ -178,6 +210,37 @@ impl ClockJob {
                 // Awake: convert what the page shows now, even if it drew nothing new.
                 idle = false;
                 seen = u64::MAX;
+            }
+            if let Some(lender) = direct.as_ref().and_then(|o| o.lender.as_ref()) {
+                // Straight into the sender's memory, only when it has some lent and took the
+                // last picture; otherwise the newest picture waits for the next tick.
+                if now_captured == seen {
+                    continue;
+                }
+                let Some(mut lent) = lender.take_empty() else {
+                    continue;
+                };
+                let mut filled = false;
+                if let Some(pb) = self.capture.latest() {
+                    let alpha = self.config.alpha;
+                    let ok = pb.read(|src, stride, sw, sh| {
+                        (sw, sh) == (w, h) && bgra_into(src, stride, w, h, alpha, &mut lent)
+                    });
+                    if ok == Some(true) {
+                        seen = now_captured;
+                        filled = true;
+                    } else if ok == Some(false) && !warned_size {
+                        warned_size = true;
+                        tracing::warn!(
+                            "frames: the capture doesn't fit the sender's {w}×{h} frame"
+                        );
+                    }
+                }
+                lender.give(lent, filled);
+                if super::clock::now_us() - tick.due_us > period_us {
+                    c.late.fetch_add(1, Ordering::Relaxed);
+                }
+                continue;
             }
             let mut fresh = None;
             if now_captured != seen {

@@ -5,7 +5,7 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 import { expect, type Fixture } from "../fixture";
 import type {
   AssetInfo,
@@ -40,7 +40,8 @@ export async function routeOutput(
   onAir: Set<string>,
   direct: Set<string> = new Set(),
 ) {
-  await context.route("http://127.0.0.1:7770/**", async (route) => {
+  // The mock server says localhost (no IP address in pictures); 127.0.0.1 kept for older pages.
+  const handle = async (route: Route) => {
     const u = new URL(route.request().url());
     const pv = /^\/screen\/([^/]+)\/preview$/.exec(u.pathname);
     if (pv) {
@@ -51,8 +52,10 @@ export async function routeOutput(
     }
     const response = await route.fetch({ url: `${fixture.base}${u.pathname}${u.search}` });
     await route.fulfill({ response });
-  });
-  await context.routeWebSocket(/^ws:\/\/127\.0\.0\.1:7770\/ws/, (ws) => {
+  };
+  await context.route("http://localhost:7770/**", handle);
+  await context.route("http://127.0.0.1:7770/**", handle);
+  await context.routeWebSocket(/^ws:\/\/(localhost|127\.0\.0\.1):7770\/ws/, (ws) => {
     const id = new URL(ws.url()).searchParams.get("screen") ?? "";
     if (direct.has(id) || (id.startsWith("pv") && direct.size > 0)) {
       const up = new WebSocket(`${fixture.base.replace(/^http/, "ws")}/ws?screen=${id}`);
@@ -247,13 +250,13 @@ export const SCREEN_DOCS: ScreenDoc[] = [
     layers: [
       tl("l1strap", "Breaking strap", "t2breaking", { x: 0, y: 0, w: 1920, h: 1080 }, {
         label: "BREAKING",
-        headline: "Storm warning for the west coast",
-        subline: "Ferries cancelled until Sunday",
+        headline: "[Title 1]",
+        subline: "[Subtitle]",
       }),
       {
         ...tl("l2guest", "Guest lower third", "t1guestbar", { x: 96, y: 560, w: 1040, h: 440 }, {
-          name: "Grace Hopper",
-          title: "Rear Admiral, computer scientist",
+          name: "[Name 1]",
+          title: "[Role 1]",
         }),
         bindings: {
           name: { sourceId: "src1guests", column: "name" },
@@ -272,12 +275,12 @@ export const SCREEN_DOCS: ScreenDoc[] = [
     background: "transparent",
     layers: [
       tl("l1rep", "Reporter", "t4reporter", { x: 0, y: 0, w: 1920, h: 1080 }, {
-        name: "Ingrid Solberg",
-        title: "Reporter, Bergen",
+        name: "[Name 6]",
+        title: "[Role 6]",
       }),
       tl("l2pres", "Presenter", "t5presentr", { x: 0, y: 0, w: 1920, h: 1080 }, {
-        name: "Jonas Lie",
-        title: "Presenter",
+        name: "[Name 7]",
+        title: "[Role 7]",
       }),
     ],
     updatedAt: new Date(Date.now() - 50 * 60_000).toISOString(),
@@ -291,8 +294,8 @@ export const SCREEN_DOCS: ScreenDoc[] = [
     layers: [
       tl("l1open", "Show opener", "t6opener01", { x: 0, y: 0, w: 1920, h: 1080 }, {
         kicker: "Tonight",
-        title: "Evening News",
-        subtitle: "Live from Oslo",
+        title: "[Event]",
+        subtitle: "[Title]",
       }),
     ],
     updatedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
@@ -320,8 +323,8 @@ export const SCREEN_DOCS: ScreenDoc[] = [
         },
       },
       tl("l2score", "Match bug", "t8matchbug", { x: 0, y: 0, w: 1920, h: 1080 }, {
-        home: "Bergen",
-        away: "Oslo",
+        home: "[Team A]",
+        away: "[Team B]",
         home_score: "2",
         away_score: "1",
         period: "2nd",
@@ -330,9 +333,9 @@ export const SCREEN_DOCS: ScreenDoc[] = [
       tl("l3ticker", "News ticker", "t9newstick", { x: 0, y: 0, w: 1920, h: 1080 }, {
         label: "Latest",
         items: JSON.stringify([
-          { text: "Bergen lead 2–1 after a second-half header" },
-          { text: "Oslo coach: 'We still believe'" },
-          { text: "Next match Saturday 18:00" },
+          { text: "[Title 1]" },
+          { text: "[Title 2]" },
+          { text: "[Title 3]" },
         ]),
       }),
     ],
@@ -383,11 +386,11 @@ export const SOURCE_DOCS: SourceDoc[] = [
       { key: "title", label: "Title" },
     ],
     rows: [
-      { name: "Grace Hopper", title: "Rear Admiral, computer scientist" },
-      { name: "Ada Lovelace", title: "Mathematician" },
-      { name: "Katherine Johnson", title: "NASA mathematician" },
-      { name: "Margaret Hamilton", title: "Software engineer, Apollo" },
-      { name: "Hedy Lamarr", title: "Inventor" },
+      { name: "[Name 1]", title: "[Role 1]" },
+      { name: "[Name 2]", title: "[Role 2]" },
+      { name: "[Name 3]", title: "[Role 3]" },
+      { name: "[Name 4]", title: "[Role 4]" },
+      { name: "[Name 5]", title: "[Role 5]" },
     ],
     index: 0,
     auto: { everyMs: 8000, loop: true, transition: "update" },
@@ -402,8 +405,8 @@ export const SOURCE_DOCS: SourceDoc[] = [
       { key: "city", label: "City" },
     ],
     rows: [
-      { name: "Ingrid Solberg", city: "Bergen" },
-      { name: "Jonas Lie", city: "Tromsø" },
+      { name: "[Name 6]", city: "[Place 1]" },
+      { name: "[Name 7]", city: "[Place 2]" },
     ],
     index: 0,
     updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
@@ -418,12 +421,12 @@ export const SOURCE_DOCS: SourceDoc[] = [
       { key: "score", label: "Score" },
     ],
     rows: [
-      { name: "Bergen", team: "BRG", score: "13" },
-      { name: "Oslo", team: "OSL", score: "11" },
-      { name: "Tromsø", team: "TOS", score: "10" },
-      { name: "Stavanger", team: "STV", score: "8" },
-      { name: "Trondheim", team: "TRD", score: "7" },
-      { name: "Bodø", team: "BOD", score: "5" },
+      { name: "[Team A]", team: "TMA", score: "13" },
+      { name: "[Team B]", team: "TMB", score: "11" },
+      { name: "[Team C]", team: "TMC", score: "10" },
+      { name: "[Team D]", team: "TMD", score: "8" },
+      { name: "[Team E]", team: "TME", score: "7" },
+      { name: "[Team F]", team: "TMF", score: "5" },
     ],
     index: 0,
     updatedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -547,13 +550,13 @@ export function local(ms: number): string {
 }
 
 const LOGOS: (Logo & { name: string; tagline: string })[] = [
-  { file: "northwind-audio.png", name: "Northwind Audio", tagline: "Sound for every stage", bg: [18, 52, 86], fg: [120, 214, 255], mark: "wave" },
-  { file: "polaris-networks.png", name: "Polaris Networks", tagline: "Connections that never lag", bg: [246, 244, 238], fg: [36, 42, 120], mark: "diamond", words: [0.95, 0.6, 0.4] },
-  { file: "fjord-energy.png", name: "Fjord Energy", tagline: "Powering the night", bg: [255, 186, 8], fg: [20, 24, 28], mark: "triangle", words: [0.8] },
-  { file: "kite-and-key.png", name: "Kite & Key", tagline: "Keyboards built to last", bg: [226, 56, 82], fg: [255, 255, 255], mark: "bars", words: [0.7, 0.45] },
+  { file: "company-1.png", name: "[Company 1]", tagline: "[Tagline 1]", bg: [18, 52, 86], fg: [120, 214, 255], mark: "wave" },
+  { file: "company-2.png", name: "[Company 2]", tagline: "[Tagline 2]", bg: [246, 244, 238], fg: [36, 42, 120], mark: "diamond", words: [0.95, 0.6, 0.4] },
+  { file: "company-3.png", name: "[Company 3]", tagline: "[Tagline 3]", bg: [255, 186, 8], fg: [20, 24, 28], mark: "triangle", words: [0.8] },
+  { file: "company-4.png", name: "[Company 4]", tagline: "[Tagline 4]", bg: [226, 56, 82], fg: [255, 255, 255], mark: "bars", words: [0.7, 0.45] },
 ];
 const IMAGES: Logo[] = [
-  { file: "fjordlyd-logo.png", bg: [12, 14, 20], fg: [255, 79, 100], mark: "ring", words: [0.85, 0.5], width: 320, height: 160 },
+  { file: "logo.png", bg: [12, 14, 20], fg: [255, 79, 100], mark: "ring", words: [0.85, 0.5], width: 320, height: 160 },
   { file: "stage-backdrop.png", bg: [40, 28, 74], fg: [255, 150, 80], mark: "circle", words: [0.6], width: 320, height: 180 },
 ];
 
@@ -593,10 +596,10 @@ function buildSchedule(): ScheduleDoc {
     kind: "schedule",
     items: [
       item("it1gates00", "Gates open", "Wristbands at the north entrance", "North gate", -130, -80),
-      item("it2lumen00", "Lumen Drift", "Opening set", "Main stage", -75, -35),
-      item("it3northb0", "Northbound Collective", "Folk & brass", "Main stage", -30, 15),
-      item("it4vale000", "Ingrid Vale", "Acoustic set", "Main stage", 5, 50, { delayMin: 10 }),
-      item("it5aurora0", "Aurora Lines", "Headliner", "Main stage", 70, 140),
+      item("it2lumen00", "[Name 8]", "Opening set", "Main stage", -75, -35),
+      item("it3northb0", "[Name 9]", "Folk & brass", "Main stage", -30, 15),
+      item("it4vale000", "[Name 10]", "Acoustic set", "Main stage", 5, 50, { delayMin: 10 }),
+      item("it5aurora0", "[Name 11]", "Headliner", "Main stage", 70, 140),
       item("it6disco00", "Silent disco", "Headphones at the bar", "Courtyard", 145, 200, { state: "cancelled" }),
       item("it7firewk0", "Fireworks over the fjord", "", "Harbour front", 210, 225),
     ],
@@ -838,7 +841,7 @@ export const studioScenario = (theme: "dark" | "light", view: "single" | "grid")
   },
   studioCues: {
     s1main01ab: [
-      { layerId: "l1strap", visible: true, fields: { headline: "Storm warning lifted for the west coast" } },
+      { layerId: "l1strap", visible: true, fields: { headline: "[Title 2]" } },
       { layerId: "l3bug", visible: false, programChanged: true },
     ],
     s2thirds01: [{ layerId: "l1rep", visible: true }],
@@ -955,7 +958,7 @@ export const EDITOR_FLOW: FlowInfo = {
   nodes: [
     { id: "e1cue", type: "trigger.cue", config: { label: "Next act" }, position: at(0, 60) },
     { id: "e2now", type: "data.scheduleItem", config: { sourceId: SCHEDULE_ID, which: "now" }, position: at(0, 240) },
-    { id: "e3const", type: "data.constant", config: { value: { kind: "text", value: "Aurora Lines" } }, position: at(0, 520) },
+    { id: "e3const", type: "data.constant", config: { value: { kind: "text", value: "[Name 11]" } }, position: at(0, 520) },
     { id: "e4cmp", type: "data.compare", config: { op: "eq", a: "", b: "" }, position: at(220, 330) },
     { id: "e5if", type: "logic.branch", config: {}, position: at(440, 100) },
     { id: "e6take", type: "action.take", config: { screenId: EVENT_SCREEN, layerId: "l3nextup", forMs: 10_000 }, position: at(660, 0) },
@@ -1196,8 +1199,8 @@ export const SCREEN1_DOC: ScreenDoc = {
   layers: [
     tl("l1title", "Full-screen title", "t6opener01", { x: 0, y: 0, w: 1920, h: 1080 }, {
       kicker: "Live",
-      title: "Evening News",
-      subtitle: "From Oslo",
+      title: "[Event]",
+      subtitle: "[Title]",
     }),
   ],
   updatedAt: new Date(Date.now() - 3 * 60_000).toISOString(),
@@ -1288,7 +1291,7 @@ export const SCREEN1_FLOWS: FlowInfo[] = [
     nodes: [
       { id: "a0", type: "trigger.sourceRow", config: { sourceId: "src3result" }, position: at(0, 0) },
       { id: "a1", type: "data.sourceRow", config: { sourceId: "src3result", row: { pick: "first" } }, position: at(0, 200) },
-      { id: "a2", type: "data.compare", config: { op: "ne", a: "", b: "Bergen" }, position: at(240, 200) },
+      { id: "a2", type: "data.compare", config: { op: "ne", a: "", b: "[Team A]" }, position: at(240, 200) },
       { id: "a3", type: "logic.branch", config: {}, position: at(480, 0) },
       {
         id: "a4",
@@ -1375,7 +1378,7 @@ export const API_DOCS: SourceDoc[] = [
     name: "League table",
     kind: "api",
     request: {
-      url: "https://api.example.com/v4/competitions/eliteserien/standings",
+      url: "https://api.example.com/v4/competitions/league/standings",
       method: "GET",
       headers: [
         { name: "X-Auth-Token", value: null, secret: "sec1league", stored: true },
@@ -1404,10 +1407,10 @@ export const API_DOCS: SourceDoc[] = [
       { key: "form", label: "Form" },
     ],
     rows: league([
-      ["Bodø/Glimt", "BOD", 61],
-      ["Brann", "BRA", 55],
-      ["Viking", "VIK", 52],
-      ["Molde", "MOL", 47],
+      ["[Team A]", "TMA", 61],
+      ["[Team B]", "TMB", 55],
+      ["[Team C]", "TMC", 52],
+      ["[Team D]", "TMD", 47],
     ]).map((r, i) => ({ ...r, form: i === 0 ? "WWDWW" : "" })),
     index: 0,
     fetchedAt: new Date(Date.now() - 4000).toISOString(),
@@ -1438,8 +1441,8 @@ export const API_DOCS: SourceDoc[] = [
       { key: "temp", label: "Temp" },
     ],
     rows: [
-      { city: "Oslo", temp: "11" },
-      { city: "Bergen", temp: "9" },
+      { city: "[Place 1]", temp: "11" },
+      { city: "[Place 2]", temp: "9" },
     ],
     index: 0,
     fetchedAt: new Date(Date.now() - 47 * 60_000).toISOString(),
@@ -1464,7 +1467,7 @@ export const API_DOCS: SourceDoc[] = [
       { key: "minute", label: "Minute" },
       { key: "text", label: "Text" },
     ],
-    rows: [{ minute: "67", text: "Goal! Bergen 2–1" }],
+    rows: [{ minute: "67", text: "Goal! [Team A] 2–1" }],
     index: 0,
     fetchedAt: new Date(Date.now() - 9 * 60_000).toISOString(),
     updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),

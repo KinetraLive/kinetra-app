@@ -5,6 +5,7 @@
 // Levels: `ok` (green dot), `check` (amber: worth a look), `broken` (red error text with a warning
 // icon; never a red dot, red is on air). Things a project doesn't use get no row.
 
+import { runsAtATime } from "$lib/components/outputs/limit";
 import type {
   CloudView,
   ControlApiView,
@@ -12,6 +13,7 @@ import type {
   MidiDevice,
   OscStatus,
   OutputConfig,
+  OutputLimitView,
   OutputStatus,
   ScreenViewers,
   ServerStatus,
@@ -43,6 +45,8 @@ export interface PreShowInput {
   viewers: ScreenViewers;
   outputs: readonly OutputConfig[];
   outputStatus: readonly OutputStatus[];
+  /** The plan's output limit: outputs that didn't start at launch get a row. */
+  outputLimit?: OutputLimitView | null;
   sources: readonly SourceSummary[];
   controlApi: ControlApiView | null;
   /** Only with MIDI mappings in the project: the devices they name (null = any) and what's connected. */
@@ -121,7 +125,19 @@ function outputRows(i: PreShowInput): PreShowRow[] {
   const prefs = { kind: "prefs", section: "outputs", label: "Outputs" } as const;
   const rows: PreShowRow[] = [];
   for (const o of i.outputs) {
-    if (!o.enabled) continue;
+    if (!o.enabled) {
+      const r = i.outputLimit?.refused.find((x) => x.id === o.id && x.reason === "start");
+      if (r && i.outputLimit) {
+        rows.push({
+          id: `output:${o.id}`,
+          label: o.name,
+          level: "check",
+          reason: i.outputLimit.free ? `Didn't start · ${runsAtATime(i.outputLimit)}` : "Didn't start · Turn it on to start it",
+          action: prefs,
+        });
+      }
+      continue;
+    }
     const s = i.outputStatus.find((x) => x.id === o.id);
     const row = (level: Level, reason: string): PreShowRow => ({
       id: `output:${o.id}`,

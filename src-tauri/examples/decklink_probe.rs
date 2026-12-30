@@ -14,6 +14,13 @@
 //!
 //! Prints one JSON report: private memory of this process and of the capture's WebView2
 //! processes before, while playing and after stopping, and the sender's counters.
+//!
+//! `--timing [--secs N]` instead checks the sender's timing against the shared stand-in card
+//! (`decklink::stand_in`, which times its own clock) for N seconds per case (default 60): a
+//! generated picture every tick (1080p50), on 2 of 3 ticks (1080p50, 1080i50), one that stops
+//! right after a 1080i frame's first field, and the page capture (1080p50, 1080i50). It reports
+//! the card's own run-outs, its clock's lateness, repeats and the lowest queue; with the card's
+//! clock on time any run-out fails it.
 
 #[cfg(not(windows))]
 fn main() {
@@ -40,12 +47,13 @@ mod probe {
     use kinetra_lib::core::model::{
         DeckLinkDevice, DeckLinkKeying, DeckLinkMode, DeckLinkReference,
     };
+    use kinetra_lib::decklink::stand_in::{GeneratedSource, StandInBackend};
     use kinetra_lib::decklink::{
         Backend, BackendError, CardFrame, Completion, DeckLinkSender, OnChanged, OnCompleted, Port,
         PortConfig, PortInfo, SenderConfig, SenderStats, Watch,
     };
     use kinetra_lib::frames::clock::Pacing;
-    use kinetra_lib::frames::{Adapter, FrameSource, Page, SourceConfig};
+    use kinetra_lib::frames::{Adapter, FrameSource, Outlet, Page, SourceConfig};
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
@@ -295,8 +303,168 @@ requestAnimationFrame(f);
         )
     }
 
+    /// How a timing case gets its pictures.
+    enum Feed {
+        /// A generated picture on `.0` of every `.1` ticks, no more after `.2` of them.
+        Generated(u32, u32, Option<u64>),
+        /// The page, captured on the GPU (the Windows output path).
+        Capture,
+    }
+
+    fn timing(args: &[String]) -> Result<(), String> {
+        let secs: u64 = arg(args, "--secs")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(60);
+        let warm = Duration::from_secs(3);
+        // 101 pictures: two seconds at 1080i50's field rate, the last one a frame's first field.
+        let cases = [
+            (
+                "1080p50, generated every tick",
+                DeckLinkMode::Hd1080p50,
+                Feed::Generated(1, 1, None),
+            ),
+            (
+                "1080p50, generated on 2 of 3 ticks",
+                DeckLinkMode::Hd1080p50,
+                Feed::Generated(2, 3, None),
+            ),
+            (
+                "1080i50, generated on 2 of 3 ticks",
+                DeckLinkMode::Hd1080i50,
+                Feed::Generated(2, 3, None),
+            ),
+            (
+                "1080i50, stops drawing right after a first field",
+                DeckLinkMode::Hd1080i50,
+                Feed::Generated(1, 1, Some(101)),
+            ),
+            (
+                "1080p50, page capture",
+                DeckLinkMode::Hd1080p50,
+                Feed::Capture,
+            ),
+            (
+                "1080i50, page capture",
+                DeckLinkMode::Hd1080i50,
+                Feed::Capture,
+            ),
+        ];
+        let mut fails = Vec::new();
+        for (name, mode, feed) in cases {
+            let (w, h) = mode.size();
+            let backend = StandInBackend::new(Vec::new());
+            let stats = Arc::new(SenderStats::default());
+            let pacing = Pacing::Card {
+                ticks: stats.card.clone(),
+                per_frame: mode.captures_per_frame(),
+            };
+            let (source, outlet, generated) = match feed {
+                Feed::Capture => {
+                    let source = FrameSource::start_paced(
+                        SourceConfig {
+                            page: Page::Html(PAGE.into()),
+                            width: w,
+                            height: h,
+                            rate: mode.capture_rate(),
+                            format: PixelFormat::Bgra,
+                            alpha: AlphaMode::Straight,
+                            background: [0, 0, 0],
+                            data_dir: std::env::temp_dir().join("kinetra-decklink-probe-webview"),
+                            adapter: Adapter::Primary,
+                            follow_page: true,
+                            browser_args: None,
+                            language: None,
+                        },
+                        pacing,
+                        None,
+                    )
+                    .map_err(|e| format!("{name}: {e}"))?;
+                    std::thread::sleep(Duration::from_secs(3));
+                    let outlet = source.subscribe_direct();
+                    (Some(source), outlet, None)
+                }
+                Feed::Generated(a, b, last) => {
+                    // A 50 % red picture, premultiplied, at the mode's size.
+                    let px = (w * h) as usize;
+                    let picture: Vec<u8> = [0u8, 0, 128, 128].repeat(px);
+                    let outlet = Arc::new(Outlet::direct());
+                    let g = GeneratedSource::start_until(
+                        outlet.clone(),
+                        mode,
+                        stats.card.clone(),
+                        Arc::new(picture),
+                        AlphaMode::Straight,
+                        (a, b),
+                        last,
+                    )?;
+                    (None, outlet, Some(g))
+                }
+            };
+            let sender = DeckLinkSender::start(
+                backend.clone(),
+                "stand-in".into(),
+                SenderConfig::new(mode, DeckLinkKeying::None, 255),
+                outlet.clone(),
+                stats.clone(),
+                Arc::new(|| {}),
+                Arc::new(|| eprintln!("sender failed")),
+            )
+            .map_err(|e| format!("{name}: {e}"))?;
+            std::thread::sleep(warm);
+            let n = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
+            let (p0, r0, u0) = (backend.played(), n(&stats.repeated), n(&stats.underruns));
+            backend.reset_timing();
+            let t0 = Instant::now();
+            std::thread::sleep(Duration::from_secs(secs));
+            let took = t0.elapsed().as_secs_f64();
+            let t = backend.timing();
+            let played = backend.played() - p0;
+            let fps = mode.frame_rate();
+            let period_ms = 1000.0 * f64::from(fps.den) / f64::from(fps.num);
+            println!(
+                "{name}: {played} frames played in {took:.1} s ({:.2}/s); the card ran out {} times of {} ticks; its clock: latest {:.2} ms, {} ticks more than a frame ({period_ms:.0} ms) late; repeats {}; lowest queue {}; the sender's longest gap {:.1} ms; sender underruns {}",
+                played as f64 / took,
+                t.empty,
+                t.ticks,
+                t.max_late_us as f64 / 1000.0,
+                t.late_ticks,
+                n(&stats.repeated) - r0,
+                t.min_queue.map_or("-".into(), |q| q.to_string()),
+                t.max_sender_gap_us as f64 / 1000.0,
+                n(&stats.underruns) - u0,
+            );
+            for e in &t.empties {
+                println!(
+                    "  ran out: queue left before {}, this tick {:.2} ms late, the sender looked {:.1} ms and scheduled {:.1} ms before",
+                    e.queue_before,
+                    e.tick_late_us as f64 / 1000.0,
+                    e.since_look_us as f64 / 1000.0,
+                    e.since_schedule_us as f64 / 1000.0
+                );
+            }
+            if t.empty > 0 {
+                fails.push(format!("{name}: ran out {} times", t.empty));
+            }
+            drop(sender);
+            if let Some(s) = source {
+                s.unsubscribe(&outlet);
+            }
+            drop(generated);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if fails.is_empty() {
+            println!("ok: the card never ran out");
+            Ok(())
+        } else {
+            Err(fails.join("; "))
+        }
+    }
+
     pub fn main() -> Result<(), String> {
         let args: Vec<String> = std::env::args().collect();
+        if args.iter().any(|a| a == "--timing") {
+            return timing(&args);
+        }
         let mode_name = arg(&args, "--mode").unwrap_or_else(|| "1080p50".into());
         let mode: DeckLinkMode = serde_json::from_str(&format!("\"{mode_name}\""))
             .map_err(|_| format!("unknown --mode {mode_name}"))?;

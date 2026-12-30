@@ -8,8 +8,9 @@
 //! - [`sender::DeckLinkSender`]: one thread per output, lending card frames to its source's
 //!   direct [`Outlet`] so each picture is read back straight into a card frame (pre-roll, repeats
 //!   by rescheduling, fields woven in place, buffer control, counters). Every platform.
-//! - `host` (Windows): the [`crate::core::decklink::DeckLinkHost`] the core drives, one frame
-//!   source + sender per planned output. macOS lists cards but has no frames yet.
+//! - `host` (Windows and macOS): the [`crate::core::decklink::DeckLinkHost`] the core drives, one
+//!   frame source + sender per planned output. On a Mac only with Apple silicon and macOS 14 or
+//!   later ([`availability`]: the same frame capture as NDI on a Mac).
 //!
 //! The Desktop Video SDK's Include files are under the Boost Software License; Kinetra's
 //! permission to use the DeckLink API with AGPL code is in LICENSE-EXCEPTION.md.
@@ -26,12 +27,13 @@ use crate::core::model::{
 
 #[cfg(kinetra_decklink)]
 pub mod ffi;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod host;
 pub mod mock;
 #[cfg(kinetra_decklink)]
 pub mod native;
 pub mod sender;
+pub mod stand_in;
 
 pub use sender::{DeckLinkSender, SenderConfig, SenderStats, PREROLL};
 
@@ -166,8 +168,34 @@ pub fn system() -> Arc<dyn Backend> {
     }
 }
 
-/// DeckLink outputs can run on this computer (a frame source exists: Windows for now).
-pub const AVAILABLE: bool = cfg!(windows);
+/// Why DeckLink outputs can't run on a Mac without Apple silicon.
+pub const MAC_NEEDS_APPLE_SILICON: &str = "DeckLink output on a Mac needs Apple silicon.";
+/// Why DeckLink outputs can't run on a Mac before macOS 14.
+pub const MAC_NEEDS_14: &str = "DeckLink output on a Mac needs macOS 14 or later.";
+
+/// Whether DeckLink outputs can run on `system` (a frame source exists), and why not (pure, so
+/// tests cover every platform): Windows always; a Mac with Apple silicon and macOS 14 or later
+/// (the frame capture NDI uses on a Mac: ScreenCaptureKit's window capture with alpha).
+pub fn availability(system: crate::ndi::System) -> (bool, Option<&'static str>) {
+    use crate::ndi::System;
+    match system {
+        System::Windows => (true, None),
+        System::Mac {
+            apple_silicon: false,
+            ..
+        } => (false, Some(MAC_NEEDS_APPLE_SILICON)),
+        System::Mac {
+            macos_14: false, ..
+        } => (false, Some(MAC_NEEDS_14)),
+        System::Mac { .. } => (true, None),
+        System::Other => (false, Some(DECKLINK_UNAVAILABLE)),
+    }
+}
+
+/// DeckLink outputs can run on this computer.
+pub fn available() -> bool {
+    availability(crate::ndi::this_system()).0
+}
 
 /// What Preferences shows (`decklink_info`): whether outputs can run here, Desktop Video, the
 /// devices and a new output's mode for `region`. Not `offered` (stable builds,
@@ -199,18 +227,19 @@ pub fn info(backend: &dyn Backend, region: Option<&str>, offered: bool) -> DeckL
             (false, None, Vec::new(), Some(e.to_string()))
         }
     };
+    let (available, why_not) = availability(crate::ndi::this_system());
     DeckLinkInfo {
         offered: true,
-        available: AVAILABLE,
+        available,
         installed,
         api_version,
         devices,
         download_url: DOWNLOAD_URL.to_string(),
         default_mode: default_mode(region),
-        message: if AVAILABLE {
+        message: if available {
             message
         } else {
-            Some(DECKLINK_UNAVAILABLE.to_string())
+            why_not.map(str::to_string)
         },
     }
 }

@@ -1,7 +1,8 @@
 <!--
   App top bar (design B: 52 px, on the canvas, no divider), left to right: Kinetra logo (mark
   centred over the folded rail; its slot is the sidebar's width, --nav-w, so the project switcher
-  starts where the content does when the sidebar is labelled) · project switcher (a pill) ·
+  starts where the content does when the sidebar is labelled; while labelled the slot also holds
+  the sidebar's fold button, ./SidebarFold.svelte, at its right edge) · project switcher (a pill) ·
   flexible space · the on-air chip (what is on air in Program, a link to Control:
   ./OnAirChip.svelte, a lazy chunk) · cloud backup's chip (only in builds with cloud backup and while the
   open project backs up or restores: a lazy chunk that also hosts the version history; `$cloud`) ·
@@ -29,6 +30,9 @@
   import { copyUrl, hostPort, server } from "$lib/stores/output-server.svelte";
   import { preferencesLink } from "$lib/components/settings/open";
   import Logo from "./Logo.svelte";
+  import SidebarFold from "./SidebarFold.svelte";
+  import { uiState } from "$lib/stores/uiState.svelte";
+  import { sidebarLabelled, sidebarWindow } from "./sidebar-state.svelte";
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
   import { canPopOut, popOutPage } from "./popout";
   import { remote } from "$lib/components/remote/state.svelte";
@@ -41,6 +45,8 @@
   /** The on-air chip: a lazy chunk, so the shell doesn't carry the live mirror. */
   const loadOnAir = () => import("./OnAirChip.svelte");
 
+  /** The sidebar shows names: its fold button sits here, beside the logo. */
+  const labelled = $derived(sidebarLabelled(uiState.value, sidebarWindow.wide));
   const status = $derived(server.status);
   /** What "Copy output URL" copies: the LAN URL when there is one (it works everywhere). */
   const copyTarget = $derived(
@@ -49,7 +55,10 @@
 </script>
 
 <header class="topbar">
-  <span class="brand"><Logo /></span>
+  <span class="brand">
+    <Logo />
+    {#if labelled}<span class="fold"><SidebarFold labelled={true} /></span>{/if}
+  </span>
   <ProjectSwitcher />
   <div class="right">
     {#await loadOnAir() then OnAir}<OnAir.default />{/await}
@@ -118,13 +127,20 @@
     min-width: var(--nav-w);
     padding-left: calc(var(--rail-w) / 2 - 16px - var(--s-1));
   }
-  :global(.shell[data-sidebar="pinned"]) .brand {
+  :global(.shell[data-sidebar="open"]) .brand {
     padding-left: calc(var(--s-3) * 2 + 9px - 16px - var(--s-1));
   }
   @media (min-width: 1600px) {
-    .brand {
+    :global(.shell[data-sidebar="auto"]) .brand {
       padding-left: calc(var(--s-3) * 2 + 9px - 16px - var(--s-1));
     }
+  }
+  /* At the right edge of the sidebar's width, lined up with the labelled rows' right edge. The
+     slot keeps exactly --nav-w, so the project switcher doesn't move. */
+  .fold {
+    display: flex;
+    margin-left: auto;
+    padding-right: var(--s-3);
   }
   .right {
     display: flex;

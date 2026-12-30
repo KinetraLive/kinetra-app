@@ -41,6 +41,7 @@ import type {
   OscStatus,
   OutputConfig,
   OutputStatus,
+  RefusedOutput,
   PresetInfo,
   RecipeInstance,
   ScheduleDoc,
@@ -174,6 +175,9 @@ export interface MockScenario {
   displays?: DisplayInfo[];
   outputs?: OutputConfig[];
   outputStatus?: Record<string, Partial<OutputStatus>>;
+  /** The plan's output limit (`output_limit`; default Pro's 8): `set_prefs` keeps outputs turned
+   * on above it off like the core does, and `refused` lists outputs that didn't start. */
+  outputLimit?: { limit: number; free: boolean; refused?: RefusedOutput[] };
   /** Media layers' live view (`<screenId>/<layerId>` → playback, readiness, duration); default
    * stopped, nothing connected. `media_control` updates it and emits `live-changed`. */
   mediaLive?: Record<string, NonNullable<LiveLayerView["media"]>>;
@@ -222,8 +226,8 @@ export function installMockTauri(s: MockScenario): void {
   }
 
   const project = {
-    path: "D:\\Shows\\Evening News",
-    name: "Evening News",
+    path: "[Folder]",
+    name: "[Event]",
     createdAt: "2026-09-14T17:30:00Z",
     settings: {
       port: 7770,
@@ -273,14 +277,15 @@ export function installMockTauri(s: MockScenario): void {
   const status = {
     state: "running",
     port: 7770,
-    url: "http://127.0.0.1:7770",
-    lanUrl: s.lanAccess ? "http://192.168.1.42:7770" : null,
+    // Host names, not IP addresses, so no address shows in a picture.
+    url: "http://localhost:7770",
+    lanUrl: s.lanAccess ? "http://studio-pc.local:7770" : null,
   };
   const testLayer = {
     id: "lower-third",
     name: "Lower third",
     onAir: false,
-    fields: { name: "Ada Lovelace", title: "Analyst & Mathematician" },
+    fields: { name: "[Name 2]", title: "[Role 2]" },
     fieldDefs: [
       { key: "name", label: "Name", type: "text", default: "" },
       { key: "title", label: "Title", type: "text", default: "" },
@@ -1471,15 +1476,15 @@ export function installMockTauri(s: MockScenario): void {
 
   // ---- API sources ------------------------------------------------------------------------
   const LEAGUE = {
-    competition: { name: "Eliteserien", season: 2026 },
+    competition: { name: "[Event]", season: 2026 },
     updated: new Date(Date.now() - 4000).toISOString(),
     standings: [
-      ["Bodø/Glimt", "BOD", 61, 26, 41],
-      ["Brann", "BRA", 55, 26, 22],
-      ["Viking", "VIK", 52, 26, 18],
-      ["Molde", "MOL", 47, 26, 12],
-      ["Rosenborg", "RBK", 44, 26, 9],
-      ["Fredrikstad", "FFK", 39, 26, 1],
+      ["[Team A]", "TMA", 61, 26, 41],
+      ["[Team B]", "TMB", 55, 26, 22],
+      ["[Team C]", "TMC", 52, 26, 18],
+      ["[Team D]", "TMD", 47, 26, 12],
+      ["[Team E]", "TME", 44, 26, 9],
+      ["[Team F]", "TMF", 39, 26, 1],
     ].map(([name, short, points, played, gd], i) => ({
       position: i + 1,
       team: { name, short, crest: `https://img.example.com/crests/${String(short).toLowerCase()}.png` },
@@ -1489,7 +1494,7 @@ export function installMockTauri(s: MockScenario): void {
       form: i === 0 ? "WWDWW" : null,
     })),
   };
-  const WEATHER = "City;Temp;Condition\nOslo;12;Cloudy\nBergen;10;Rain\nTrondheim;9;Showers\nTromsø;6;Clear\n";
+  const WEATHER = "City;Temp;Condition\n[Place 1];12;Cloudy\n[Place 2];10;Rain\n[Place 3];9;Showers\n[Place 4];6;Clear\n";
   const parseCsv = (text: string): string[][] => text.trim().split("\n").map((l) => l.split(";"));
   const findApi = (id: unknown) => {
     const d = findSource(id);
@@ -1679,10 +1684,50 @@ export function installMockTauri(s: MockScenario): void {
     });
   };
   const outputsChanged = () => setTimeout(() => emit("outputs-changed", outputStatus()), 0);
+  // The plan's output limit, as core::output_limit counts: on, DeckLink not, a key with its fill on not.
+  const plan = { limit: s.outputLimit?.limit ?? 8, free: s.outputLimit?.free ?? false };
+  let refused: RefusedOutput[] = [...(s.outputLimit?.refused ?? [])];
+  const counts = (o: OutputConfig, list: OutputConfig[]) =>
+    o.enabled && o.kind !== "decklink" && !(o.mode === "key" && list.some((c) => c.id === o.keyOf && c.enabled));
+  const limitView = () => {
+    const list = (prefs.outputs as OutputConfig[] | undefined) ?? [];
+    return {
+      used: list.filter((o) => counts(o, list)).length,
+      limit: plan.limit,
+      free: plan.free,
+      upgradeTo: plan.limit < 8 ? 8 : null,
+      running: list.filter((o) => counts(o, list)).map((o) => o.name),
+      refused,
+    };
+  };
+  /** Keeps outputs turned on above the limit off (list order); returns the new list. */
+  const admit = (before: OutputConfig[], after: OutputConfig[]): OutputConfig[] => {
+    const wasOn = new Set(before.filter((o) => o.enabled).map((o) => o.id));
+    const next = after.map((o) => ({ ...o }));
+    const on = new Set(next.filter((o) => o.enabled && wasOn.has(o.id)).map((o) => o.id));
+    const used = (ids: Set<string>) => {
+      const trial = next.map((c) => ({ ...c, enabled: ids.has(c.id) }));
+      return trial.filter((c) => counts(c, trial)).length;
+    };
+    const now: string[] = [];
+    for (const o of next) {
+      if (!o.enabled || on.has(o.id)) continue;
+      const withIt = new Set([...on, o.id]);
+      if (used(withIt) <= Math.max(plan.limit, used(on))) on.add(o.id);
+      else now.push(o.id);
+    }
+    for (const o of next) o.enabled = on.has(o.id);
+    refused = [
+      ...refused.filter((r) => r.reason === "start" && next.some((c) => c.id === r.id && !c.enabled)),
+      ...next.filter((c) => now.includes(c.id)).map((c) => ({ id: c.id, name: c.name, reason: "turnOn" as const })),
+    ];
+    return next;
+  };
   const outputHandlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     list_displays: () => displays,
     watch_displays: () => displays,
     list_outputs: () => outputStatus(),
+    output_limit: () => limitView(),
     output_test_pattern: (a) => {
       patterns.set(String(a.id), (a.pattern as string | null) ?? null);
       outputsChanged();
@@ -1879,8 +1924,11 @@ export function installMockTauri(s: MockScenario): void {
 
     get_prefs: () => prefs,
     set_prefs: (a) => {
+      const before = ((prefs.outputs as OutputConfig[] | undefined) ?? []).map((o) => ({ ...o }));
       prefs = a.prefs as typeof prefs;
+      if (prefs.outputs) prefs = { ...prefs, outputs: admit(before, prefs.outputs as OutputConfig[]) };
       outputsChanged();
+      setTimeout(() => emit("output-limit", limitView()), 0);
       return prefs;
     },
     current_project: () => (s.noProject ? null : project),
@@ -1926,8 +1974,8 @@ export function installMockTauri(s: MockScenario): void {
     cloud_version_label: (a) => ({ id: a.id, label: a.label }),
     cloud_version_delete: () => null,
     cloud_projects_list: () => [
-      { id: "p1", name: "Election night", versions: 41, kept: 3, conflict: false, lastAt: "2026-10-15T12:02:00Z", lastMachine: "STUDIO-PC", trashedAt: null, purgeAt: null, open: true, here: true },
-      { id: "p2", name: "Spring gala", versions: 12, kept: 0, conflict: false, lastAt: "2026-09-30T20:15:00Z", lastMachine: "LAPTOP", trashedAt: null, purgeAt: null, open: false, here: false },
+      { id: "p1", name: "[Event 5]", versions: 41, kept: 3, conflict: false, lastAt: "2026-10-15T12:02:00Z", lastMachine: "STUDIO-PC", trashedAt: null, purgeAt: null, open: true, here: true },
+      { id: "p2", name: "[Event 4]", versions: 12, kept: 0, conflict: false, lastAt: "2026-09-30T20:15:00Z", lastMachine: "LAPTOP", trashedAt: null, purgeAt: null, open: false, here: false },
     ],
     cloud_project_rename: () => null,
     cloud_project_trash: () => null,
@@ -1935,10 +1983,10 @@ export function installMockTauri(s: MockScenario): void {
     cloud_restore_plan: (a) => ({
       folder:
         a.mode === "replace"
-          ? "D:\\Shows\\Election night"
+          ? "[Folder 5]"
           : a.mode === "download"
-            ? "D:\\Shows\\spring-gala"
-            : "D:\\Shows\\election-night-2026-10-15-1040",
+            ? "[Folder 4]"
+            : "[Folder 5] (restored)",
       backupFirst: true,
       copyFolder: null,
     }),
@@ -2044,7 +2092,7 @@ export function installMockTauri(s: MockScenario): void {
       });
       return {
         signedIn: true,
-        account: { email: "ola@example.com", name: "Ola Nordmann" },
+        account: { email: "[Email]", name: "[Name]" },
         status: "active",
         access: "full",
         plan: "pro_yearly",

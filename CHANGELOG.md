@@ -30,7 +30,7 @@ How to write them (short and clean; the app shows them as written):
 ## Unreleased
 
 ### Major
-- **DeckLink output (Windows, experimental):** play any screen out over SDI or HDMI, with fill and key.
+- **DeckLink output (experimental; Windows, and Macs with Apple silicon and macOS 14+):** play any screen out over SDI or HDMI, with fill and key.
 - **NDI® output on Mac (Beta, Apple silicon, macOS 14+):** send any screen as an NDI® source.
 
 ### New
@@ -38,16 +38,17 @@ How to write them (short and clean; the app shows them as written):
 - Help hints behind a small ? next to headings and settings. Turn them on or off under Preferences › General › Show hints.
 - Sidebar status card showing server, outputs and automation at a glance.
 - Redesigned Control: pick a screen in the toolbar, with cues and data rows right under Program.
-- Grid view: every screen as a card with its own Clear (and TAKE in Studio mode).
 - Cues in Control take only the room they need; drag to resize them, or collapse them.
 - Edit, duplicate or delete a cue right in Control: the pencil on its row, or right-click.
-- Motion panel: smooth preview playback, Space to play/pause, M to add markers, and an eye to hide parts.
 - Dashboard greets you and shows a pre-show check: server, screens, outputs, data and controllers.
 - Larger screen cards on the Dashboard, with what's on air, connected browser sources and Clear.
 - Getting started checklist on the Dashboard until your first graphic is on air.
 - News from kinetra.live on the Dashboard. Turn it off under Preferences › General › Show news on Dashboard.
 - Control API: an as-run log of every graphic on and off air, for recording tools.
 - Control API: render graphics as they aired, frame by frame, for editing tools (Windows; Mac in beta).
+- New template: click a style name on a card to pick that style before you create.
+- Fold the sidebar to icons at any window size (Ctrl+B); names show on hover.
+- Fold away the Dashboard's right column for more room.
 - Have a DeckLink card? Please test it and tell us how it went at feedback.kinetra.live.
 - NDI® on Mac hasn't been tested on a real Mac yet. If you have one, please try it and tell us how it went.
 - NDI® on Mac needs Screen Recording permission, and macOS asks again after each update.
@@ -56,6 +57,9 @@ How to write them (short and clean; the app shows them as written):
 - PANIC is now **Clear all** (Shift+Esc still works). The soft clear is now **Clear every screen**.
 - The switch next to Clear screen is now **Automation**. Your setting is kept.
 - Control moved under Dashboard. Shortcuts: Ctrl+2 Control, Ctrl+3 Templates, Ctrl+4 Sources, Ctrl+5 Screens, Ctrl+6 Flows, Ctrl+7 Polls.
+- Grid view: every screen now has its own Preview and TAKE in Studio mode.
+- Motion panel: smoother previews, an eye to hide parts, and Space and M work anywhere in the template editor while it's open.
+- Kinetra Free runs 1 output at a time; Pro runs up to 8.
 
 ### Fixed
 - Menus in Control, the flow editor and the data source settings no longer get cut off at the edge.
@@ -76,7 +80,7 @@ How to write them (short and clean; the app shows them as written):
 - Template cards show each look; point at one to see it play.
 - Remote control (Pro and Team): run your show from a phone, tablet or another computer, with collaborators.
 - Cloud backup (Pro and Team): versions of your projects you can restore, paused while you're on air.
-- NDI® output on Windows, on every plan, with transparency and tally.
+- NDI® output on Windows, with transparency and tally.
 - NDI® is a registered trademark of Vizrt NDI AB.
 - Control Kinetra from Bitfocus Companion and Stream Deck with the new Control API.
 - Live polls: viewers vote by QR code or short link, and results update on air.

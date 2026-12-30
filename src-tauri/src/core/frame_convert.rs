@@ -4,7 +4,7 @@
 //! straight alpha unpremultiplies, `Uyvy` composites over the background color. Fixed point, one
 //! pass per row, no allocation: the results match the float reference within ±1.
 
-use super::frame_out::{AlphaMode, PixelFormat};
+use super::frame_out::{AlphaMode, Lent, PixelFormat};
 
 /// 16-bit fixed-point coefficients (scaled for 0..255 inputs).
 struct K {
@@ -71,6 +71,44 @@ enum Mode {
     Over,
 }
 
+/// One row of premultiplied BGRA pixels (`src`) as BGRA with `alpha` into `dst` (the same
+/// length): premultiplied is a copy, straight unpremultiplies. What [`convert`] does per row for
+/// [`PixelFormat::Bgra`], and what a DeckLink card frame gets on macOS ([`bgra_into`]).
+pub fn bgra_row(src: &[u8], alpha: AlphaMode, dst: &mut [u8]) {
+    if alpha == AlphaMode::Premultiplied {
+        dst.copy_from_slice(src);
+        return;
+    }
+    for (px, out) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0)
+    {
+        let c = color(px, Mode::Straight, [0, 0, 0]);
+        *out = [c[2] as u8, c[1] as u8, c[0] as u8, px[3]];
+    }
+}
+
+/// A `w` × `h` premultiplied BGRA picture (`src`, rows `src_stride` bytes apart) straight into
+/// lent memory (a DeckLink card frame), only the lent rows (one field of an interlaced frame).
+/// `false`, writing nothing, when a buffer is too small or the picture's size isn't the frame's.
+pub fn bgra_into(
+    src: &[u8],
+    src_stride: usize,
+    w: usize,
+    h: usize,
+    alpha: AlphaMode,
+    lent: &mut Lent,
+) -> bool {
+    if w == 0 || h == 0 || src_stride < w * 4 || src.len() < src_stride * (h - 1) + w * 4 {
+        return false;
+    }
+    lent.fill_with(w * 4, h, |y, dst| {
+        bgra_row(&src[y * src_stride..][..w * 4], alpha, dst);
+    })
+}
+
 /// Converts `w` × `h` premultiplied BGRA pixels (`src`, rows `src_stride` bytes apart) into
 /// `dst`, laid out as [`PixelFormat::frame_bytes`] says. `false` when a buffer is too small or
 /// the size is zero.
@@ -101,16 +139,11 @@ pub fn convert(
     match format {
         PixelFormat::Bgra => {
             for y in 0..h {
-                let s = &src[y * src_stride..][..w * 4];
-                let d = &mut dst[y * w * 4..][..w * 4];
-                if mode == Mode::Premultiplied {
-                    d.copy_from_slice(s);
-                    continue;
-                }
-                for (px, out) in s.as_chunks::<4>().0.iter().zip(d.as_chunks_mut::<4>().0) {
-                    let c = color(px, mode, bg);
-                    *out = [c[2] as u8, c[1] as u8, c[0] as u8, px[3]];
-                }
+                bgra_row(
+                    &src[y * src_stride..][..w * 4],
+                    alpha,
+                    &mut dst[y * w * 4..][..w * 4],
+                );
             }
         }
         PixelFormat::Uyva | PixelFormat::Uyvy => {
@@ -360,5 +393,93 @@ mod tests {
             [0; 3],
             &mut dst
         ));
+    }
+
+    /// A DeckLink card frame on macOS: the CPU writes the picture straight into the lent frame,
+    /// row for row what [`convert`] makes for BGRA, and one field touches only its rows.
+    #[test]
+    fn bgra_goes_straight_into_a_lent_card_frame() {
+        use crate::core::frame_out::Rows;
+        let (w, h) = (64usize, 8usize);
+        let src = image(w, h);
+        let stride = w * 4 + 16;
+        let mut padded = vec![0xAAu8; stride * h];
+        for y in 0..h {
+            padded[y * stride..][..w * 4].copy_from_slice(&src[y * w * 4..][..w * 4]);
+        }
+        let lent = |card: &mut Vec<u8>, rows| {
+            // SAFETY: the test keeps `card` alive and untouched while lent.
+            unsafe { Lent::new(card.as_mut_ptr(), card.len(), w * 4, h, rows, 1) }
+        };
+        for alpha in [AlphaMode::Straight, AlphaMode::Premultiplied] {
+            let mut want = vec![0u8; w * h * 4];
+            assert!(convert(
+                &padded,
+                stride,
+                w,
+                h,
+                PixelFormat::Bgra,
+                alpha,
+                [0; 3],
+                &mut want
+            ));
+            let mut card = vec![0u8; w * h * 4];
+            assert!(bgra_into(
+                &padded,
+                stride,
+                w,
+                h,
+                alpha,
+                &mut lent(&mut card, Rows::ALL)
+            ));
+            assert_eq!(card, want, "{alpha:?}");
+
+            // The upper field only: the lower rows stay as they were.
+            let mut card = vec![7u8; w * h * 4];
+            assert!(bgra_into(
+                &padded,
+                stride,
+                w,
+                h,
+                alpha,
+                &mut lent(&mut card, Rows::field(0))
+            ));
+            for y in 0..h {
+                let row = &card[y * w * 4..][..w * 4];
+                if y % 2 == 0 {
+                    assert_eq!(row, &want[y * w * 4..][..w * 4], "row {y}");
+                } else {
+                    assert!(row.iter().all(|v| *v == 7), "row {y} touched");
+                }
+            }
+        }
+        // Another size: nothing written.
+        let mut card = vec![0u8; w * h * 4];
+        let (a, p) = (AlphaMode::Straight, &padded);
+        assert!(!bgra_into(
+            p,
+            stride,
+            w,
+            h - 1,
+            a,
+            &mut lent(&mut card, Rows::ALL)
+        ));
+        assert!(!bgra_into(
+            p,
+            stride,
+            w / 2,
+            h,
+            a,
+            &mut lent(&mut card, Rows::ALL)
+        ));
+        assert!(!bgra_into(
+            &p[..stride],
+            stride,
+            w,
+            h,
+            a,
+            &mut lent(&mut card, Rows::ALL)
+        ));
+        assert!(card.iter().all(|v| *v == 0));
     }
 }
