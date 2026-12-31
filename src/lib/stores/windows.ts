@@ -7,6 +7,7 @@
 // budget: one dynamic import in the layout instead of three).
 
 import { call, on, toAppError } from "$lib/api";
+import { installEscapeHold } from "$lib/components/outputs/escape";
 import { loadMenu } from "$lib/commands/menu/load";
 import { loadLicense } from "$lib/components/license/load";
 import { loadTelemetryPrompt } from "$lib/components/telemetry/load";
@@ -54,7 +55,13 @@ function reportStartup(shownMs: number) {
  * ignored.
  */
 export function startWindow(): { stop: () => void; show: () => void } {
-  const stop = syncWindows();
+  const stopSync = syncWindows();
+  // Hold Esc 5 s: turns off an output covering this window (every app window, the picker too).
+  const stopEscape = installEscapeHold();
+  const stop = () => {
+    stopSync();
+    stopEscape();
+  };
   const windowApi = import("@tauri-apps/api/window");
   windowApi.catch(() => {});
   return {

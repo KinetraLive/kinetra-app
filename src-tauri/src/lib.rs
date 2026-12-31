@@ -153,6 +153,13 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } if outputs::is_output_label(window.label()) => {
                 api.prevent_close();
             }
+            // Output windows never keep the keyboard (they handle no keys: holding Esc and Ctrl+K
+            // work in Kinetra's own windows only). If one gets activated anyway, e.g. by a
+            // click, the main window takes it back.
+            #[cfg(windows)]
+            WindowEvent::Focused(true) if outputs::is_output_label(window.label()) => {
+                outputs::give_keyboard_back(window);
+            }
             // The X asks like File › Exit while a project is open (see close.rs).
             WindowEvent::CloseRequested { api, .. }
                 if window.label() == commands::app::MAIN_WINDOW
@@ -617,6 +624,9 @@ pub fn run() {
             commands::outputs::output_test_pattern,
             commands::outputs::identify_displays,
             commands::outputs::all_outputs_off,
+            commands::outputs::output_would_cover,
+            commands::outputs::output_cover_accept,
+            commands::outputs::output_escape,
             commands::outputs::ndi_info,
             commands::outputs::open_screen_recording_settings,
             commands::outputs::decklink_info,

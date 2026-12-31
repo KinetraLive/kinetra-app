@@ -364,7 +364,11 @@ async function toggleOutput(id: string) {
   const p = prefs.value;
   const o = p?.outputs?.find((x) => x.id === id);
   if (!p?.outputs || !o) return;
-  await prefs.update({ ...p, outputs: patchOutput(p.outputs, id, { enabled: !o.enabled }) });
+  // Turning on over Kinetra's own display asks first (the same warning as everywhere).
+  if (!o.enabled && !(await (await import("$lib/components/outputs/cover")).confirmCover(id, o.name))) return;
+  const now = prefs.value;
+  if (!now?.outputs) return;
+  await prefs.update({ ...now, outputs: patchOutput(now.outputs, id, { enabled: !o.enabled }) });
 }
 
 /** The Output menu's items (and the palette's "Turn Output 1 on"): one per configured output. */

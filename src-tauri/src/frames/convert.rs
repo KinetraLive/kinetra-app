@@ -349,8 +349,9 @@ impl Converter {
         ctx: &ID3D11DeviceContext,
         out: &mut [u8],
     ) -> Result<Collected, FrameError> {
-        let mut offset = 0usize;
-        self.collect_with(ctx, &mut |p| copy_plane(p, out, &mut offset))
+        let starts = plane_starts(&self.passes);
+        let mut sink = plane_sink(&starts, out);
+        self.collect_with(ctx, &mut sink)
     }
 
     /// [`Converter::collect`] straight into lent memory (a card frame; one-pass formats only:
@@ -365,7 +366,7 @@ impl Converter {
                 "direct read-back needs a one-pass format".into(),
             ));
         }
-        self.collect_with(ctx, &mut |p| {
+        self.collect_with(ctx, &mut |_, p| {
             if lent.fill(p.data, p.pitch, p.row, p.rows) {
                 Ok(())
             } else {
@@ -381,29 +382,21 @@ impl Converter {
     fn collect_with(
         &mut self,
         ctx: &ID3D11DeviceContext,
-        sink: &mut dyn FnMut(&Plane) -> Result<(), FrameError>,
+        sink: &mut PlaneSink,
     ) -> Result<Collected, FrameError> {
-        let mut order: Vec<(usize, u64)> = self
-            .slots
-            .iter()
-            .enumerate()
-            .filter_map(|(i, s)| s.pending.map(|q| (i, q)))
-            .collect();
-        if order.is_empty() {
+        let pending: Vec<Option<u64>> = self.slots.iter().map(|s| s.pending).collect();
+        if pending.iter().all(Option::is_none) {
             return Ok(Collected::Idle);
         }
-        order.sort_by_key(|o| std::cmp::Reverse(o.1));
-        for &(i, seq) in &order {
-            if self.read(ctx, i, false, sink)? {
-                for s in &mut self.slots {
-                    if s.pending.is_some_and(|q| q <= seq) {
-                        s.pending = None;
-                    }
-                }
-                return Ok(Collected::Frame(seq));
+        let Some(seq) = newest_finished(&pending, &mut |i| self.read(ctx, i, false, sink))? else {
+            return Ok(Collected::Pending);
+        };
+        for s in &mut self.slots {
+            if s.pending.is_some_and(|q| q <= seq) {
+                s.pending = None;
             }
         }
-        Ok(Collected::Pending)
+        Ok(Collected::Frame(seq))
     }
 
     /// Submits and waits for the result (tests and one-off captures).
@@ -420,8 +413,8 @@ impl Converter {
             .iter()
             .position(|s| s.pending == Some(slot_seq))
             .ok_or_else(|| FrameError::Gpu("slot".into()))?;
-        let mut offset = 0usize;
-        self.read(ctx, i, true, &mut |p| copy_plane(p, out, &mut offset))?;
+        let starts = plane_starts(&self.passes);
+        self.read(ctx, i, true, &mut plane_sink(&starts, out))?;
         self.slots[i].pending = None;
         Ok(())
     }
@@ -432,14 +425,14 @@ impl Converter {
         ctx: &ID3D11DeviceContext,
         i: usize,
         wait: bool,
-        sink: &mut dyn FnMut(&Plane) -> Result<(), FrameError>,
+        sink: &mut PlaneSink,
     ) -> Result<bool, FrameError> {
         let flags = if wait {
             0
         } else {
             D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32
         };
-        for (p, staging) in self.passes.iter().zip(&self.slots[i].staging) {
+        for (k, (p, staging)) in self.passes.iter().zip(&self.slots[i].staging).enumerate() {
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
             match unsafe { ctx.Map(staging, 0, D3D11_MAP_READ, flags, Some(&mut m)) } {
                 Ok(()) => {}
@@ -461,12 +454,15 @@ impl Converter {
                     m.RowPitch as usize * (rows - 1) + row,
                 )
             };
-            let r = sink(&Plane {
-                data: src,
-                pitch: m.RowPitch as usize,
-                row,
-                rows,
-            });
+            let r = sink(
+                k,
+                &Plane {
+                    data: src,
+                    pitch: m.RowPitch as usize,
+                    row,
+                    rows,
+                },
+            );
             unsafe { ctx.Unmap(staging, 0) };
             r?;
         }
@@ -482,18 +478,64 @@ struct Plane<'a> {
     rows: usize,
 }
 
-/// Appends a plane's rows to `out` at `offset` (packed, no padding).
-fn copy_plane(p: &Plane, out: &mut [u8], offset: &mut usize) -> Result<(), FrameError> {
-    if out.len() < *offset + p.row * p.rows {
+/// Receives plane `k` of one slot while it's mapped.
+type PlaneSink<'a> = dyn FnMut(usize, &Plane) -> Result<(), FrameError> + 'a;
+
+/// Where each pass's plane starts in a packed frame.
+fn plane_starts(passes: &[Pass]) -> Vec<usize> {
+    let mut at = 0;
+    passes
+        .iter()
+        .map(|p| {
+            let start = at;
+            at += p.w as usize * p.bpp * p.h as usize;
+            start
+        })
+        .collect()
+}
+
+/// Copies plane `k` to its own place in `out`. The place comes from the plane's index, never
+/// from what was copied before: a slot whose second plane is still drawing has already copied
+/// its first, and the older slot tried next must still land at the start.
+fn plane_sink<'a>(
+    starts: &'a [usize],
+    out: &'a mut [u8],
+) -> impl FnMut(usize, &Plane) -> Result<(), FrameError> + 'a {
+    move |k, p| copy_plane(p, out, starts.get(k).copied().unwrap_or(usize::MAX))
+}
+
+/// The pending slot (by sequence number in `pending`) tried newest first with `read`
+/// (`false`: a plane is still drawing); the first that finished, if any.
+fn newest_finished(
+    pending: &[Option<u64>],
+    read: &mut dyn FnMut(usize) -> Result<bool, FrameError>,
+) -> Result<Option<u64>, FrameError> {
+    let mut order: Vec<(usize, u64)> = pending
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.map(|q| (i, q)))
+        .collect();
+    order.sort_by_key(|o| std::cmp::Reverse(o.1));
+    for (i, seq) in order {
+        if read(i)? {
+            return Ok(Some(seq));
+        }
+    }
+    Ok(None)
+}
+
+/// Copies a plane's rows into `out` at `at` (packed, no padding).
+fn copy_plane(p: &Plane, out: &mut [u8], at: usize) -> Result<(), FrameError> {
+    let len = p.row * p.rows;
+    if at.checked_add(len).is_none_or(|end| out.len() < end) {
         return Err(FrameError::Gpu(
             windows::core::Error::from(E_FAIL).to_string(),
         ));
     }
     for y in 0..p.rows {
         let s = y * p.pitch;
-        out[*offset + y * p.row..*offset + (y + 1) * p.row].copy_from_slice(&p.data[s..s + p.row]);
+        out[at + y * p.row..at + (y + 1) * p.row].copy_from_slice(&p.data[s..s + p.row]);
     }
-    *offset += p.row * p.rows;
     Ok(())
 }
 
@@ -501,6 +543,74 @@ fn copy_plane(p: &Plane, out: &mut [u8], offset: &mut usize) -> Result<(), Frame
 mod tests {
     use super::*;
     use crate::frames::gpu::{self, Adapter};
+
+    /// Two-pass frame (UYVA): the newest slot's first plane is ready and its second still
+    /// drawing; the older slot is finished. The older frame comes out whole, in place. No GPU:
+    /// `read` stands in for mapping the staging textures, through the same sink `collect` uses.
+    #[test]
+    fn an_older_slot_lands_at_the_start_after_a_half_drawn_newer_one() {
+        // A 4×2 UYVA frame: plane 0 = UYVY (2 bytes a pixel), plane 1 = alpha (1 byte a pixel).
+        let (w, h) = (4usize, 2usize);
+        let sizes = [w * 2 * h, w * h];
+        let starts = [0, sizes[0]];
+        let mut out = vec![0u8; sizes[0] + sizes[1]];
+        let (new0, old0, old1) = (
+            vec![0xAA; sizes[0]],
+            vec![0x11; sizes[0]],
+            vec![0x22; sizes[1]],
+        );
+        fn p(data: &[u8], row: usize, rows: usize) -> Plane<'_> {
+            Plane {
+                data,
+                pitch: row,
+                row,
+                rows,
+            }
+        }
+        // Slot 1 is the newest (seq 7), slot 0 the older (seq 6); slot 2 is free.
+        let pending = [Some(6), Some(7), None];
+        let mut tried = Vec::new();
+        let got = {
+            let mut sink = plane_sink(&starts, &mut out);
+            newest_finished(&pending, &mut |i| {
+                tried.push(i);
+                match i {
+                    1 => {
+                        sink(0, &p(&new0, w * 2, h))?;
+                        Ok(false) // plane 1 still drawing
+                    }
+                    0 => {
+                        sink(0, &p(&old0, w * 2, h))?;
+                        sink(1, &p(&old1, w, h))?;
+                        Ok(true)
+                    }
+                    _ => unreachable!("slot {i} isn't pending"),
+                }
+            })
+        };
+        assert_eq!(got.unwrap(), Some(6), "the older frame is collected");
+        assert_eq!(tried, [1, 0], "newest first");
+        assert!(
+            out[..sizes[0]].iter().all(|&b| b == 0x11),
+            "plane 0 is the older slot's"
+        );
+        assert!(
+            out[sizes[0]..].iter().all(|&b| b == 0x22),
+            "plane 1 is the older slot's"
+        );
+    }
+
+    #[test]
+    fn newest_finished_tries_newest_first_and_reports_none_while_all_draw() {
+        let pending = [Some(3), None, Some(5), Some(4)];
+        let mut tried = Vec::new();
+        let got = newest_finished(&pending, &mut |i| {
+            tried.push(i);
+            Ok(false)
+        });
+        assert_eq!(got.unwrap(), None);
+        assert_eq!(tried, [2, 3, 0]);
+    }
 
     /// BT.709 limited-range reference on the CPU (premultiplied BGRA in).
     fn reference(

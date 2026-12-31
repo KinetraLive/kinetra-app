@@ -921,8 +921,9 @@ export type OutputState =
   | "deckLinkMissing";
 
 /** Live status per output (`list_outputs` / `outputs-changed`, on change only). */
-/** Why an output isn't on: turned on above the limit, or not started at launch. */
-export type OutputRefusal = "turnOn" | "start";
+/** Why an output isn't on: turned on above the limit, not started at launch, or held back because
+ * its window would cover Kinetra's main window (`cover`; any plan). */
+export type OutputRefusal = "turnOn" | "start" | "cover";
 
 export interface RefusedOutput {
   id: string;
@@ -941,7 +942,8 @@ export interface OutputLimitView {
   upgradeTo: number | null;
   /** The names of the outputs that count now, in list order. */
   running: string[];
-  /** Outputs the limit kept off, in list order. */
+  /** Outputs the limit kept off, and outputs held back so they don't cover Kinetra, in list
+   * order. */
   refused: RefusedOutput[];
 }
 

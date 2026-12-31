@@ -14,7 +14,11 @@ const out = vi.hoisted(() => ({
   decklinkInfo: vi.fn(async () => NO_DECKLINK as DeckLinkInfo),
   openScreenRecordingSettings: vi.fn(async () => {}),
   outputLimit: vi.fn(async (): Promise<OutputLimitView> => ({ used: 0, limit: 1, free: true, upgradeTo: 8, running: [], refused: [] })),
+  outputWouldCover: vi.fn(async (_id: string) => false),
+  outputCoverAccept: vi.fn(async (_id: string) => {}),
 }));
+const dialog = vi.hoisted(() => ({ ask: vi.fn(async (_m: string, _o: unknown) => true) }));
+vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 const lic = vi.hoisted(() => ({
   cloudLinks: vi.fn(async () => ({ account: "", pricing: "", download: "", billing: "https://account.example/billing" })),
   openInBrowser: vi.fn(async (_url: string) => {}),
@@ -434,5 +438,49 @@ describe("Preferences › Outputs: the plan's output limit", () => {
     const msg = document.querySelector("[data-output-limit='turnOn']") as HTMLElement;
     expect(msg.textContent?.replace(/\s+/g, " ").trim()).toBe("Your plan runs 8 outputs at a time. Turn one off first.");
     expect(within(msg).queryByRole("link")).toBeNull();
+  });
+});
+
+describe("Preferences › Outputs: an output over Kinetra's own display", () => {
+  const stage: OutputConfig = { ...fill, id: "o2", name: "Stage", enabled: false, display: { ...fill.display, id: "main" } };
+  const setTo = () => api.setPrefs.mock.calls.map((c) => (c[0] as Prefs).outputs?.find((o) => o.id === "o2")?.enabled);
+
+  it("turning it on asks first; Cancel leaves it off and the switch back off", async () => {
+    prefs.set({ ...base, outputs: [stage] });
+    out.outputWouldCover.mockResolvedValue(true);
+    dialog.ask.mockResolvedValueOnce(false);
+    render(OutputsPane);
+    await flush();
+    await fireEvent.click(screen.getByRole("switch", { name: "Show Stage" }));
+    await flush();
+    expect(out.outputWouldCover).toHaveBeenCalledWith("o2");
+    expect(dialog.ask.mock.calls[0][0]).toContain("hold Esc for 5 seconds");
+    expect(setTo()).not.toContain(true);
+    expect(out.outputCoverAccept).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch", { name: "Show Stage" }).getAttribute("aria-checked")).toBe("false");
+
+    // Turn on: recorded, then saved on.
+    dialog.ask.mockResolvedValueOnce(true);
+    await fireEvent.click(screen.getByRole("switch", { name: "Show Stage" }));
+    await flush();
+    expect(out.outputCoverAccept).toHaveBeenCalledWith("o2");
+    expect(setTo().at(-1)).toBe(true);
+    out.outputWouldCover.mockResolvedValue(false);
+  });
+
+  it("held back at launch: says why, and Turn on goes through the same warning", async () => {
+    prefs.set({ ...base, outputs: [stage] });
+    out.outputLimit.mockResolvedValue({ used: 0, limit: 8, free: false, upgradeTo: null, running: [], refused: [{ id: "o2", name: "Stage", reason: "cover" }] });
+    out.outputWouldCover.mockResolvedValue(true);
+    render(OutputsPane);
+    await flush();
+    const msg = document.querySelector("[data-output-limit='cover']") as HTMLElement;
+    expect(msg.textContent?.replace(/\s+/g, " ").trim()).toBe("Didn't start, so it doesn't cover Kinetra. Turn on");
+    await fireEvent.click(within(msg).getByRole("link", { name: "Turn on" }));
+    await flush();
+    expect(dialog.ask).toHaveBeenCalledTimes(1);
+    expect(out.outputCoverAccept).toHaveBeenCalledWith("o2");
+    expect(setTo().at(-1)).toBe(true);
+    out.outputWouldCover.mockResolvedValue(false);
   });
 });

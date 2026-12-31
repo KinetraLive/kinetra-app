@@ -20,9 +20,10 @@
   import { trialCopy } from "./trial";
   import { openInBrowser } from "./open";
   import { cloudMessage, saveFailedText } from "./messages";
-  import { on } from "$lib/api";
+  import { on, openPreferences } from "$lib/api";
   import { outputLimit } from "$lib/api/outputs";
-  import { notStartedNotice } from "$lib/components/outputs/limit";
+  import { coverNotice, coveringRefusals, notStartedNotice } from "$lib/components/outputs/limit";
+  import { prefs } from "$lib/stores/prefs.svelte";
   import type { OutputLimitView } from "$lib/types";
   import AiJobsChip from "$lib/components/ai/AiJobsChip.svelte";
   import SignInCode from "./SignInCode.svelte";
@@ -106,6 +107,26 @@
   const outputsNotice = $derived(notStartedNotice(limit));
   const showOutputsNotice = $derived(!!outputsNotice && limitDismissed !== outputsNotice && !v?.welcome);
   const upgradeOutputs = () => void cloudLinks().then((l) => openInBrowser(l.billing));
+
+  /** Outputs held back so they don't cover Kinetra (any plan): Turn on asks first, like
+   * everywhere; several open Preferences › Outputs. */
+  let coverDismissed = $state<string | null>(null);
+  const coverText = $derived(coverNotice(limit));
+  const covering = $derived(coveringRefusals(limit));
+  const showCover = $derived(!!coverText && coverDismissed !== coverText && !v?.welcome);
+  async function turnOnCovered() {
+    if (covering.length !== 1) return void openPreferences("outputs");
+    const r = covering[0];
+    const [{ confirmCover }, { patchOutput }] = await Promise.all([import("$lib/components/outputs/cover"), import("$lib/components/outputs/labels")]);
+    if (!(await confirmCover(r.id, r.name))) return;
+    const p = prefs.value;
+    if (!p?.outputs) return;
+    try {
+      await prefs.update({ ...p, outputs: patchOutput(p.outputs, r.id, { enabled: true }) });
+    } catch (e) {
+      toasts.push({ kind: "error", message: `Couldn't turn on ${r.name}: ${cloudMessage(e)}` });
+    }
+  }
 
   let busy = $state(false);
   async function act(label: string, f: () => Promise<void>) {
@@ -242,8 +263,15 @@
 
 <AiJobsChip />
 
-{#if (notice && !v?.welcome) || showOutputsNotice}
+{#if (notice && !v?.welcome) || showOutputsNotice || showCover}
   <div class="notices">
+    {#if showCover}
+      <div class="notice outputs" role="status" data-outputs-covering>
+        <span>{coverText}</span>
+        <Button variant="primary" size="sm" onclick={() => void turnOnCovered()}>{covering.length === 1 ? "Turn on" : "Show outputs"}</Button>
+        <Button variant="ghost" size="sm" onclick={() => (coverDismissed = coverText)}>Dismiss</Button>
+      </div>
+    {/if}
     {#if showOutputsNotice}
       <div class="notice outputs" role="status" data-outputs-not-started>
         <span>{outputsNotice}</span>

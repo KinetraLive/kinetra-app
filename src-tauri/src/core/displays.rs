@@ -277,6 +277,7 @@ impl AppState {
     fn displays_service_reconcile(&self) {
         let d = self.displays_rt();
         let want = d.watchers.load(Ordering::SeqCst) > 0 || d.needed.load(Ordering::SeqCst);
+        let mut started = false;
         let stopped = {
             let mut svc = lock(&d.svc);
             match (want, svc.is_some()) {
@@ -291,7 +292,10 @@ impl AppState {
                             st.displays_refresh(true);
                         }
                     })) {
-                        Ok(w) => *svc = Some(w),
+                        Ok(w) => {
+                            *svc = Some(w);
+                            started = true;
+                        }
                         Err(e) => tracing::warn!("display hot-plug watcher not started: {e}"),
                     }
                     None
@@ -302,6 +306,11 @@ impl AppState {
         };
         // Joined outside the lock (its callback may be waiting for it).
         drop(stopped);
+        // Displays may have changed while nothing watched them: read them now, so the list the
+        // watcher keeps (and the next plan) is never an old one.
+        if started {
+            self.displays_refresh(false);
+        }
     }
 
     /// Stops the watcher (app exit).

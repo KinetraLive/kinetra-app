@@ -44,6 +44,7 @@
     type BackgroundKind,
   } from "$lib/components/outputs/model";
   import { audioDevices, audioOf, deviceOptions } from "$lib/components/outputs/audio.svelte";
+  import { confirmCover } from "$lib/components/outputs/cover";
   import { isMac } from "$lib/platform";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { DisplayInfo, OutputConfig, OutputStatus, TestPattern } from "$lib/types";
@@ -71,6 +72,15 @@
   let name = $derived(o.name);
 
   const patch = (p: Partial<OutputConfig>) => onsave(patchOutput(outputs, o.id, p));
+  // Turning on over Kinetra's own display asks first; Cancel puts the switch back.
+  let switchKey = $state(0);
+  async function setOn(on: boolean) {
+    if (on && !(await confirmCover(o.id, o.name))) {
+      switchKey++;
+      return;
+    }
+    patch({ enabled: on });
+  }
 
   const mac = isMac();
   const audio = $derived(audioOf(o));
@@ -113,7 +123,7 @@
 
 <li class="output" data-output={o.id} aria-labelledby="{uid}-name">
   <div class="head">
-    <Switch label="Show {o.name}" hideLabel checked={o.enabled} onchange={(on) => patch({ enabled: on })} />
+    {#key switchKey}<Switch label="Show {o.name}" hideLabel checked={o.enabled} onchange={(on) => void setOn(on)} />{/key}
     <span class="field vf vf-within name">
       <input
         id="{uid}-name"

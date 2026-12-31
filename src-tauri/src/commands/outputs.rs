@@ -112,6 +112,63 @@ pub async fn decklink_info(
     .await
 }
 
+/// Whether turning output `id` on would cover the display Kinetra's main window is on (the UI
+/// warns first).
+#[tauri::command]
+pub async fn output_would_cover(state: State<'_, AppState>, id: String) -> AppResult<bool> {
+    let state = state.inner().clone();
+    blocking(move || Ok(state.output_would_cover(&id))).await
+}
+
+/// The user confirmed the warning for output `id`: turned on now, it may cover Kinetra.
+#[tauri::command]
+pub async fn output_cover_accept(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state.output_cover_accept(&id);
+        Ok(())
+    })
+    .await
+}
+
+/// Esc pressed (`down`) or released in this window: held for 5 s, the outputs covering it turn
+/// off (`AppState::outputs_escape`).
+#[tauri::command]
+pub async fn output_escape(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    down: bool,
+) -> AppResult<()> {
+    let at = if down { window_center(&window) } else { None };
+    let state = state.inner().clone();
+    blocking(move || {
+        state.outputs_escape(at, down);
+        Ok(())
+    })
+    .await
+}
+
+/// A window's center in display coordinates (Windows: physical pixels; macOS: points), as
+/// `DisplayInfo` and the output windows' plans use them. None while minimized.
+fn window_center(w: &tauri::Window) -> Option<(f64, f64)> {
+    if w.is_minimized().unwrap_or(false) {
+        return None;
+    }
+    let pos = w.outer_position().ok()?;
+    let size = w.outer_size().ok()?;
+    #[cfg(target_os = "macos")]
+    {
+        let scale = w.scale_factor().ok()?;
+        let (pos, size) = (pos.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+        Some((pos.x + size.width / 2.0, pos.y + size.height / 2.0))
+    }
+    #[cfg(not(target_os = "macos"))]
+    Some((
+        f64::from(pos.x) + f64::from(size.width) / 2.0,
+        f64::from(pos.y) + f64::from(size.height) / 2.0,
+    ))
+}
+
 /// Turns every output off (Output › All outputs off).
 #[tauri::command]
 pub async fn all_outputs_off(state: State<'_, AppState>) -> AppResult<()> {

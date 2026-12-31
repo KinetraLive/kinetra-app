@@ -25,6 +25,7 @@
   import { cloudLinks } from "$lib/api/license";
   import { openInBrowser } from "$lib/components/license/open";
   import { inUse, limitParts, refusalOf } from "$lib/components/outputs/limit";
+  import { confirmCover } from "$lib/components/outputs/cover";
   import { listScreenDocs } from "$lib/api/screens";
   import Button from "$lib/components/Button.svelte";
   import SettingsSection from "$lib/components/SettingsSection.svelte";
@@ -137,6 +138,14 @@
     } catch (e) {
       toasts.push({ kind: "error", message: `Couldn't save the output: ${toAppError(e).message}` });
     }
+  }
+
+  /** "Turn on" next to an output held back so it doesn't cover Kinetra: the same warning. */
+  async function turnOnCovered(e: MouseEvent, o: OutputConfig) {
+    e.preventDefault();
+    if (!(await confirmCover(o.id, o.name))) return;
+    const now = prefs.value?.outputs ?? outputs;
+    void save(now.map((x) => (x.id === o.id ? { ...x, enabled: true } : x)));
   }
 
   function add() {
@@ -262,7 +271,7 @@
           <li class="limit" role="status" data-output-limit={refused.reason}>
             <TriangleAlert size={14} aria-hidden="true" />
             <span>
-              {#if refused.reason === "start" && !limit.free}Didn't start when Kinetra opened. Turn it on to start it.{:else}{#if refused.reason === "start"}{"Didn't start. "}{/if}{words.lead}{#if limit.upgradeTo}, or <a class="link" href="#upgrade" onclick={upgrade}>upgrade to Pro</a> for up to {limit.upgradeTo}{/if}.{/if}
+              {#if refused.reason === "cover"}Didn't start, so it doesn't cover Kinetra. <a class="link" href="#turn-on" onclick={(e) => void turnOnCovered(e, o)}>Turn on</a>{:else if refused.reason === "start" && !limit.free}Didn't start when Kinetra opened. Turn it on to start it.{:else}{#if refused.reason === "start"}{"Didn't start. "}{/if}{words.lead}{#if limit.upgradeTo}, or <a class="link" href="#upgrade" onclick={upgrade}>upgrade to Pro</a> for up to {limit.upgradeTo}{/if}.{/if}
             </span>
           </li>
         {/if}

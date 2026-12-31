@@ -173,7 +173,9 @@ impl OutputWindows {
         let _ = w.set_cursor_visible(false);
         #[cfg(target_os = "macos")]
         macos_output_window(&w, true);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        show_inactive(&w)?;
+        #[cfg(not(any(windows, target_os = "macos")))]
         w.show().map_err(|e| e.to_string())?;
         // A display with another scale factor may have resized it while it moved there.
         place(&w, p);
@@ -303,6 +305,57 @@ impl OutputWindows {
                 st.outputs_host_changed();
             }
         }
+    }
+}
+
+/// Windows: shows an output window without leaving it the active window. tao keeps a window
+/// built with `focused(false)` from taking focus only while it is created, and shows it later
+/// with `SW_SHOW`, which activates it: the keyboard then went to the output page, which
+/// handles no keys, so holding Esc (and Ctrl+K) did nothing while the output covered Kinetra.
+/// Right after the show, on the main thread, the window that was in front gets activation
+/// back. No key-press tricks: if Kinetra wasn't in front, the show couldn't activate it.
+#[cfg(windows)]
+fn show_inactive(w: &WebviewWindow) -> Result<(), String> {
+    let win = w.clone();
+    w.run_on_main_thread(move || {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+        // SAFETY: plain Win32 calls on window handles, on the UI thread; nothing is shared.
+        let before = unsafe { GetForegroundWindow() };
+        // On the main thread this shows the window now (not queued), so the check below sees it.
+        if let Err(e) = win.show() {
+            tracing::warn!("{}: show: {e}", win.label());
+            return;
+        }
+        let Ok(me) = win.hwnd() else { return };
+        // SAFETY: as above.
+        let now = unsafe { GetForegroundWindow() };
+        if now == me && before != me && !before.is_invalid() {
+            // SAFETY: as above; `before` may be gone by now, which only makes the call fail.
+            let _ = unsafe { SetForegroundWindow(before) };
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Windows: activates Kinetra's main window while an output window is the active window
+/// (called on the main thread from the output's focus event, e.g. after a click on it). The
+/// event can arrive after `show_inactive` already gave activation back (to Preferences, say),
+/// so it acts only if the output is still in front. Plain `SetForegroundWindow`: Kinetra is
+/// in front at that moment, so Windows allows it; no key-press tricks.
+#[cfg(windows)]
+pub fn give_keyboard_back(output: &tauri::Window) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+    let Ok(me) = output.hwnd() else { return };
+    // SAFETY: plain Win32 calls on live window handles, on the UI thread.
+    if unsafe { GetForegroundWindow() } != me {
+        return;
+    }
+    let Some(main) = output.app_handle().get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    if let Ok(h) = main.hwnd() {
+        // SAFETY: as above.
+        let _ = unsafe { SetForegroundWindow(h) };
     }
 }
 
@@ -451,11 +504,56 @@ impl OutputHost for OutputWindows {
             }
         }
     }
+
+    fn hint(&self, labels: &[String], text: Option<&str>) {
+        let js = hint_script(text);
+        for label in labels {
+            if let Some(w) = self.app.get_webview_window(label) {
+                if let Err(e) = w.eval(&js) {
+                    tracing::warn!("{label}: hint not shown: {e}");
+                }
+            }
+        }
+    }
+}
+
+/// Shows or removes the Esc hint over an output page (any page: the renderer, a pattern, the
+/// idle page). Injected by the app, so the renderer has no code for it; inline styles only.
+fn hint_script(text: Option<&str>) -> String {
+    const ID: &str = "kinetra-esc-hint";
+    match text {
+        None => format!("document.getElementById({ID:?})?.remove();"),
+        Some(t) => {
+            let t = serde_json::to_string(t).unwrap_or_else(|_| "\"\"".into());
+            format!(
+                "(()=>{{let e=document.getElementById({ID:?});if(!e){{e=document.createElement('div');\
+                 e.id={ID:?};const s=e.style;s.position='fixed';s.left='50%';s.top='50%';\
+                 s.transform='translate(-50%,-50%)';s.zIndex='2147483647';s.padding='16px 24px';\
+                 s.borderRadius='6px';s.background='rgba(12,15,18,0.88)';s.color='#fff';\
+                 s.font=\"600 24px system-ui,'Segoe UI',sans-serif\";s.pointerEvents='none';\
+                 (document.body||document.documentElement).appendChild(e);}}e.textContent={t};}})();"
+            )
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_esc_hint_is_set_as_text() {
+        let s = hint_script(Some("Keep holding Esc \"<b>\""));
+        assert!(
+            s.contains(r#"e.textContent="Keep holding Esc \"<b>\"";"#),
+            "{s}"
+        );
+        assert!(!s.contains("innerHTML"));
+        assert_eq!(
+            hint_script(None),
+            r#"document.getElementById("kinetra-esc-hint")?.remove();"#
+        );
+    }
 
     #[test]
     fn output_labels() {

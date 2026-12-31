@@ -1094,8 +1094,8 @@ impl AppState {
         p
     }
 
-    /// At launch, before any output starts: `ids` stay off for this run without changing
-    /// prefs.json (`held_outputs`).
+    /// `ids` stay off for this run without changing prefs.json (`held_outputs`): at launch above
+    /// the plan's limit, or held back so they don't cover Kinetra's window (`core::outputs`).
     pub(crate) fn hold_outputs(&self, ids: &[String]) {
         let mut g = write(&self.inner.prefs);
         let mut held = lock(&self.inner.held_outputs);

@@ -19,6 +19,13 @@ export const outputTestPattern = (id: string, pattern: TestPattern | null) =>
   call<void>("output_test_pattern", { id, pattern });
 /** Shows each display's name and resolution full-screen for 3 s. */
 export const identifyDisplays = () => call<void>("identify_displays");
+/** Whether turning output `id` on would cover the display Kinetra's main window is on (the UI warns
+ * first: `components/outputs/cover.ts`). */
+export const outputWouldCover = (id: string) => call<boolean>("output_would_cover", { id });
+/** The user confirmed the cover warning for `id`: turned on right after, it shows. */
+export const outputCoverAccept = (id: string) => call<void>("output_cover_accept", { id });
+/** Esc pressed (`true`) or released in this window: held 5 s, the outputs covering it turn off. */
+export const outputEscape = (down: boolean) => call<void>("output_escape", { down });
 /** Turns every output off (Output › All outputs off). */
 export const allOutputsOff = () => call<void>("all_outputs_off");
 /** Whether NDI outputs can run here, whether the NDI Runtime is installed, its download link and a

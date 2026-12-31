@@ -1796,6 +1796,10 @@ pub enum OutputRefusal {
     TurnOn,
     /// On when Kinetra started, above the plan's limit: not started (and saved off).
     Start,
+    /// Held back (off for this run, still on in prefs.json) because its window would cover the
+    /// display Kinetra's main window is on: at launch, or after a display change (any plan;
+    /// `core::outputs` "Covering Kinetra").
+    Cover,
 }
 
 /// An output the limit kept off.
@@ -1822,7 +1826,8 @@ pub struct OutputLimitView {
     pub upgrade_to: Option<u32>,
     /// The names of the outputs that count now, in list order (the message names them).
     pub running: Vec<String>,
-    /// Outputs the limit kept off, in list order.
+    /// Outputs the limit kept off, and outputs held back so they don't cover Kinetra
+    /// ([`OutputRefusal::Cover`]), in list order.
     pub refused: Vec<RefusedOutput>,
 }
 
