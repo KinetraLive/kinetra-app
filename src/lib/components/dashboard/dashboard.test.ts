@@ -48,6 +48,7 @@ const api = vi.hoisted(() => ({
   newsGet: vi.fn(),
   onNews: vi.fn(),
   listOutputs: vi.fn(),
+  outputLimit: vi.fn(),
   getControls: vi.fn(),
   controlApiView: vi.fn(),
   onControlApi: vi.fn(() => () => {}),
@@ -252,6 +253,7 @@ beforeEach(() => {
     return () => events.handlers.delete("news-changed");
   });
   api.listOutputs.mockResolvedValue([]);
+  api.outputLimit.mockResolvedValue({ used: 0, limit: 8, free: false, upgradeTo: null, running: [], refused: [] });
   api.getControls.mockResolvedValue({ schemaVersion: 1, mappings: [] });
   api.controlApiView.mockResolvedValue({ enabled: false, clients: [] });
   api.oscStatus.mockResolvedValue({ state: "off" });
