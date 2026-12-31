@@ -46,7 +46,8 @@ vi.mock("$lib/projectFlow", () => ({
 
 import AppShell from "./AppShell.svelte";
 import ProjectSwitcher from "./ProjectSwitcher.svelte";
-import Sidebar, { HOVER_CLOSE_MS, HOVER_OPEN_MS } from "./Sidebar.svelte";
+import Sidebar from "./Sidebar.svelte";
+import { sidebarWindow } from "./sidebar-state.svelte";
 import TopBar from "./TopBar.svelte";
 import { server } from "$lib/stores/output-server.svelte";
 import { project } from "$lib/stores/project.svelte";
@@ -119,8 +120,29 @@ describe("Logo", () => {
 });
 
 describe("Sidebar", () => {
-  const overlay = () => document.querySelector<HTMLElement>(".overlay");
-  const isOpen = () => overlay()?.classList.contains("open") ?? false;
+  const mode = () => document.querySelector(".sidebar")?.getAttribute("data-mode");
+  const tip = () => document.querySelector<HTMLElement>(".sidebar .tip");
+  /** A matchMedia stub for the 1600 px rule, with its change listener. */
+  function stubWidth(wide: boolean) {
+    let listener: ((e: MediaQueryListEvent) => void) | undefined;
+    const mq = {
+      matches: wide,
+      addEventListener: (_: string, l: (e: MediaQueryListEvent) => void) => (listener = l),
+      removeEventListener: vi.fn(),
+    };
+    const matchMedia = vi.fn(() => mq);
+    vi.stubGlobal("matchMedia", matchMedia);
+    return { mq, matchMedia, resize: (w: boolean) => listener?.({ matches: w } as MediaQueryListEvent) };
+  }
+  /** The top bar and the sidebar: labelled, the fold button sits in the top bar by the logo. */
+  function renderNav() {
+    render(TopBar);
+    render(Sidebar);
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sidebarWindow.wide = false;
+  });
 
   it("marks the active route with aria-current, neutral: no accent dot, no brackets", () => {
     render(Sidebar);
@@ -139,33 +161,75 @@ describe("Sidebar", () => {
     expect(prefs.getAttribute("aria-current")).toBeNull();
   });
 
-  it("from 1600 px wide the sidebar is labelled, with no pin and no overlay", async () => {
-    let listener: ((e: MediaQueryListEvent) => void) | undefined;
-    const mq = {
-      matches: true,
-      addEventListener: (_: string, l: (e: MediaQueryListEvent) => void) => (listener = l),
-      removeEventListener: vi.fn(),
-    };
-    const matchMedia = vi.fn(() => mq);
-    vi.stubGlobal("matchMedia", matchMedia);
-    try {
-      render(Sidebar);
-      await tick();
-      expect(matchMedia).toHaveBeenCalledWith("(min-width: 1600px)");
-      expect(document.querySelector(".sidebar")?.getAttribute("data-mode")).toBe("pinned");
-      expect(overlay()).toBeNull();
-      expect(screen.queryByRole("button", { name: /Pin sidebar/ })).toBeNull();
-      expect(screen.getByRole("link", { name: "Control" }).textContent).toContain("Control");
-      // Narrower again: folded, the pin is back.
-      listener?.({ matches: false } as MediaQueryListEvent);
-      await tick();
-      expect(document.querySelector(".sidebar")?.getAttribute("data-mode")).toBe("rail");
-      expect(screen.getByRole("button", { name: "Pin sidebar" })).toBeTruthy();
-      cleanup();
-      expect(mq.removeEventListener).toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("with no choice it follows the window: labelled from 1600 px, icons below", async () => {
+    const w = stubWidth(true);
+    renderNav();
+    await tick();
+    expect(w.matchMedia).toHaveBeenCalledWith("(min-width: 1600px)");
+    expect(mode()).toBe("labelled");
+    expect(screen.getByRole("link", { name: "Control" }).textContent).toContain("Control");
+    // The fold button is there at this width too.
+    expect(screen.getByRole("button", { name: "Fold sidebar" }).getAttribute("aria-expanded")).toBe("true");
+    // Narrower: folded, the names become tooltips.
+    w.resize(false);
+    await tick();
+    expect(mode()).toBe("folded");
+    expect(screen.getByRole("link", { name: "Control" }).textContent).not.toContain("Control");
+    expect(screen.getByRole("button", { name: "Unfold sidebar" }).getAttribute("aria-expanded")).toBe("false");
+    cleanup();
+    expect(w.mq.removeEventListener).toHaveBeenCalled();
+  });
+
+  it("folds in a wide window and stays folded (sidebarFolded); unfolding pins it at any width", async () => {
+    const w = stubWidth(true);
+    const update = vi.spyOn(uiState, "update");
+    renderNav();
+    await tick();
+    const fold = screen.getByRole("button", { name: "Fold sidebar" });
+    // Neutral icon button: no accent fill.
+    expect(fold.classList.contains("fill")).toBe(false);
+    await fireEvent.click(fold);
+    expect(update).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: false, sidebarFolded: true });
+    expect(api.setUiState).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: false, sidebarFolded: true });
+    await tick();
+    expect(mode()).toBe("folded");
+    // The choice holds whatever the width.
+    w.resize(false);
+    await tick();
+    w.resize(true);
+    await tick();
+    expect(mode()).toBe("folded");
+    await fireEvent.click(screen.getByRole("button", { name: "Unfold sidebar" }));
+    expect(update).toHaveBeenLastCalledWith({ ...baseUi, sidebarPinned: true, sidebarFolded: false });
+    await tick();
+    w.resize(false);
+    await tick();
+    expect(mode()).toBe("labelled");
+  });
+
+  it("an old pinned sidebar stays labelled in a narrow window (the pin carries over)", async () => {
+    stubWidth(false);
+    uiState.set({ ...baseUi, sidebarPinned: true });
+    renderNav();
+    await tick();
+    expect(mode()).toBe("labelled");
+    expect(screen.getByRole("button", { name: "Fold sidebar" })).toBeTruthy();
+  });
+
+  it("Ctrl+B's command folds and unfolds the same way", async () => {
+    stubWidth(false);
+    const { toggleSidebar } = await import("./nav");
+    render(Sidebar);
+    await tick();
+    expect(mode()).toBe("folded");
+    await toggleSidebar();
+    await tick();
+    expect(uiState.value?.sidebarPinned).toBe(true);
+    expect(mode()).toBe("labelled");
+    await toggleSidebar();
+    await tick();
+    expect(uiState.value).toMatchObject({ sidebarPinned: false, sidebarFolded: true });
+    expect(mode()).toBe("folded");
   });
 
   it("Preferences opens the Preferences window instead of navigating", async () => {
@@ -185,38 +249,18 @@ describe("Sidebar", () => {
     );
   });
 
-  it("the pin button toggles sidebarPinned through uiState.update", async () => {
-    const update = vi.spyOn(uiState, "update");
-    render(Sidebar);
-    const pin = screen.getByRole("button", { name: "Pin sidebar" });
-    expect(pin.getAttribute("aria-pressed")).toBe("false");
-    // Neutral icon button: the state is in aria-pressed and the icon, never an accent fill.
-    expect(pin.classList.contains("fill")).toBe(false);
-    await fireEvent.click(pin);
-    expect(update).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: true });
-    expect(api.setUiState).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: true });
-    await tick();
-    const unpin = screen.getByRole("button", { name: "Unpin sidebar" });
-    expect(unpin.getAttribute("aria-pressed")).toBe("true");
-    // Pinned: labelled rows in the layout, no overlay.
-    expect(document.querySelector(".sidebar")?.getAttribute("data-mode")).toBe("pinned");
-    expect(overlay()).toBeNull();
-    expect(screen.getByRole("link", { name: "Templates" }).textContent).toContain("Templates");
-
-    await fireEvent.click(unpin);
-    expect(update).toHaveBeenLastCalledWith({ ...baseUi, sidebarPinned: false });
-  });
-
-  it("rolls back and toasts when saving the pin fails", async () => {
+  it("rolls back and toasts when saving the fold fails", async () => {
+    stubWidth(true);
     api.setUiState.mockRejectedValue("disk full");
-    render(Sidebar);
-    await fireEvent.click(screen.getByRole("button", { name: "Pin sidebar" }));
-    await vi.waitFor(() => expect(toasts.list.length).toBe(1));
-    expect(uiState.value?.sidebarPinned).toBe(false);
-    expect(toasts.list[0].kind).toBe("error");
-    expect(toasts.list[0].message).toContain("disk full");
+    renderNav();
     await tick();
-    expect(screen.getByRole("button", { name: "Pin sidebar" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Fold sidebar" }));
+    await vi.waitFor(() => expect(toasts.list.length).toBe(1));
+    expect(uiState.value?.sidebarFolded).toBeFalsy();
+    expect(toasts.list[0].kind).toBe("error");
+    expect(toasts.list[0].message).toBe("Couldn't fold the sidebar: disk full");
+    await tick();
+    expect(mode()).toBe("labelled");
   });
 
   it("moves focus between items with the arrow keys", async () => {
@@ -230,101 +274,67 @@ describe("Sidebar", () => {
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Preferences" }));
   });
 
-  describe("hover overlay (unpinned)", () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    it("opens after the hover delay, closes on mouseleave; the grid column stays the rail", async () => {
-      render(AppShell);
-      const shell = document.querySelector(".shell") as HTMLElement;
-      const sidebar = document.querySelector(".sidebar") as HTMLElement;
-      expect(shell.dataset.sidebar).toBe("rail");
-      expect(overlay()?.getAttribute("aria-hidden")).toBe("true");
-      expect(overlay()?.inert).toBe(true);
-
-      await fireEvent.mouseEnter(sidebar);
-      await vi.advanceTimersByTimeAsync(HOVER_OPEN_MS - 20);
-      expect(isOpen()).toBe(false);
-      await vi.advanceTimersByTimeAsync(20);
-      expect(isOpen()).toBe(true);
-      expect(overlay()?.hasAttribute("aria-hidden")).toBe(false);
-      expect(overlay()?.inert).toBe(false);
-      expect(screen.getByRole("link", { name: "Templates" }).textContent).toContain("Templates");
-      // The overlay floats over the content: the grid column (and the pin state) never change.
-      expect(shell.dataset.sidebar).toBe("rail");
-      expect(sidebar.dataset.mode).toBe("rail");
-      expect(api.setUiState).not.toHaveBeenCalled();
-
-      await fireEvent.mouseLeave(sidebar);
-      expect(isOpen()).toBe(true); // grace period
-      await vi.advanceTimersByTimeAsync(HOVER_CLOSE_MS);
-      expect(isOpen()).toBe(false);
-      expect(shell.dataset.sidebar).toBe("rail");
-      expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("does not open when the pointer leaves before the delay", async () => {
-      render(Sidebar);
-      const sidebar = document.querySelector(".sidebar") as HTMLElement;
-      await fireEvent.mouseEnter(sidebar);
-      await vi.advanceTimersByTimeAsync(HOVER_OPEN_MS / 2);
-      await fireEvent.mouseLeave(sidebar);
-      await vi.advanceTimersByTimeAsync(500);
-      expect(isOpen()).toBe(false);
-      expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("a press outside collapses the open overlay at once; a press inside keeps it", async () => {
-      render(AppShell);
-      const sidebar = document.querySelector(".sidebar") as HTMLElement;
-      await fireEvent.mouseEnter(sidebar);
-      await vi.advanceTimersByTimeAsync(HOVER_OPEN_MS);
-      expect(isOpen()).toBe(true);
-      // The pointer is still over the overlay (it covers the content's left edge).
-      await fireEvent.pointerDown(overlay() as HTMLElement);
-      expect(isOpen()).toBe(true);
-      await fireEvent.pointerDown(document.querySelector(".shell main, .shell .content") ?? document.body);
-      expect(isOpen()).toBe(false);
-    });
-
-    it("runs no timers at rest and none survive unmount", async () => {
-      const { unmount } = render(Sidebar);
-      expect(vi.getTimerCount()).toBe(0);
-      await fireEvent.mouseEnter(document.querySelector(".sidebar") as HTMLElement);
-      // Let Svelte's own 0 ms event-propagation timer run; what remains is the hover delay.
-      await vi.advanceTimersByTimeAsync(1);
-      expect(vi.getTimerCount()).toBe(1);
-      unmount();
-      expect(vi.getTimerCount()).toBe(0);
-    });
-  });
-
-  it("keyboard focus entering the rail opens the overlay; Escape closes it and restores focus", async () => {
+  it("folded: hover or keyboard focus shows the name in a tooltip beside the rail; no overlay", async () => {
     render(Sidebar);
-    const railDash = document.querySelector<HTMLElement>('.rail [data-idx="0"]') as HTMLElement;
-    railDash.focus();
-    await vi.waitFor(() => expect(isOpen()).toBe(true));
-    const overlayDash = overlay()?.querySelector<HTMLElement>('[data-idx="0"]') as HTMLElement;
-    await vi.waitFor(() => expect(document.activeElement).toBe(overlayDash));
-    expect(overlayDash.textContent).toContain("Dashboard");
-    expect(document.querySelector(".rail")?.getAttribute("aria-hidden")).toBe("true");
-
-    await fireEvent.keyDown(overlayDash, { key: "Escape" });
-    await vi.waitFor(() => expect(document.activeElement).toBe(railDash));
-    expect(isOpen()).toBe(false);
-  });
-
-  it("a pointer press does not open the overlay through focus", async () => {
-    render(Sidebar);
-    const railDash = document.querySelector<HTMLElement>('.rail [data-idx="0"]') as HTMLElement;
-    await fireEvent.pointerDown(railDash);
-    railDash.focus();
     await tick();
-    expect(isOpen()).toBe(false);
+    expect(mode()).toBe("folded");
+    expect(document.querySelector(".overlay")).toBeNull();
+    const control = screen.getByRole("link", { name: "Control" });
+    await fireEvent.pointerEnter(control);
+    expect(tip()?.textContent?.trim()).toBe("Control");
+    // The link's aria-label carries the name; the tooltip is only visual.
+    expect(tip()?.getAttribute("aria-hidden")).toBe("true");
+    await fireEvent.pointerLeave(control);
+    expect(tip()).toBeNull();
+    // Keyboard focus shows it too (jsdom has no :focus-visible, so stub the match).
+    const dash = screen.getByRole("link", { name: "Dashboard" });
+    const matches = vi.spyOn(dash, "matches").mockReturnValue(true);
+    dash.focus();
+    await tick();
+    expect(tip()?.textContent?.trim()).toBe("Dashboard");
+    expect(tip()?.classList.contains("focus")).toBe(true);
+    await fireEvent.keyDown(dash, { key: "Escape" });
+    expect(tip()).toBeNull();
+    matches.mockRestore();
+    dash.blur();
+  });
+
+  it("labelled: links show no tooltip; the fold button sits in the top bar by the logo", async () => {
+    stubWidth(true);
+    renderNav();
+    await tick();
+    await fireEvent.pointerEnter(screen.getByRole("link", { name: "Control" }));
+    expect(tip()).toBeNull();
+    const fold = screen.getByRole("button", { name: "Fold sidebar" });
+    // In the logo's slot (the sidebar's width), after the logo; none at the bottom of the rail.
+    const brand = fold.closest(".brand");
+    expect(brand?.closest("header.topbar")).toBeTruthy();
+    expect(brand?.firstElementChild?.getAttribute("aria-label")).toBe("Kinetra");
+    expect(document.querySelector(".sidebar [data-idx='fold']")).toBeNull();
+    // IconButton's own tooltip names it, with Ctrl+B for assistive tech.
+    expect(fold.getAttribute("data-tip")).toBe("Fold sidebar");
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("folded: the fold button is at the top of the rail, above Dashboard, with the rail's tooltip", async () => {
+    stubWidth(false);
+    renderNav();
+    await tick();
+    expect(mode()).toBe("folded");
+    expect(document.querySelector(".topbar [data-idx='fold']")).toBeNull();
+    const fold = screen.getByRole("button", { name: "Unfold sidebar" });
+    const rail = document.querySelector(".rail") as HTMLElement;
+    expect(rail.firstElementChild?.contains(fold)).toBe(true);
+    const dash = screen.getByRole("link", { name: "Dashboard" });
+    expect(fold.compareDocumentPosition(dash) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Preferences stays at the bottom, with nothing after it in the foot.
+    expect(screen.getByRole("link", { name: "Preferences" }).parentElement?.lastElementChild?.getAttribute("aria-label")).toBe("Preferences");
+    await fireEvent.pointerEnter(fold);
+    expect(tip()?.textContent?.trim()).toBe("Unfold sidebar");
+    await fireEvent.pointerLeave(fold);
+    expect(tip()).toBeNull();
+    await fireEvent.click(fold);
+    expect(api.setUiState).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: true, sidebarFolded: false });
   });
 
   it("the rail clips horizontally and has no pseudo-element labels", () => {
@@ -336,8 +346,10 @@ describe("Sidebar", () => {
     render(Sidebar);
     const rail = document.querySelector(".rail") as HTMLElement;
     expect(rail.scrollWidth).toBeLessThanOrEqual(rail.clientWidth);
-    // No tooltip-bearing elements (IconButton's data-tip) inside the rail.
+    // No tooltip-bearing elements (IconButton's data-tip) inside the rail: its tooltip sits
+    // outside it, so the clip never cuts it off.
     expect(rail.querySelector("[data-tip]")).toBeNull();
+    expect(rail.querySelector(".tip")).toBeNull();
   });
 });
 
@@ -477,14 +489,20 @@ describe("AppShell keyboard shortcuts", () => {
     }
   });
 
-  it("Ctrl+B toggles the pin", async () => {
+  it("Ctrl+B unfolds and folds the sidebar", async () => {
     render(AppShell);
+    expect(document.querySelector(".shell")?.getAttribute("data-sidebar")).toBe("auto");
     await fireEvent.keyDown(window, { key: "b", code: "KeyB", ctrlKey: true });
-    expect(api.setUiState).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: true });
+    expect(api.setUiState).toHaveBeenCalledWith({ ...baseUi, sidebarPinned: true, sidebarFolded: false });
     await tick();
-    expect(document.querySelector(".shell")?.getAttribute("data-sidebar")).toBe("pinned");
+    expect(document.querySelector(".shell")?.getAttribute("data-sidebar")).toBe("open");
+    // The same button and keys wherever it sits: the top bar while unfolded, the rail while folded.
+    expect(screen.getByRole("button", { name: "Fold sidebar" }).getAttribute("aria-keyshortcuts")).toBe("Control+B");
     await fireEvent.keyDown(window, { key: "b", code: "KeyB", ctrlKey: true });
-    expect(api.setUiState).toHaveBeenLastCalledWith({ ...baseUi, sidebarPinned: false });
+    expect(api.setUiState).toHaveBeenLastCalledWith({ ...baseUi, sidebarPinned: false, sidebarFolded: true });
+    await tick();
+    expect(document.querySelector(".shell")?.getAttribute("data-sidebar")).toBe("folded");
+    expect(screen.getByRole("button", { name: "Unfold sidebar" }).getAttribute("aria-keyshortcuts")).toBe("Control+B");
   });
 
   it("Ctrl+B rolls back and toasts when saving fails", async () => {
@@ -493,8 +511,9 @@ describe("AppShell keyboard shortcuts", () => {
     await fireEvent.keyDown(window, { key: "b", code: "KeyB", ctrlKey: true });
     await vi.waitFor(() => expect(toasts.list.length).toBe(1));
     expect(uiState.value?.sidebarPinned).toBe(false);
+    expect(toasts.list[0].message).toBe("Couldn't unfold the sidebar: disk full");
     await tick();
-    expect(document.querySelector(".shell")?.getAttribute("data-sidebar")).toBe("rail");
+    expect(document.querySelector(".shell")?.getAttribute("data-sidebar")).toBe("auto");
   });
 
   it("wraps the page in the animated content area", () => {

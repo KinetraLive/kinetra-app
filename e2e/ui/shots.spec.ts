@@ -2,7 +2,7 @@
 //
 // Each scenario loads the built app with a mock Tauri backend (./mock-tauri.ts) and saves PNGs at
 // 1440×900 in dark and light to review/kinetra-m7/. Screen thumbnails are the REAL renderer:
-// http://127.0.0.1:7770/* is routed (inside this browser only) to the fixture output server, and
+// The mock output server (http://localhost:7770/*) is routed (inside this browser only) to the fixture output server, and
 // each thumbnail's WebSocket is bridged to the fixture's `test` screen when that screen is on air
 // in the scenario (so on-air thumbnails show the real lower third), otherwise left silent
 // (transparent output over the checkerboard). Nothing listens on 7770 and no app process is used.
@@ -60,18 +60,18 @@ const SPEAKERS: SourceDoc = {
     { key: "room", label: "Room" },
   ],
   rows: [
-    ["Ingrid Vale", "Head of Product", "Nordlys", "Keynote: live graphics at scale", "Main stage"],
-    ["Tomas Berg", "Lighting director", "Fjord Live", "Designing for the camera", "Studio B"],
-    ["Amara Okafor", "Engineer", "Signal & Co", "IP video in practice", "Main stage"],
-    ["Lena Fischer", "Producer", "Rundfunk Nord", "Run of show without stress", "Studio B"],
-    ["Kenji Sato", "Graphics operator", "Pixel Harbour", "Templates that survive the show", "Workshop 1"],
-    ["Sofia Lind", "Audio engineer", "Klang", "Mixing for streams", "Workshop 2"],
-    ["Marco Rossi", "Director", "Studio Nove", "Multi-camera storytelling", "Main stage"],
-    ["Aisha Rahman", "Streaming lead", "Wavecast", "Latency budgets", "Studio B"],
-    ["Henrik Dahl", "CTO", "Kinetic Labs", "Automation for small crews", "Workshop 1"],
-    ["Chloé Martin", "Designer", "Atelier Lumen", "Type for broadcast", "Workshop 2"],
-    ["Daniel Novak", "Camera operator", "Fjord Live", "Shooting for vertical", "Studio B"],
-    ["Priya Nair", "Data journalist", "Rundfunk Nord", "Live data on air", "Main stage"],
+    ["[Name 10]", "[Role 10]", "[Company 1]", "[Title 1]", "Main stage"],
+    ["[Name 18]", "[Role 18]", "[Company 2]", "[Title 2]", "Studio B"],
+    ["[Name 19]", "[Role 19]", "[Company 3]", "[Title 3]", "Main stage"],
+    ["[Name 20]", "[Role 20]", "[Company 4]", "[Title 4]", "Studio B"],
+    ["[Name 21]", "[Role 21]", "[Company 5]", "[Title 5]", "Workshop 1"],
+    ["[Name 22]", "[Role 22]", "[Company 6]", "[Title 6]", "Workshop 2"],
+    ["[Name 23]", "[Role 23]", "[Company 7]", "[Title 7]", "Main stage"],
+    ["[Name 24]", "[Role 24]", "[Company 8]", "[Title 8]", "Studio B"],
+    ["[Name 25]", "[Role 25]", "[Company 9]", "[Title 9]", "Workshop 1"],
+    ["[Name 26]", "[Role 26]", "[Company 10]", "[Title 10]", "Workshop 2"],
+    ["[Name 27]", "[Role 27]", "[Company 2]", "[Title 11]", "Studio B"],
+    ["[Name 28]", "[Role 28]", "[Company 4]", "[Title 12]", "Main stage"],
   ].map(([name, title, company, session, room]) => ({ name, title, company, session, room })),
   index: 1,
   updatedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
@@ -130,7 +130,7 @@ for (const theme of ["dark", "light"] as const) {
   test.describe(`${theme}`, () => {
     test.beforeEach(async ({ server }) => {
       await server.cmd("clear");
-      await server.cmd(`fields {"name":"Ada Lovelace","title":"Analyst & Mathematician"}`);
+      await server.cmd(`fields {"name":"[Name 2]","title":"[Role 2]"}`);
       await server.cmd("show");
     });
 
@@ -198,9 +198,9 @@ for (const theme of ["dark", "light"] as const) {
         testOnAir: false,
         noProject: true,
         recents: [
-          { path: "D:\\Shows\\Evening News", name: "Evening News", lastOpenedAt: ago(2), missing: false },
-          { path: "D:\\Shows\\Sunday Sport", name: "Sunday Sport", lastOpenedAt: ago(30), missing: false },
-          { path: "E:\\Archive\\Election 2025", name: "Election 2025", lastOpenedAt: ago(24 * 40), missing: true },
+          { path: "[Folder 1]", name: "[Event]", lastOpenedAt: ago(2), missing: false },
+          { path: "[Folder 2]", name: "[Event 2]", lastOpenedAt: ago(30), missing: false },
+          { path: "[Folder 3]", name: "[Event 3]", lastOpenedAt: ago(24 * 40), missing: true },
         ],
       });
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -213,10 +213,10 @@ for (const theme of ["dark", "light"] as const) {
       // In the cloud: the account's projects, then Download's panel (slice 10).
       await page.getByRole("button", { name: /New project/ }).click();
       await page.getByRole("button", { name: /In the cloud/ }).click();
-      await expect(page.getByText("Spring gala")).toBeVisible();
+      await expect(page.getByText("[Event 4]")).toBeVisible();
       await shot(page, `${theme}-118-picker-in-the-cloud`);
       await page.getByRole("button", { name: "Download", exact: true }).nth(1).click();
-      await expect(page.getByText("D:\\Shows\\spring-gala")).toBeVisible();
+      await expect(page.getByText("[Folder 4]")).toBeVisible();
       await shot(page, `${theme}-118-picker-download`);
     });
 
@@ -229,7 +229,7 @@ for (const theme of ["dark", "light"] as const) {
       const dialog = page.getByRole("dialog", { name: "Version history" });
       await expect(dialog.getByText("After soundcheck")).toBeVisible();
       await dialog.getByRole("button", { name: "Restore…" }).nth(1).click();
-      await expect(dialog.getByText("D:\\Shows\\election-night-2026-10-15-1040")).toBeVisible();
+      await expect(dialog.getByText("[Folder 5] (restored)")).toBeVisible();
       await shot(page, `${theme}-119-history-restore`);
       await dialog.getByLabel("Replace this project").check();
       await expect(dialog.getByText(/backs up the project as it is first/)).toBeVisible();
@@ -732,7 +732,7 @@ for (const theme of ["dark", "light"] as const) {
       await open(page, "/sources", { ...base, sourceDocs: [...(base.sourceDocs ?? []), SPEAKERS] });
       await page.getByRole("option", { name: /Speakers/ }).click();
       const grid = page.getByRole("grid", { name: "Rows of Speakers" });
-      await expect(grid.locator('[role="gridcell"][data-r="0"][data-c="0"]')).toHaveText("Ingrid Vale");
+      await expect(grid.locator('[role="gridcell"][data-r="0"][data-c="0"]')).toHaveText("[Name 10]");
       // Rows 4–6 selected, the active cell in row 6.
       await grid.locator('[role="rowheader"][data-r="3"]').click();
       await grid.locator('[role="gridcell"][data-r="5"][data-c="2"]').click({ modifiers: ["Shift"] });
@@ -742,7 +742,7 @@ for (const theme of ["dark", "light"] as const) {
         const dt = new DataTransfer();
         dt.setData(
           "text/plain",
-          "Name\tCompany\tSession\tTwitter\r\nJonas Lie\tNordlys\tClosing panel\t@jlie\r\nMaja Holm\tKlang\tSound for small rooms\t@majah\r\nOle Brun\tPixel Harbour\tLower thirds 101\t\r\n",
+          "Name\tCompany\tSession\tTwitter\r\n[Name 7]\t[Company 1]\t[Title 13]\t[Handle 1]\r\n[Name 15]\t[Company 6]\t[Title 14]\t[Handle 2]\r\n[Name 16]\t[Company 5]\t[Title 15]\t\r\n",
         );
         document
           .querySelector('[role="grid"]')!
@@ -912,10 +912,10 @@ for (const theme of ["dark", "light"] as const) {
       await expect(schedule).toBeVisible({ timeout: 15_000 });
       // The view (from the real engine) and the document (titles) are in.
       await expect(schedule.locator('[data-status="now"]')).toBeVisible();
-      await expect(schedule.locator("[data-next]")).toContainText("Ingrid Vale");
+      await expect(schedule.locator("[data-next]")).toContainText("[Name 10]");
       await expect(schedule.locator('[data-badge="delayed"]').first()).toBeVisible();
       const out = page.frameLocator('iframe[title="Event preview"]');
-      await expect(out.getByText("Northbound Collective").first()).toBeVisible({ timeout: 15_000 });
+      await expect(out.getByText("[Name 9]").first()).toBeVisible({ timeout: 15_000 });
       await revealRecipe(page, "rcp1event0");
       await shot(page, `${theme}-31-control-recipes`);
 
@@ -999,7 +999,7 @@ for (const theme of ["dark", "light"] as const) {
       await open(page, `/screens/${EVENT_SCREEN}`, m7Scenario(theme));
       const out = page.frameLocator('iframe[title="Screen output"]');
       await expect(out.locator('[data-state="in"]')).toHaveCount(1, { timeout: 15_000 });
-      await expect(out.getByText("Ingrid Vale").first()).toBeVisible();
+      await expect(out.getByText("[Name 10]").first()).toBeVisible();
       // The three layers fill the screen; pick the board from the layers panel.
       await page.getByRole("complementary", { name: "Layers" }).getByText("Schedule board", { exact: true }).first().click();
       await page.waitForTimeout(800);
@@ -1517,7 +1517,7 @@ const RESIZE_DOC: ScreenDoc = {
       kind: "template",
       templateId: "t1guestbar",
       rect: designBox("classic-bar"),
-      fields: { name: "Grace Hopper", title: "Rear Admiral, computer scientist" },
+      fields: { name: "[Name 1]", title: "[Role 1]" },
       vars: {},
     },
     {
@@ -1529,10 +1529,10 @@ const RESIZE_DOC: ScreenDoc = {
       fields: {
         title: "Standings",
         rows: JSON.stringify([
-          { name: "Ingrid Vale", team: "Nordlys", score: "128" },
-          { name: "Jonas Berg", team: "Fjell", score: "117" },
-          { name: "Mari Lund", team: "Brygge", score: "96" },
-          { name: "Ola Nordmann", team: "Kite & Key", score: "74" },
+          { name: "[Name 10]", team: "[Team A]", score: "128" },
+          { name: "[Name 13]", team: "[Team B]", score: "117" },
+          { name: "[Name 14]", team: "[Team C]", score: "96" },
+          { name: "[Name 17]", team: "[Team D]", score: "74" },
         ]),
       },
       vars: {},
@@ -1626,26 +1626,26 @@ const MIDI_SCENARIO = (theme: "dark" | "light"): MockScenario => ({
   ...variantsScenario(theme),
   control: { selectedScreenId: "s1main01ab", gridColumns: 2, liveEdit: "onTake", hotkeys: { "s1main01ab/l2guest": "F2" } },
   midiDevices: [
-    { name: "APC40 mkII", input: true, output: true, active: true },
-    { name: "Launchpad X", input: true, output: true, active: true },
+    { name: "[Controller 1]", input: true, output: true, active: true },
+    { name: "[Controller 2]", input: true, output: true, active: true },
     { name: "loopMIDI Port", input: true, output: true, active: false },
   ],
   midiPrefs: {
     inputs: { "nanoKONTROL2": { enabled: true } },
-    feedback: { "APC40 mkII": { output: null, profile: "apc40" } },
+    feedback: { "[Controller 1]": { output: null, profile: "apc40" } },
   },
   controls: {
     mappings: [
-      { id: "m1guest000", source: { device: "APC40 mkII", channel: 1, kind: "note", number: 53 }, target: { kind: "command", commandId: "live.toggle:s1main01ab/l2guest" }, feedback: true },
-      { id: "m2strap000", source: { device: "APC40 mkII", channel: 1, kind: "note", number: 54 }, target: { kind: "command", commandId: "live.toggle:s1main01ab/l1strap" }, feedback: true },
-      { id: "m3intro000", source: { device: "APC40 mkII", channel: 1, kind: "note", number: 82 }, target: { kind: "command", commandId: "cue.go:mac1intro0" }, feedback: true },
+      { id: "m1guest000", source: { device: "[Controller 1]", channel: 1, kind: "note", number: 53 }, target: { kind: "command", commandId: "live.toggle:s1main01ab/l2guest" }, feedback: true },
+      { id: "m2strap000", source: { device: "[Controller 1]", channel: 1, kind: "note", number: 54 }, target: { kind: "command", commandId: "live.toggle:s1main01ab/l1strap" }, feedback: true },
+      { id: "m3intro000", source: { device: "[Controller 1]", channel: 1, kind: "note", number: 82 }, target: { kind: "command", commandId: "cue.go:mac1intro0" }, feedback: true },
       { id: "m4next0000", source: { device: null, channel: 1, kind: "note", number: 82 }, target: { kind: "command", commandId: "cue.go:mac2nextg0" }, feedback: true },
-      { id: "m5panic000", source: { device: "APC40 mkII", channel: 1, kind: "note", number: 98 }, target: { kind: "command", commandId: "live.panic" }, feedback: false },
-      { id: "m6fader000", source: { device: "APC40 mkII", channel: 1, kind: "cc", number: 7 }, target: { kind: "value", screenId: "s1main01ab", layerId: "l3bug", target: { kind: "opacity" } }, feedback: false },
+      { id: "m5panic000", source: { device: "[Controller 1]", channel: 1, kind: "note", number: 98 }, target: { kind: "command", commandId: "live.panic" }, feedback: false },
+      { id: "m6fader000", source: { device: "[Controller 1]", channel: 1, kind: "cc", number: 7 }, target: { kind: "value", screenId: "s1main01ab", layerId: "l3bug", target: { kind: "opacity" } }, feedback: false },
     ],
   },
-  osc: { enabled: true, port: 9000, allow: ["192.168.1.31", "192.168.1.40"], feedback: { host: "192.168.1.31", port: 9001 } },
-  midiLearnNext: { device: "Launchpad X", channel: 1, kind: "note", number: 11, value: 127 },
+  osc: { enabled: true, port: 9000, allow: ["studio-pc.local", "playout.local"], feedback: { host: "studio-pc.local", port: 9001 } },
+  midiLearnNext: { device: "[Controller 2]", channel: 1, kind: "note", number: 11, value: 127 },
   midiLearnDelayMs: null,
 });
 
@@ -1686,7 +1686,7 @@ for (const theme of ["dark", "light"] as const) {
     test("control: MIDI chips, the context menu, Assign MIDI", async ({ page }) => {
       await open(page, "/control", { ...MIDI_SCENARIO(theme), midiLearnDelayMs: 900 });
       const row = page.locator('li[data-layer="l2guest"]');
-      await expect(row.locator(".chip")).toHaveAttribute("title", "Note 53 · Ch 1 · APC40 mkII");
+      await expect(row.locator(".chip")).toHaveAttribute("title", "Note 53 · Ch 1 · [Controller 1]");
       await row.locator(".names").click({ button: "right" });
       const menu = page.getByRole("menu", { name: "Actions for Guest lower third" });
       await expect(menu).toBeVisible();
@@ -1697,7 +1697,7 @@ for (const theme of ["dark", "light"] as const) {
       const dialog = page.getByRole("dialog", { name: "Assign MIDI to Guest lower third" });
       await expect(dialog.getByText("Press a key, pad or fader…")).toBeVisible();
       await shot(page, `${theme}-94-control-assign-waiting`);
-      await expect(dialog.getByText("Note 11 · Ch 1 · Launchpad X")).toBeVisible();
+      await expect(dialog.getByText("Note 11 · Ch 1 · [Controller 2]")).toBeVisible();
       await shot(page, `${theme}-95-control-assign-done`);
       await dialog.getByRole("button", { name: "Done" }).click();
       await expect(dialog).toBeHidden();
@@ -1726,9 +1726,9 @@ for (const theme of ["dark", "light"] as const) {
 
 // ---- Display outputs: Preferences › Outputs and Control's outputs strip -------------------------
 const DISPLAYS = (keyHz = 60): DisplayInfo[] => [
-  { id: "disp-main", name: "DELL U2720Q", edidKey: "DEL-A0F1-1", x: 0, y: 0, width: 2560, height: 1440, refreshHz: 60, primary: true, hasMainWindow: true },
-  { id: "disp-fill", name: "ASUS PA248QV", edidKey: "AUS-24A1-7", x: 2560, y: 0, width: 1920, height: 1080, refreshHz: 60, primary: false, hasMainWindow: false },
-  { id: "disp-key", name: "ASUS PA248QV", edidKey: "AUS-24A1-9", x: 4480, y: 0, width: 1920, height: 1080, refreshHz: keyHz, primary: false, hasMainWindow: false },
+  { id: "disp-main", name: "[Display 1]", edidKey: "GEN-A0F1-1", x: 0, y: 0, width: 2560, height: 1440, refreshHz: 60, primary: true, hasMainWindow: true },
+  { id: "disp-fill", name: "[Display 2]", edidKey: "GEN-24A1-7", x: 2560, y: 0, width: 1920, height: 1080, refreshHz: 60, primary: false, hasMainWindow: false },
+  { id: "disp-key", name: "[Display 3]", edidKey: "GEN-24A1-9", x: 4480, y: 0, width: 1920, height: 1080, refreshHz: keyHz, primary: false, hasMainWindow: false },
 ];
 const OUTPUTS: OutputConfig[] = [
   {
@@ -1736,7 +1736,7 @@ const OUTPUTS: OutputConfig[] = [
     kind: "display",
     name: "Program fill",
     enabled: true,
-    display: { id: "disp-fill", name: "ASUS PA248QV", edidKey: "AUS-24A1-7", width: 1920, height: 1080 },
+    display: { id: "disp-fill", name: "[Display 2]", edidKey: "GEN-24A1-7", width: 1920, height: 1080 },
     screenId: "s1main01ab",
     mode: "fill",
     background: { kind: "black" },
@@ -1748,7 +1748,7 @@ const OUTPUTS: OutputConfig[] = [
     kind: "display",
     name: "Program key",
     enabled: true,
-    display: { id: "disp-key", name: "ASUS PA248QV", edidKey: "AUS-24A1-9", width: 1920, height: 1080 },
+    display: { id: "disp-key", name: "[Display 3]", edidKey: "GEN-24A1-9", width: 1920, height: 1080 },
     screenId: null,
     mode: "key",
     background: { kind: "black" },
@@ -1760,7 +1760,7 @@ const OUTPUTS: OutputConfig[] = [
     kind: "display",
     name: "Confidence",
     enabled: true,
-    display: { id: "disp-gone", name: "LG 24MB35", edidKey: "GSM-5A3B-2", width: 1920, height: 1080 },
+    display: { id: "disp-gone", name: "[Display 4]", edidKey: "GEN-5A3B-2", width: 1920, height: 1080 },
     screenId: "s4confid01",
     mode: "fill",
     background: { kind: "color", color: "#1f2a44" },
@@ -1823,7 +1823,7 @@ for (const theme of ["dark", "light"] as const) {
       const outs = page.getByRole("list", { name: "Outputs" });
       await expect(outs.getByText("Frame-locked")).toHaveCount(2);
       await expect(outs.getByText("Display disconnected")).toBeVisible();
-      await expect(outs.getByRole("option", { name: "LG 24MB35 (disconnected)" })).toBeAttached();
+      await expect(outs.getByRole("option", { name: "[Display 4] (disconnected)" })).toBeAttached();
       await page.mouse.move(2, 2);
       await shot(page, `${theme}-101-outputs-configured`);
 
@@ -1937,11 +1937,11 @@ const MAIN_FIELDS = {
   bug: [{ key: "text", label: "Text", type: "text", default: "" }],
 } satisfies Record<string, FieldDef[]>;
 const GUEST_ROWS = [
-  { id: "3f9a0c2e71b4", label: "Grace Hopper · Rear Admiral, computer scientist" },
-  { id: "a81d5e09c3f2", label: "Ada Lovelace · Mathematician" },
-  { id: "5c27b8e4d1a0", label: "Katherine Johnson · NASA mathematician" },
-  { id: "e04f9b3a6c18", label: "Margaret Hamilton · Software engineer, Apollo" },
-  { id: "7b6e1d2c9f05", label: "Hedy Lamarr · Inventor" },
+  { id: "3f9a0c2e71b4", label: "[Name 1] · [Role 1]" },
+  { id: "a81d5e09c3f2", label: "[Name 2] · [Role 2]" },
+  { id: "5c27b8e4d1a0", label: "[Name 3] · [Role 3]" },
+  { id: "e04f9b3a6c18", label: "[Name 4] · [Role 4]" },
+  { id: "7b6e1d2c9f05", label: "[Name 5] · [Role 5]" },
 ];
 const PANEL: MockScenario["panel"] = {
   view: {
@@ -1953,7 +1953,7 @@ const PANEL: MockScenario["panel"] = {
           color: "red",
           confirm: true,
           actions: [
-            { kind: "setFields", screen: "s1main01ab", layer: "l1strap", values: { headline: "Storm warning for the west coast" } },
+            { kind: "setFields", screen: "s1main01ab", layer: "l1strap", values: { headline: "[Title 1]" } },
             { kind: "take", screen: "s1main01ab", layer: "l1strap" },
           ],
         },
@@ -1961,7 +1961,7 @@ const PANEL: MockScenario["panel"] = {
         { id: "bguest0off", label: "Guest off", color: "grey", confirm: false, actions: [{ kind: "clear", screen: "s1main01ab", layer: "l2guest" }] },
         {
           id: "bnextada01",
-          label: "Ada Lovelace",
+          label: "[Name 2]",
           color: "blue",
           confirm: false,
           actions: [
@@ -2049,32 +2049,32 @@ for (const theme of ["dark", "light"] as const) {
         features: ["permissions", "invites"],
         invites: true,
         crew: [
-          { id: "u1", name: "Kari Nordmann", role: "", permissions: ALL_PERMISSIONS, watching: [], sinceMs: now - 3_600_000 },
+          { id: "u1", name: "[Name 12]", role: "", permissions: ALL_PERMISSIONS, watching: [], sinceMs: now - 3_600_000 },
           {
             id: "u2",
-            name: "Jonas Berg",
+            name: "[Name 13]",
             role: "",
             permissions: ["edit_fields", "rows", "watch_preview"],
             watching: [{ screen: "s1main01ab", kind: "program" }],
             sinceMs: now - 1_800_000,
           },
-          { id: "u3", name: "Ingrid Vale", role: "", permissions: ["watch_preview"], watching: [], sinceMs: now - 600_000 },
+          { id: "u3", name: "[Name 10]", role: "", permissions: ["watch_preview"], watching: [], sinceMs: now - 600_000 },
         ],
       },
       collaborators: {
         showId: "0193a7f1-2b3c-7d4e-8f50-6a7b8c9d0e1f",
         limit: { max: 10, used: 4 },
         collaborators: [
-          { id: "u1", status: "joined", email: "kari@nordlys.no", name: "Kari Nordmann", permissions: ALL_PERMISSIONS, invitedAt: "2026-10-12T09:00:00Z", joinedAt: "2026-10-12T09:20:00Z", expiresAt: null },
-          { id: "u2", status: "joined", email: "jonas@nordlys.no", name: "Jonas Berg", permissions: ["edit_fields", "rows", "watch_preview"], invitedAt: "2026-10-12T09:01:00Z", joinedAt: "2026-10-12T10:02:00Z", expiresAt: null },
-          { id: "u3", status: "joined", email: "ingrid@nordlys.no", name: "Ingrid Vale", permissions: ["watch_preview"], invitedAt: "2026-10-13T08:00:00Z", joinedAt: "2026-10-13T08:30:00Z", expiresAt: null },
-          { id: "i4", status: "pending", email: "ola@studio-nord.no", name: null, permissions: ["take_clear", "run_cues", "watch_preview"], invitedAt: "2026-10-13T12:00:00Z", joinedAt: null, expiresAt: "2026-10-20T12:00:00Z" },
+          { id: "u1", status: "joined", email: "[Email 1]", name: "[Name 12]", permissions: ALL_PERMISSIONS, invitedAt: "2026-10-12T09:00:00Z", joinedAt: "2026-10-12T09:20:00Z", expiresAt: null },
+          { id: "u2", status: "joined", email: "[Email 2]", name: "[Name 13]", permissions: ["edit_fields", "rows", "watch_preview"], invitedAt: "2026-10-12T09:01:00Z", joinedAt: "2026-10-12T10:02:00Z", expiresAt: null },
+          { id: "u3", status: "joined", email: "[Email 3]", name: "[Name 10]", permissions: ["watch_preview"], invitedAt: "2026-10-13T08:00:00Z", joinedAt: "2026-10-13T08:30:00Z", expiresAt: null },
+          { id: "i4", status: "pending", email: "[Email 4]", name: null, permissions: ["take_clear", "run_cues", "watch_preview"], invitedAt: "2026-10-13T12:00:00Z", joinedAt: null, expiresAt: "2026-10-20T12:00:00Z" },
         ],
       },
       panel: PANEL,
       remoteActivity: [
-        { at: now - 60_000, name: "Kari Nordmann", role: "operator", text: "Kari Nordmann took Guest lower third" },
-        { at: now - 240_000, name: "Jonas Berg", role: "data_editor", text: "Jonas Berg updated Name, Title on Guest lower third" },
+        { at: now - 60_000, name: "[Name 12]", role: "operator", text: "[Name 12] took Guest lower third" },
+        { at: now - 240_000, name: "[Name 13]", role: "data_editor", text: "[Name 13] updated Name, Title on Guest lower third" },
       ],
     });
 
@@ -2091,7 +2091,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(list.getByRole("button", { name: "Breaking news" })).toBeVisible();
       await expect(dialog.getByLabel("Label").first()).toHaveValue("Breaking news");
       await shot(page, `${theme}-91d-remote-button-panel`);
-      await list.getByRole("button", { name: "Ada Lovelace" }).click();
+      await list.getByRole("button", { name: "[Name 2]" }).click();
       await expect(dialog.getByLabel("Row")).toBeVisible();
       await shot(page, `${theme}-91e-remote-button-panel-row`);
       await list.getByRole("button", { name: /Sponsor bug/ }).click();
@@ -2108,16 +2108,16 @@ for (const theme of ["dark", "light"] as const) {
       await shot(page, `${theme}-90-remote-chip`);
       await chip.click();
       await expect(page.getByText("3 collaborators connected")).toBeVisible();
-      await expect(page.getByText("Kari Nordmann took Guest lower third")).toBeVisible();
+      await expect(page.getByText("[Name 12] took Guest lower third")).toBeVisible();
       await expect(page.getByText("https://control.kinetra.live/s/0193", { exact: true })).toBeVisible();
       await shot(page, `${theme}-91-remote-panel`);
       await page.getByRole("button", { name: "Invite collaborator…" }).click();
       const dialog = page.getByRole("dialog", { name: "Invite collaborator" });
       await expect(dialog.getByText("Invite sent")).toBeVisible();
-      await dialog.getByLabel("Email").fill("mari@nordlys.no");
+      await dialog.getByLabel("Email").fill("name@example.com");
       await shot(page, `${theme}-91b-remote-invite`);
-      await dialog.getByRole("listitem").filter({ hasText: "Jonas Berg" }).getByRole("button", { name: "Edit" }).click();
-      await dialog.getByRole("group", { name: "Permissions of Jonas Berg" }).getByLabel("Edit graphics on air").check();
+      await dialog.getByRole("listitem").filter({ hasText: "[Name 13]" }).getByRole("button", { name: "Edit" }).click();
+      await dialog.getByRole("group", { name: "Permissions of [Name 13]" }).getByLabel("Edit graphics on air").check();
       await shot(page, `${theme}-91c-remote-invite-edit`);
     });
 
@@ -2159,7 +2159,7 @@ for (const theme of ["dark", "light"] as const) {
       prefsUiMode: "simple",
       controlApi: {
         enabled: true,
-        clients: [{ id: 1, name: "companion-module-kinetra-graphics/1.0.0", addr: "192.168.1.30", since: Date.now() - 300_000 }],
+        clients: [{ id: 1, name: "companion-module-kinetra-graphics/1.0.0", addr: "companion.local", since: Date.now() - 300_000 }],
       },
     });
     await expect(page.getByText("companion-module-kinetra-graphics/1.0.0")).toBeVisible();

@@ -113,6 +113,11 @@ struct Inner {
     move_cancel: AtomicBool,
     /// True while a project move runs (see [`AppState::begin_move`]).
     moving: AtomicBool,
+    /// Outputs the plan's limit kept from starting at launch (`core::output_limit`): off in
+    /// memory, still on in prefs.json, so they start the next time Kinetra opens if the plan
+    /// allows, and the user's setup never changes. Leaves the set when the user turns it on or
+    /// removes it.
+    held_outputs: Mutex<std::collections::HashSet<String>>,
     /// Backup timer of the open project. Dropping the handle stops the thread.
     backup_worker: Mutex<Option<backup::Worker>>,
     /// Serializes disk writes and project switches. See the module docs for lock order.
@@ -265,6 +270,13 @@ fn read<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
 
 fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
     l.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Outputs held at launch are written as on (`Inner::held_outputs`).
+fn restore_held(p: &mut Prefs, held: &std::collections::HashSet<String>) {
+    for c in p.outputs.iter_mut().filter(|c| held.contains(&c.id)) {
+        c.enabled = true;
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -594,6 +606,7 @@ impl AppState {
             project: RwLock::new(None),
             move_cancel: AtomicBool::new(false),
             moving: AtomicBool::new(false),
+            held_outputs: Mutex::new(std::collections::HashSet::new()),
             backup_worker: Mutex::new(None),
             io: Mutex::new(()),
             notify: tx,
@@ -992,15 +1005,19 @@ impl AppState {
     }
 
     /// Replaces prefs (clamped) and schedules a write. Returns the stored value. Emits
-    /// `prefs-changed` (cross-window) when anything changed.
+    /// `prefs-changed` (cross-window) when anything changed. Outputs turned on above the plan's
+    /// limit are kept off (`core::output_limit::admit`; every path that turns one on comes
+    /// here: Preferences, settings import, reset).
     pub fn set_prefs(&self, prefs: Prefs) -> Prefs {
         let mut prefs = clamp_prefs(prefs);
+        let output_limit = self.output_tier().limit();
         {
             // Getting started's steps only ever get done (a window's older copy can't clear them).
             let now = read(&self.inner.prefs).value.getting_started;
             prefs.getting_started.connected |= now.connected;
             prefs.getting_started.on_air |= now.on_air;
         }
+        let held_before: std::collections::HashSet<String> = lock(&self.inner.held_outputs).clone();
         let (
             any_changed,
             backup_changed,
@@ -1008,8 +1025,23 @@ impl AppState {
             outputs_changed,
             capi_changed,
             cloud_changed,
+            outputs_refused,
         ) = {
             let mut g = write(&self.inner.prefs);
+            let refused = crate::core::output_limit::admit(
+                &g.value.outputs,
+                &mut prefs.outputs,
+                output_limit,
+            );
+            {
+                // A held output stays held while it's off (removed: gone); one the user turned on
+                // leaves the set, unless the limit refused it again.
+                let mut held = lock(&self.inner.held_outputs);
+                held.retain(|id| prefs.outputs.iter().any(|c| &c.id == id && !c.enabled));
+                for id in refused.iter().filter(|id| held_before.contains(*id)) {
+                    held.insert(id.clone());
+                }
+            }
             let any = g.value != prefs;
             let changed = g.value.backup != prefs.backup;
             let midi = g.value.midi != prefs.midi;
@@ -1018,7 +1050,7 @@ impl AppState {
             let cloud = g.value.cloud != prefs.cloud;
             g.value = prefs.clone();
             g.dirty = true;
-            (any, changed, midi, outputs, capi, cloud)
+            (any, changed, midi, outputs, capi, cloud, refused)
         };
         self.inner.schedule();
         if any_changed {
@@ -1038,6 +1070,9 @@ impl AppState {
             // Windows follow at once (on the blocking pool: this may run on the main thread).
             self.outputs_request();
         }
+        if outputs_changed || !outputs_refused.is_empty() {
+            self.outputs_limit_after_change(&outputs_refused);
+        }
         if cloud_changed {
             // The cloud backup settings in the view follow prefs.
             self.emit_cloud();
@@ -1050,6 +1085,45 @@ impl AppState {
             self.remote_preview_settings_changed();
         }
         prefs
+    }
+
+    /// Prefs as prefs.json holds them: outputs held at launch are still on there.
+    pub fn prefs_as_saved(&self) -> Prefs {
+        let mut p = self.prefs();
+        restore_held(&mut p, &lock(&self.inner.held_outputs));
+        p
+    }
+
+    /// At launch, before any output starts: `ids` stay off for this run without changing
+    /// prefs.json (`held_outputs`).
+    pub(crate) fn hold_outputs(&self, ids: &[String]) {
+        let mut g = write(&self.inner.prefs);
+        let mut held = lock(&self.inner.held_outputs);
+        for c in g.value.outputs.iter_mut().filter(|c| ids.contains(&c.id)) {
+            c.enabled = false;
+            held.insert(c.id.clone());
+        }
+    }
+
+    /// Outputs held at launch (for tests and the view).
+    pub fn held_outputs(&self) -> Vec<String> {
+        let mut v: Vec<String> = lock(&self.inner.held_outputs).iter().cloned().collect();
+        v.sort();
+        v
+    }
+
+    /// Tests: `outputs` as prefs.json would load them (no limit applied), like a launch.
+    #[cfg(test)]
+    pub(crate) fn put_outputs_for_tests(&self, outputs: Vec<crate::core::model::OutputConfig>) {
+        let mut g = write(&self.inner.prefs);
+        g.value.outputs = outputs;
+        g.dirty = true;
+        lock(&self.inner.held_outputs).clear();
+    }
+
+    /// Forgets the held outputs (the user turned every output off).
+    pub(crate) fn release_held_outputs(&self) {
+        lock(&self.inner.held_outputs).clear();
     }
 
     // ---- Recents -------------------------------------------------------------------------
@@ -1854,7 +1928,8 @@ impl Inner {
     /// Writes every dirty store once. Caller holds `io`.
     fn flush_stores_locked(&self) {
         let prefs = write(&self.prefs).take_dirty();
-        if let Some(p) = prefs {
+        if let Some(mut p) = prefs {
+            restore_held(&mut p, &lock(&self.held_outputs));
             if !self.save(&self.config_dir, &p) {
                 write(&self.prefs).dirty = true;
             }
@@ -2724,6 +2799,34 @@ mod tests {
             v["hints"],
             serde_json::json!({"show": true, "autoUntilMs": 5})
         );
+    }
+
+    #[test]
+    fn dashboard_and_sidebar_fold_omitted_while_default() {
+        use crate::core::model::DashboardPrefs;
+        let p = Prefs::default();
+        assert!(serde_json::to_value(&p).unwrap().get("dashboard").is_none());
+        let folded = Prefs {
+            dashboard: DashboardPrefs { side_folded: true },
+            ..Prefs::default()
+        };
+        let v = serde_json::to_value(&folded).unwrap();
+        assert_eq!(v["dashboard"], serde_json::json!({"sideFolded": true}));
+        let back: Prefs = serde_json::from_value(v).unwrap();
+        assert!(back.dashboard.side_folded);
+
+        let ui = UiState::default();
+        assert!(serde_json::to_value(&ui)
+            .unwrap()
+            .get("sidebarFolded")
+            .is_none());
+        let ui: UiState =
+            serde_json::from_value(serde_json::json!({"sidebarFolded": true})).unwrap();
+        assert!(ui.sidebar_folded && !ui.sidebar_pinned);
+        // An older file without the key keeps its pin.
+        let old: UiState =
+            serde_json::from_value(serde_json::json!({"sidebarPinned": true})).unwrap();
+        assert!(old.sidebar_pinned && !old.sidebar_folded);
     }
 
     #[test]

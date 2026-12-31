@@ -1,53 +1,43 @@
 <!--
-  App sidebar (design B): section links, Preferences (opens the Preferences window), the pin toggle
-  and the status card (./StatusCard.svelte, a lazy chunk: server, outputs, automation) at the
-  bottom. It sits on the canvas (--bg) with no divider; the content is beside it.
+  App sidebar (design B): section links, Preferences (opens the Preferences window) and the status card (./StatusCard.svelte, a lazy chunk: server, outputs, automation) at
+  the bottom. It sits on the canvas (--bg) with no divider; the content is beside it.
 
-  Labelled (icon + name, --sidebar-w) when the window is at least WIDE_PX wide or the sidebar is
-  pinned (the project's ui-state `uiState.value.sidebarPinned`); the pin toggle only exists below
-  WIDE_PX, where it matters. Otherwise folded:
-  - Rail: a --rail-w icon column in the grid. Resting on it for HOVER_OPEN_MS (long
-    enough that passing over it on the way to the content never opens it), or moving
-    keyboard focus into it, opens an overlay panel (--sidebar-w, icon + label rows) that slides out
-    over the content with transform + opacity, so the content never reflows. Keyboard focus moves
-    to the matching overlay row and the rail goes inert meanwhile. The overlay closes
-    HOVER_CLOSE_MS after the pointer leaves (when the pointer opened it), at once on a pointer
-    press anywhere outside it, when focus leaves the sidebar, on Escape, or after following a link; focus inside it returns to the matching rail
-    item.
-  - Labelled: the rows sit in the grid at --sidebar-w; no overlay.
-  Labels live only in the expanded rows, never in pseudo-element tooltips, and the rail clips
-  horizontally, so it can never grow a horizontal scrollbar.
+  Labelled (icon + name, --sidebar-w) or folded (a --rail-w icon column): `sidebarLabelled` in
+  ./sidebar-state.svelte.ts. The fold button (./SidebarFold.svelte) sits in the top bar beside the
+  logo while labelled, and at the top of the folded rail; it works at every window width and is
+  remembered (the
+  project's ui-state: `sidebarFolded`, or `sidebarPinned` for unfolded, the old pin); with no
+  choice yet the sidebar is labelled from SIDEBAR_WIDE_PX and folded below it. Ctrl+B and View ›
+  Panels › Sidebar do the same (`shell.pin`).
+
+  Folded, hovering or keyboard-focusing an icon shows its name in ONE tooltip beside the rail
+  (aria-hidden: the link's aria-label carries the name), and the rail's fold button too. The
+  tooltip lives outside the rail, which clips horizontally so it can never grow a horizontal scrollbar; it is placed from the hovered
+  row's box, read on hover only. Nothing runs at rest; the width rule is one matchMedia listener.
 
   The active section (aria-current="page") is neutral: a raised surface (--surface-1), full-strength
-  text and a semibold label, never cyan (design B: cyan is TAKE only). The pin is a neutral icon
-  button: aria-pressed carries the state, the Pin/PinOff icon shows it, no accent fill.
+  text and a semibold label, never cyan (design B: cyan is TAKE only). The fold button is a neutral
+  icon button; aria-expanded carries the state.
 
-  Up/Down/Home/End move focus between the links; Tab works as usual. Timers exist only while the
-  pointer is over the sidebar (or just leaving it); nothing runs at rest. The width rule is one
-  matchMedia listener (no resize handler).
+  Up/Down/Home/End move focus between the links; Tab works as usual.
   No props.
 -->
 <script module lang="ts">
-  /** Hover time before the overlay opens, and grace time before it closes after the pointer leaves. */
-  export const HOVER_OPEN_MS = 400;
-  export const HOVER_CLOSE_MS = 150;
-  /** From this window width the sidebar is always labelled (design B: folded below it, so
-   * Control's monitors keep their size). AppShell's grid uses the same number. */
-  export const WIDE_PX = 1600;
+  import { SIDEBAR_WIDE_PX } from "./sidebar-state.svelte";
+  /** From this window width an unchosen sidebar is labelled. */
+  export const WIDE_PX = SIDEBAR_WIDE_PX;
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
   import { page } from "$app/state";
-  import Pin from "lucide-svelte/icons/pin";
-  import PinOff from "lucide-svelte/icons/pin-off";
   import Settings from "lucide-svelte/icons/settings";
-  import IconButton from "$lib/components/IconButton.svelte";
   import { uiState } from "$lib/stores/uiState.svelte";
   import { keysFor } from "$lib/commands/bindings.svelte";
   import { ariaKeys } from "$lib/commands/keys";
   import { isAdvanced } from "$lib/stores/mode.svelte";
-  import { NAV_ITEMS, SETTINGS_COMMAND, SETTINGS_HREF, isActive, showPreferences, toggleSidebarPin, type NavIcon } from "./nav";
+  import { NAV_ITEMS, SETTINGS_COMMAND, SETTINGS_HREF, isActive, showPreferences, type NavIcon } from "./nav";
+  import SidebarFold from "./SidebarFold.svelte";
+  import { sidebarLabelled, sidebarWindow } from "./sidebar-state.svelte";
 
   /** `command`: its keys (after the user's bindings) are the link's aria-keyshortcuts. */
   type Row = { idx: string; href: string; label: string; icon: NavIcon; command: string; advanced?: boolean };
@@ -70,144 +60,52 @@
     command: SETTINGS_COMMAND,
   };
 
-  const pinned = $derived(uiState.value?.sidebarPinned ?? false);
-  /** The window is at least WIDE_PX wide. */
-  let wide = $state(false);
   $effect(() => {
     if (typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia(`(min-width: ${WIDE_PX}px)`);
-    wide = mq.matches;
-    const onChange = (e: MediaQueryListEvent) => (wide = e.matches);
+    sidebarWindow.wide = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => (sidebarWindow.wide = e.matches);
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   });
-  /** Icon + name rows in the grid (no overlay). */
-  const labelled = $derived(pinned || wide);
+  /** Icon + name rows (else icons with tooltips). */
+  const labelled = $derived(sidebarLabelled(uiState.value, sidebarWindow.wide));
 
   /** The status card: a lazy chunk, so the shell doesn't carry the outputs logic. */
   const loadStatus = () => import("./StatusCard.svelte");
   const pathname = $derived(page.url.pathname);
 
-  let rail: HTMLElement | undefined = $state();
-  let overlay: HTMLElement | undefined = $state();
-  let open = $state(false);
-  /** The overlay is showing (never while labelled). */
-  const expanded = $derived(open && !labelled);
-
-  let openedBy: "pointer" | "focus" | null = null;
-  let openTimer: ReturnType<typeof setTimeout> | undefined;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
-  /** A pointer press is moving focus: don't treat that focus as keyboard entry. */
-  let pointerFocus = false;
-  /** We are moving focus back into the rail ourselves: don't reopen. */
-  let restoring = false;
-
-  function clearTimers() {
-    clearTimeout(openTimer);
-    clearTimeout(closeTimer);
-    openTimer = closeTimer = undefined;
-  }
-
-  // Timers never outlive the component.
-  $effect(() => clearTimers);
-
   let root: HTMLElement | undefined = $state();
-  // While the overlay is open (only then), a press outside the sidebar collapses it at once, so it
-  // never stays over the content.
+  /** The folded rail's tooltip: the hovered / focused row's name and its centre line. */
+  let tip = $state<{ text: string; y: number; x: number; focus: boolean } | null>(null);
+
+  function showTip(e: Event & { currentTarget: HTMLElement }, text: string) {
+    if (labelled || !root) return;
+    const focus = e.type === "focus";
+    // Only keyboard focus shows it; a click's focus doesn't.
+    if (focus && !e.currentTarget.matches(":focus-visible")) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const box = root.getBoundingClientRect();
+    tip = { text, y: r.top - box.top + r.height / 2, x: r.right - box.left, focus };
+  }
+  function hideTip() {
+    tip = null;
+  }
+  // Folding or unfolding never leaves a tooltip behind.
   $effect(() => {
-    if (!expanded) return;
-    const onDown = (e: PointerEvent) => {
-      if (e.target instanceof Node && root?.contains(e.target)) return;
-      void hide(false);
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
+    void labelled;
+    tip = null;
   });
 
-  function show(by: "pointer" | "focus") {
-    clearTimers();
-    if (labelled || open) return;
-    open = true;
-    openedBy = by;
-  }
-
-  async function hide(restoreFocus = true) {
-    clearTimers();
-    if (!open) return;
-    const active = document.activeElement;
-    const idx =
-      restoreFocus && overlay && active instanceof HTMLElement && overlay.contains(active)
-        ? active.dataset.idx
-        : undefined;
-    open = false;
-    openedBy = null;
-    if (idx === undefined) return;
-    restoring = true;
-    try {
-      await tick();
-      rail?.querySelector<HTMLElement>(`[data-idx="${idx}"]`)?.focus({ preventScroll: true });
-    } finally {
-      restoring = false;
-    }
-  }
-
-  function onmouseenter() {
-    if (labelled) return;
-    clearTimeout(closeTimer);
-    closeTimer = undefined;
-    if (open || openTimer) return;
-    openTimer = setTimeout(() => {
-      openTimer = undefined;
-      show("pointer");
-    }, HOVER_OPEN_MS);
-  }
-
-  function onmouseleave() {
-    clearTimeout(openTimer);
-    openTimer = undefined;
-    if (!open || openedBy !== "pointer") return;
-    closeTimer = setTimeout(() => {
-      closeTimer = undefined;
-      void hide();
-    }, HOVER_CLOSE_MS);
-  }
-
-  async function onfocusin(e: FocusEvent) {
-    const fromPointer = pointerFocus;
-    pointerFocus = false;
-    if (labelled || open || restoring || fromPointer) return;
-    const target = e.target;
-    if (!(target instanceof HTMLElement) || !rail?.contains(target)) return;
-    show("focus");
-    await tick();
-    const idx = target.dataset.idx;
-    if (idx !== undefined) {
-      overlay?.querySelector<HTMLElement>(`[data-idx="${idx}"]`)?.focus({ preventScroll: true });
-    }
-  }
-
-  function onfocusout(e: FocusEvent & { currentTarget: HTMLElement }) {
-    if (!open) return;
-    const to = e.relatedTarget;
-    if (to instanceof Node && e.currentTarget.contains(to)) return;
-    // Focus went nowhere (a click on plain content, or the window lost focus): a pointer-opened
-    // overlay is left to the hover logic.
-    if (to === null && openedBy === "pointer") return;
-    void hide(false);
-  }
-
-  function onRootKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && open) {
-      e.preventDefault();
-      void hide();
-    }
-  }
-
   function onArrowKeydown(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }) {
+    if (e.key === "Escape" && tip) {
+      hideTip();
+      return;
+    }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    const root = e.currentTarget.closest("[data-navroot]");
-    if (!root) return;
-    const links = [...root.querySelectorAll<HTMLAnchorElement>("a[data-nav]")];
+    const nav = e.currentTarget.closest("[data-navroot]");
+    if (!nav) return;
+    const links = [...nav.querySelectorAll<HTMLAnchorElement>("a[data-nav]")];
     const i = links.indexOf(e.currentTarget);
     e.preventDefault();
     const n = links.length;
@@ -216,33 +114,15 @@
     links[next].focus();
   }
 
-  function onLinkClick() {
-    if (expanded) void hide();
-  }
-
   /** Preferences is a window of its own: the link opens it instead of navigating. */
   function onPrefsClick(e: MouseEvent) {
     e.preventDefault();
-    onLinkClick();
+    hideTip();
     showPreferences();
-  }
-
-  function onPinClick() {
-    const active = document.activeElement;
-    const fromOverlay = !!overlay && active instanceof Node && overlay.contains(active);
-    clearTimers();
-    open = false;
-    openedBy = null;
-    void toggleSidebarPin();
-    if (fromOverlay) {
-      void tick().then(() =>
-        rail?.querySelector<HTMLElement>('[data-idx="pin"]')?.focus({ preventScroll: true }),
-      );
-    }
   }
 </script>
 
-{#snippet link(row: Row, labelled: boolean)}
+{#snippet link(row: Row)}
   {@const active = isActive(pathname, row.href)}
   <a
     data-nav
@@ -253,84 +133,52 @@
     aria-keyshortcuts={keysFor(row.command).map(ariaKeys).join(" ") || undefined}
     aria-label={labelled ? undefined : row.label}
     onkeydown={onArrowKeydown}
-    onclick={row === PREFS_ROW ? onPrefsClick : onLinkClick}
+    onclick={row === PREFS_ROW ? onPrefsClick : hideTip}
+    onpointerenter={(e) => showTip(e, row.label)}
+    onpointerleave={hideTip}
+    onfocus={(e) => showTip(e, row.label)}
+    onblur={hideTip}
   >
     <span class="icon"><row.icon size={18} aria-hidden="true" /></span>
     {#if labelled}<span class="label">{row.label}</span>{/if}
   </a>
 {/snippet}
 
-{#snippet rows(labelled: boolean)}
-  <ul class="list">
-    {#each shown as row (row.idx)}
-      <li>{@render link(row, labelled)}</li>
-    {/each}
-  </ul>
-  <div class="foot">
-    {@render link(PREFS_ROW, labelled)}
-    {#if !wide}
-    <div class="pin">
-      <IconButton
-        label={pinned ? "Unpin sidebar" : "Pin sidebar"}
-        pressed={pinned}
-        pressedFill={false}
-        tooltip="none"
-        data-idx="pin"
-        aria-keyshortcuts={keysFor("shell.pin").map(ariaKeys).join(" ") || undefined}
-        onclick={onPinClick}
-      >
-        {#if pinned}<PinOff size={16} />{:else}<Pin size={16} />{/if}
-      </IconButton>
-    </div>
+<div bind:this={root} class="sidebar" data-mode={labelled ? "labelled" : "folded"}>
+  <nav class="rail" class:labelled aria-label="Main" data-navroot>
+    {#if !labelled}
+      <div class="fold">
+        <SidebarFold
+          labelled={false}
+          tooltip="none"
+          onclick={hideTip}
+          onpointerenter={(e: PointerEvent & { currentTarget: HTMLElement }) => showTip(e, "Unfold sidebar")}
+          onpointerleave={hideTip}
+          onfocus={(e: FocusEvent & { currentTarget: HTMLElement }) => showTip(e, "Unfold sidebar")}
+          onblur={hideTip}
+        />
+      </div>
     {/if}
-  </div>
-{/snippet}
-
-<!-- Hover/focus tracking for the overlay; the links and buttons inside are the interactive parts. -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  bind:this={root}
-  class="sidebar"
-  data-mode={labelled ? "pinned" : "rail"}
-  data-expanded={expanded ? "" : undefined}
-  {onmouseenter}
-  {onmouseleave}
-  {onfocusin}
-  {onfocusout}
-  onkeydown={onRootKeydown}
-  onpointerdown={() => (pointerFocus = true)}
-  onpointerup={() => (pointerFocus = false)}
->
-  <nav
-    bind:this={rail}
-    class="rail"
-    class:labelled
-    aria-label="Main"
-    data-navroot
-    inert={expanded}
-    aria-hidden={expanded ? "true" : undefined}
-  >
-    {@render rows(labelled)}
+    <ul class="list">
+      {#each shown as row (row.idx)}
+        <li>{@render link(row)}</li>
+      {/each}
+    </ul>
+    <div class="foot">
+      {@render link(PREFS_ROW)}
+    </div>
     {#await loadStatus() then Status}<Status.default {labelled} />{/await}
   </nav>
-
-  {#if !labelled}
-    <nav
-      bind:this={overlay}
-      class="overlay"
-      class:open={expanded}
-      aria-label="Main"
-      aria-hidden={expanded ? undefined : "true"}
-      data-navroot
-      inert={!expanded}
-    >
-      {@render rows(true)}
-    </nav>
+  {#if tip}
+    <div class="tip" class:focus={tip.focus} aria-hidden="true" style:top="{tip.y}px" style:left="{tip.x + 6}px">
+      {tip.text}
+    </div>
   {/if}
 </div>
 
 <style>
-  /* The grid cell. Overflow stays visible here so the overlay can extend over the content. */
+  /* The grid cell. Overflow stays visible here so the folded rail's tooltip can extend over the
+     content. */
   .sidebar {
     position: relative;
     z-index: 3;
@@ -338,15 +186,11 @@
     min-height: 0;
   }
 
-  .rail,
-  .overlay {
+  .rail {
     display: flex;
     flex-direction: column;
     gap: var(--s-2);
     padding: var(--s-2) var(--s-3) var(--s-4);
-  }
-
-  .rail {
     height: 100%;
     background: var(--bg);
     /* Never a horizontal scrollbar: clip sideways; scroll vertically only in a tiny window.
@@ -356,36 +200,6 @@
   }
   .rail:not(.labelled) {
     padding-inline: var(--s-2);
-  }
-
-  .overlay {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: var(--sidebar-w);
-    background: var(--bg);
-    border-right: 1px solid var(--line);
-    overflow: hidden;
-    /* Closed: tucked behind the rail, transparent, not painted, not hit-testable. */
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translateX(calc(var(--rail-w) - var(--sidebar-w)));
-    transition:
-      transform var(--dur) var(--ease),
-      opacity var(--dur) var(--ease),
-      visibility 0s linear var(--dur);
-  }
-  .overlay.open {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: none;
-    transition:
-      transform var(--dur) var(--ease),
-      opacity var(--dur) var(--ease),
-      visibility 0s;
   }
 
   .list {
@@ -418,8 +232,7 @@
     text-decoration: none;
     white-space: nowrap;
   }
-  .labelled .item,
-  .overlay .item {
+  .labelled .item {
     justify-content: flex-start;
     gap: var(--s-3);
     padding: 0 var(--s-3);
@@ -450,13 +263,42 @@
     font-weight: 600;
   }
 
-  .pin {
+  /* Folded: the fold button sits at the top of the rail, under the logo, above Dashboard. */
+  .fold {
     display: flex;
     justify-content: center;
   }
-  .labelled .pin,
-  .overlay .pin {
-    justify-content: flex-start;
-    padding-left: var(--s-1);
+
+  /* The folded rail's name tooltip: the look of IconButton's, beside the hovered row. */
+  .tip {
+    position: absolute;
+    z-index: 50;
+    width: max-content;
+    max-width: 240px;
+    padding: var(--s-1) var(--s-2);
+    border-radius: var(--r-control);
+    background: var(--surface-3);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: var(--fs-sm);
+    line-height: 1.35;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateY(-50%);
+    animation: tip-in var(--dur-fast) var(--ease) var(--delay-tooltip) both;
+  }
+  .tip.focus {
+    animation-delay: 0s;
+  }
+  @keyframes tip-in {
+    from {
+      opacity: 0;
+      translate: -4px 0;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
   }
 </style>

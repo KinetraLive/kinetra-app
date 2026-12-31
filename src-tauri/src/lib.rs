@@ -4,6 +4,7 @@ pub mod core;
 pub mod decklink;
 pub mod error;
 pub mod frames;
+mod lockdown;
 #[cfg(target_os = "macos")]
 pub mod mac_main;
 #[cfg(target_os = "macos")]
@@ -136,6 +137,7 @@ fn init_logging(log_dir: &Path) {
 pub fn run() {
     perf::run_started();
     let app = tauri::Builder::default()
+        .plugin(lockdown::plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // Checks are manual (commands in updates.rs); the plugin's own JS commands are unused.
@@ -198,6 +200,12 @@ pub fn run() {
             server.set_extra_routes(server::control::routes(&state));
             state.add_project_observer(Arc::new(server.clone()));
             t.step("server");
+            // Licensing: the stored token is verified and evaluated locally (no network), before
+            // any output starts: outputs that were on start only up to the plan's limit
+            // (`core::output_limit`), in list order.
+            state.cloud_init();
+            state.outputs_start_limit();
+            t.step("license");
             // Display outputs: reconciles on Tauri's blocking pool; windows follow the server
             // port. No window and no displays thread until an output is on.
             state.set_outputs_runtime(tauri::async_runtime::handle().inner().clone());
@@ -314,6 +322,32 @@ pub fn run() {
                     restart,
                 )));
             }
+            // DeckLink outputs on macOS (Experimental, Canary builds, Apple silicon, macOS 14+):
+            // the same hidden pages and ScreenCaptureKit as NDI, paced by the card's clock; the
+            // DeckLink API loads only when one is on or Preferences lists the devices.
+            #[cfg(target_os = "macos")]
+            if decklink::available() {
+                let weak = state.downgrade();
+                let dl_notify: decklink::OnChanged = Arc::new(move || {
+                    if let Some(st) = weak.upgrade() {
+                        st.outputs_decklink_changed();
+                    }
+                });
+                let weak = state.downgrade();
+                let dl_restart: decklink::OnChanged = Arc::new(move || {
+                    if let Some(st) = weak.upgrade() {
+                        st.outputs_host_changed();
+                    }
+                });
+                state.set_decklink_host(Some(decklink::host::DeckLinkOutputs::new(
+                    decklink::system(),
+                    core::devprofile::dir(app.path().app_local_data_dir()?, profile)
+                        .join("ndi-capture"),
+                    None,
+                    dl_notify,
+                    dl_restart,
+                )));
+            }
             // Testers: `Kinetra Canary --ndi-probe` measures NDI on this Mac (capture, colors,
             // drops, an NDI loopback with the runtime), writes the report and a picture to a
             // Desktop folder, then quits (`ndi::mac_probe`).
@@ -345,15 +379,14 @@ pub fn run() {
             // MIDI control: no port or thread until a project uses MIDI.
             state.use_system_midi();
             t.step("osc and midi");
-            // Licensing: the stored token is verified and evaluated locally (no network), then
-            // one background task refreshes (keys, revocations, beta, token).
-            state.cloud_init();
+            // Licensing: one background task refreshes (keys, revocations, beta, token); the
+            // stored token was loaded before the outputs.
             state.cloud_start();
             // Usage data: nothing unless the user said yes (or the prompt is due: one request).
             state.telemetry_start(&app.package_info().version.to_string());
             // The Dashboard's Getting started steps follow what goes on air (one atomic load each).
             state.dashboard_init();
-            t.step("license");
+            t.step("license start");
             // Measuring probes (debug): every window off-screen and out of the taskbar.
             if core::devprofile::windows_offscreen() {
                 if let Some(main) = app.get_webview_window(commands::app::MAIN_WINDOW) {
@@ -580,6 +613,7 @@ pub fn run() {
             commands::outputs::list_displays,
             commands::outputs::watch_displays,
             commands::outputs::list_outputs,
+            commands::outputs::output_limit,
             commands::outputs::output_test_pattern,
             commands::outputs::identify_displays,
             commands::outputs::all_outputs_off,

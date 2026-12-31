@@ -26,6 +26,8 @@ vi.mock("$lib/api", () => ({
 }));
 vi.mock("$lib/api/license", () => api);
 vi.mock("$lib/api/ai", () => ({ aiJobs: vi.fn(() => Promise.resolve([])), aiCancel: vi.fn() }));
+const outputs = vi.hoisted(() => ({ outputLimit: vi.fn(() => Promise.resolve(null)) }));
+vi.mock("$lib/api/outputs", () => outputs);
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
@@ -321,6 +323,39 @@ describe("license host", () => {
     await fireEvent.keyDown(dialog, { key: "Escape" });
     expect(api.licenseTrialDismiss).toHaveBeenCalledWith("ended");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("outputs that didn't start at launch on Free: a quiet notice with Upgrade to Pro and Dismiss, never a dialog", async () => {
+    api.cloudLinks.mockResolvedValue({ account: "a", pricing: "p", download: "d", billing: "https://account.kinetra.live/billing" });
+    await show(view());
+    const held = {
+      used: 1,
+      limit: 1,
+      free: true,
+      upgradeTo: 8,
+      running: ["Program"],
+      refused: [
+        { id: "b", name: "Stage", reason: "start" },
+        { id: "c", name: "Lobby", reason: "start" },
+      ],
+    };
+    handlers.get("output-limit")!(held);
+    await tick();
+    const note = document.querySelector("[data-outputs-not-started]") as HTMLElement;
+    expect(note.getAttribute("role")).toBe("status");
+    expect(note.textContent).toContain("Kinetra Free runs 1 output at a time, so Stage and Lobby didn't start.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    await vi.waitFor(() => expect(opener.openUrl).toHaveBeenCalledWith("https://account.kinetra.live/billing"));
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(document.querySelector("[data-outputs-not-started]")).toBeNull();
+    // After an upgrade there's nothing to explain: they start when turned on.
+    handlers.get("output-limit")!({ ...held, refused: [{ id: "d", name: "Foyer", reason: "start" }] });
+    await tick();
+    expect(document.querySelector("[data-outputs-not-started]")).toBeTruthy();
+    handlers.get("output-limit")!({ ...held, limit: 8, free: false, upgradeTo: null });
+    await tick();
+    expect(document.querySelector("[data-outputs-not-started]")).toBeNull();
   });
 
   it("a trial that ends on air says so in the notice", async () => {

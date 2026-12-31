@@ -1,4 +1,4 @@
-// Shell navigation: the sidebar sections, keyboard shortcuts and the sidebar pin toggle.
+// Shell navigation: the sidebar sections, keyboard shortcuts and the sidebar's fold toggle.
 // Kept out of the components so the shortcut logic is plain, testable TypeScript.
 
 import House from "lucide-svelte/icons/house";
@@ -16,6 +16,7 @@ import { t } from "$lib/i18n";
 import { isAdvanced } from "$lib/stores/mode.svelte";
 import { toasts } from "$lib/stores/toasts.svelte";
 import { uiState } from "$lib/stores/uiState.svelte";
+import { sidebarLabelled, sidebarWindow, toggled } from "./sidebar-state.svelte";
 
 export type NavIcon = typeof House;
 
@@ -65,21 +66,18 @@ export { isTyping, showPreferences };
 export const SETTINGS_COMMAND = "nav.settings";
 
 
-/**
- * Pins or unpins the sidebar (`sidebarPinned` in the project's ui-state). Pinned, it is the full
- * labelled sidebar in the layout; unpinned, an icon rail that expands as an overlay on hover.
- * Optimistic: the layout changes at once; on failure SyncedStore rolls back and we toast.
- */
-export async function toggleSidebarPin(): Promise<void> {
+/** Folds a labelled sidebar to icons, or unfolds a folded one (the fold button, Ctrl+B, View ›
+ * Panels › Sidebar). Remembered in the project's ui-state. */
+export async function toggleSidebar(): Promise<void> {
   const v = uiState.value;
   if (!v) return;
-  const sidebarPinned = !v.sidebarPinned;
+  const fold = sidebarLabelled(v, sidebarWindow.wide);
   try {
-    await uiState.update({ ...v, sidebarPinned });
+    await uiState.update(toggled(v, sidebarWindow.wide));
   } catch (e) {
     toasts.push({
       kind: "error",
-      message: t(sidebarPinned ? "Couldn't pin the sidebar: {reason}" : "Couldn't unpin the sidebar: {reason}", {
+      message: t(fold ? "Couldn't fold the sidebar: {reason}" : "Couldn't unfold the sidebar: {reason}", {
         reason: toAppError(e).message,
       }),
     });

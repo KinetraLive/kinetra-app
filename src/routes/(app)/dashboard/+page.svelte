@@ -6,6 +6,10 @@
   news from kinetra.live, Discord and feedback). Below 1000px of content width the side column moves
   under the main one.
 
+  The side column folds away (its Fold button; remembered on this computer, `prefs.dashboard`, open
+  by default): the main column takes the width, and an Unfold button stays at the top right of the
+  page. While Getting started still has steps left, that button carries a small mark.
+
   Empty vs data: the project is empty when it has no screens of its own (the live store minus the
   hidden test screen) and no templates (`listTemplates()`). Until both lists have loaded, neither
   state renders (no flash of the empty state). With templates but no screens: the screens block
@@ -20,6 +24,8 @@
 -->
 <script lang="ts">
   import FolderOpen from "lucide-svelte/icons/folder-open";
+  import PanelRightClose from "lucide-svelte/icons/panel-right-close";
+  import PanelRightOpen from "lucide-svelte/icons/panel-right-open";
   import LayoutTemplate from "lucide-svelte/icons/layout-template";
   import Monitor from "lucide-svelte/icons/monitor";
   import { on, toAppError } from "$lib/api";
@@ -120,6 +126,23 @@
   const steps = $derived(screens && templates ? startSteps(templates, screens, record) : null);
   const showSteps = $derived(steps !== null && showStart(steps, record));
 
+  const sideFolded = $derived(prefs.value?.dashboard?.sideFolded ?? false);
+  /** Something in the folded column wants a look: Getting started has steps left. */
+  const sideNeedsLook = $derived(showSteps);
+
+  async function setSideFolded(folded: boolean) {
+    const p = prefs.value;
+    if (!p) return;
+    try {
+      await prefs.update({ ...p, dashboard: folded ? { sideFolded: true } : undefined });
+    } catch (e) {
+      toasts.push({
+        kind: "error",
+        message: `${folded ? "Couldn't fold the overview" : "Couldn't unfold the overview"}: ${toAppError(e).message}`,
+      });
+    }
+  }
+
   async function reveal() {
     if (!current) return;
     try {
@@ -138,8 +161,21 @@
 
 {#if current}
   <div class="frame">
-    <div class="dash">
+    <div class="dash" class:folded={sideFolded}>
       <div class="main">
+        {#if sideFolded}
+          <div class="unfold">
+            <IconButton
+              label={sideNeedsLook ? "Unfold overview · Getting started has steps left" : "Unfold overview"}
+              tooltip="left"
+              aria-expanded="false"
+              onclick={() => void setSideFolded(false)}
+            >
+              <PanelRightOpen size={16} />
+              {#if sideNeedsLook}<span class="mark" data-mark aria-hidden="true"></span>{/if}
+            </IconButton>
+          </div>
+        {/if}
         <header class="head">
           <h1>{hello}</h1>
           <div class="meta">
@@ -201,7 +237,13 @@
 
       </div>
 
+      {#if !sideFolded}
       <aside class="side" aria-label="Project overview">
+        <div class="side-bar">
+          <IconButton label="Fold overview" tooltip="left" aria-expanded="true" onclick={() => void setSideFolded(true)}>
+            <PanelRightClose size={16} />
+          </IconButton>
+        </div>
         {#if steps && showSteps}
           {#await import("$lib/components/dashboard/GettingStarted.svelte") then { default: GettingStarted }}
             <GettingStarted {steps} />
@@ -217,6 +259,7 @@
         {/if}
         <Community />
       </aside>
+      {/if}
     </div>
   </div>
 {/if}
@@ -245,6 +288,10 @@
     grid-template-columns: minmax(0, 1fr) 320px;
     min-height: 100%;
   }
+  /* Folded: the main column takes the whole width. */
+  .dash.folded {
+    grid-template-columns: minmax(0, 1fr);
+  }
   @container (max-width: 1000px) {
     .dash {
       grid-template-columns: minmax(0, 1fr);
@@ -258,11 +305,31 @@
   .main {
     /* The pre-show card stacks its rows on a narrow column. */
     container: dash / inline-size;
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--s-7);
     min-width: 0;
     padding: var(--s-6);
+  }
+  /* The folded column's way back: the page's top right corner, beside the greeting. */
+  .unfold {
+    position: absolute;
+    top: var(--s-5);
+    right: var(--s-5);
+  }
+  /* "Something here wants a look": a small brand dot on the button's corner (never red). */
+  .mark {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--r-dot);
+    background: var(--accent);
+  }
+  .dash.folded .head {
+    padding-right: var(--s-7);
   }
   .head {
     display: flex;
@@ -335,5 +402,14 @@
   }
   .side > :global(* + *) {
     border-top: 1px solid var(--line);
+  }
+  /* The Fold button's row: small, and no line under it. */
+  .side > .side-bar {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--s-2) var(--s-3) 0;
+  }
+  .side > .side-bar + :global(*) {
+    border-top: 0;
   }
 </style>

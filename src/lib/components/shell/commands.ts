@@ -7,7 +7,7 @@
 import type { Command } from "$lib/commands/registry.svelte";
 import { applyStyleCommand } from "$lib/components/styles/command.svelte";
 import { theme } from "$lib/stores/theme.svelte";
-import { navCommands, toggleSidebarPin } from "./nav";
+import { navCommands, toggleSidebar } from "./nav";
 import { canPopOut, popOutPage } from "./popout";
 
 export interface ShellActions {
@@ -47,12 +47,13 @@ export function shellCommands(a: ShellActions): Command[] {
     { id: "shell.theme", title: "Toggle light / dark theme", section: "settings", scope: "setting", run: () => theme.toggle() },
     {
       id: "shell.pin",
-      title: "Pin or unpin the sidebar",
+      title: "Fold or unfold the sidebar",
+      keywords: ["pin", "collapse", "expand", "sidebar"],
       section: "settings",
       scope: "setting",
       defaultKeys: ["Ctrl+B"],
       notWhileTyping: true,
-      run: toggleSidebarPin,
+      run: toggleSidebar,
     },
     {
       id: "shell.automation",

@@ -36,7 +36,7 @@
     statusLine,
     withDeckLink,
   } from "$lib/components/outputs/model";
-  import { openExternal } from "$lib/components/outputs/ndi-links";
+  import { SCREEN_RECORDING_OFF, openExternal, openScreenRecording } from "$lib/components/outputs/ndi-links";
   import { toasts } from "$lib/stores/toasts.svelte";
   import type { DeckLinkDevice, DeckLinkKeying, DeckLinkMode, DeckLinkOutputSettings, OutputConfig, OutputStatus } from "$lib/types";
 
@@ -143,6 +143,10 @@
       {#if status?.state === "deckLinkMissing"}
         <a class="link" href={downloadUrl} onclick={(e) => void openExternal(e, downloadUrl)}>
           Download <ExternalLink size={12} aria-hidden="true" />
+        </a>
+      {:else if status?.state === "failed" && status.message === SCREEN_RECORDING_OFF}
+        <a class="link" href="#screen-recording" onclick={(e) => void openScreenRecording(e)}>
+          Open System Settings <ExternalLink size={12} aria-hidden="true" />
         </a>
       {/if}
     </span>

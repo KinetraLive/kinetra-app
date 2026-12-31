@@ -133,6 +133,35 @@ describe("pre-show check", () => {
     expect(row(base({ outputs, outputStatus: st(ok) }), "output:x")).toBeUndefined();
   });
 
+  it("outputs: those that didn't start above the plan's limit get a row; refused turn-ons don't", () => {
+    const outputs = [
+      { id: "a", name: "Program", enabled: false, kind: "display", screenId: "s1" },
+      { id: "b", name: "Stage", enabled: false, kind: "ndi", screenId: "s1" },
+    ] as OutputConfig[];
+    const outputLimit = {
+      used: 1,
+      limit: 1,
+      free: true,
+      upgradeTo: 8,
+      running: ["Lobby"],
+      refused: [
+        { id: "a", name: "Program", reason: "start" },
+        { id: "b", name: "Stage", reason: "turnOn" },
+      ],
+    } as const;
+    const view = { ...outputLimit, running: [...outputLimit.running], refused: [...outputLimit.refused] };
+    expect(row(base({ outputs, outputLimit: view }), "output:a")).toMatchObject({
+      level: "check",
+      reason: "Didn't start · Kinetra Free runs 1 output at a time",
+      action: { section: "outputs" },
+    });
+    // After an upgrade the row says how to start it (it never starts by itself).
+    const paid = { ...view, limit: 8, free: false, upgradeTo: null };
+    expect(row(base({ outputs, outputLimit: paid }), "output:a")).toMatchObject({ level: "check", reason: "Didn't start · Turn it on to start it" });
+    expect(row(base({ outputs, outputLimit: view }), "output:b")).toBeUndefined();
+    expect(row(base({ outputs }), "output:a")).toBeUndefined();
+  });
+
   it("data sources: only those in use, with last fetch and rows, or the error", () => {
     const api = (state: string, extra: object = {}) =>
       ({ id: "a", name: "Scores", usedBy: ["s1"], api: { state, lastOkAt: 1_000_000_000 - 120_000, rows: 12, message: null, ...extra } }) as unknown as SourceSummary;

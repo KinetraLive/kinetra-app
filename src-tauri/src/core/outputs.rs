@@ -55,6 +55,8 @@ use crate::core::model::{
     ServerStatus, TestPattern, CHROMA_GREEN, DECKLINK_DEVICE_MAX, DECKLINK_OUTPUTS_MAX,
     NDI_GROUPS_MAX, NDI_OUTPUTS_MAX, OUTPUTS_MAX, OUTPUT_AUDIO_DEVICE_MAX, OUTPUT_NAME_MAX,
 };
+use crate::core::model::{OutputLimitView, OutputRefusal, RefusedOutput};
+use crate::core::output_limit::{self, PAID_OUTPUTS};
 use crate::core::state::AppState;
 use crate::core::templates::is_id;
 use crate::error::{AppError, AppResult};
@@ -1014,6 +1016,14 @@ pub struct Outputs {
     /// Exiting: no more windows.
     closed: AtomicBool,
     reconciles: AtomicU64,
+    /// The plan's output limit: what it kept off, and the last view sent.
+    limit: Mutex<LimitState>,
+}
+
+#[derive(Default)]
+struct LimitState {
+    refused: Vec<RefusedOutput>,
+    sent: Option<OutputLimitView>,
 }
 
 impl Outputs {
@@ -1643,9 +1653,108 @@ impl AppState {
         Ok(())
     }
 
+    // ---- The plan's output limit (core::output_limit) -------------------------------------
+
+    /// How many outputs run and may run at once, and what the limit kept off.
+    pub fn output_limit_view(&self) -> OutputLimitView {
+        let tier = self.output_tier();
+        let limit = tier.limit();
+        let list = self.prefs().outputs;
+        OutputLimitView {
+            used: output_limit::used(&list) as u32,
+            limit: limit as u32,
+            free: tier.is_free(),
+            upgrade_to: (limit < PAID_OUTPUTS).then_some(PAID_OUTPUTS as u32),
+            running: output_limit::running_names(&list),
+            refused: lock(&self.outputs_rt().limit).refused.clone(),
+        }
+    }
+
+    /// Sends `output-limit` when the view changed (outputs, the plan, refusals).
+    pub(crate) fn emit_output_limit(&self) {
+        let view = self.output_limit_view();
+        {
+            let mut l = lock(&self.outputs_rt().limit);
+            if l.sent.as_ref() == Some(&view) {
+                return;
+            }
+            l.sent = Some(view.clone());
+        }
+        match serde_json::to_value(&view) {
+            Ok(v) => self.events().emit(names::OUTPUT_LIMIT, v),
+            Err(e) => tracing::warn!("output-limit not sent: {e}"),
+        }
+    }
+
+    /// After the outputs changed or a turn-on was refused (`set_prefs`): the turn-ons refused
+    /// now replace the earlier ones; "didn't start" stays for outputs still there and off.
+    pub(crate) fn outputs_limit_after_change(&self, refused_now: &[String]) {
+        let list = self.prefs().outputs;
+        {
+            let mut l = lock(&self.outputs_rt().limit);
+            l.refused.retain(|r| {
+                r.reason == OutputRefusal::Start
+                    && !refused_now.contains(&r.id)
+                    && list.iter().any(|c| c.id == r.id && !c.enabled)
+            });
+            for c in list.iter().filter(|c| refused_now.contains(&c.id)) {
+                l.refused.push(RefusedOutput {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    reason: OutputRefusal::TurnOn,
+                });
+            }
+            let pos = |id: &str| list.iter().position(|c| c.id == id);
+            l.refused.sort_by_key(|r| pos(&r.id));
+        }
+        if !refused_now.is_empty() {
+            tracing::info!(
+                "outputs: {} turned on above the plan's limit ({}), kept off",
+                refused_now.len(),
+                self.output_tier().limit()
+            );
+        }
+        self.emit_output_limit();
+    }
+
+    /// At startup, once the license is loaded and before any output starts: the outputs that
+    /// were on start in list order up to the plan's limit; the rest stay off for this run
+    /// without changing prefs.json (`AppState::hold_outputs`: they start the next time Kinetra
+    /// opens if the plan allows, or when the user turns them on) and are listed as not started
+    /// (`OutputRefusal::Start`). An upgrade meanwhile starts nothing by itself.
+    pub fn outputs_start_limit(&self) {
+        let limit = self.output_tier().limit();
+        let mut prefs = self.prefs();
+        let refused = output_limit::admit(&[], &mut prefs.outputs, limit);
+        if refused.is_empty() {
+            return;
+        }
+        tracing::info!(
+            "outputs: {} not started above the plan's limit ({limit})",
+            refused.len()
+        );
+        self.hold_outputs(&refused);
+        let list = self.prefs().outputs;
+        {
+            let mut l = lock(&self.outputs_rt().limit);
+            l.refused.retain(|r| !refused.contains(&r.id));
+            for c in list.iter().filter(|c| refused.contains(&c.id)) {
+                l.refused.push(RefusedOutput {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    reason: OutputRefusal::Start,
+                });
+            }
+            let pos = |id: &str| list.iter().position(|c| c.id == id);
+            l.refused.sort_by_key(|r| pos(&r.id));
+        }
+        self.emit_output_limit();
+    }
+
     /// Turns every output off and ends every test pattern.
     pub fn all_outputs_off(&self) {
         lock(&self.outputs_rt().patterns).clear();
+        self.release_held_outputs();
         let mut prefs = self.prefs();
         prefs.outputs.iter_mut().for_each(|c| c.enabled = false);
         self.set_prefs(prefs);

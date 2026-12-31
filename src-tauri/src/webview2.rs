@@ -20,6 +20,8 @@
 //! - [`on_process_failed`]: calls back when the page's render process exits or hangs, or the
 //!   browser process exits (output window crash recovery). GPU and utility process exits are
 //!   left to WebView2, which restarts them.
+//! - [`lock_down`]: release builds' "no browser in Kinetra" (see `lockdown.rs`): developer
+//!   tools and browser shortcut keys off, the right-click menu filtered.
 
 use tauri::WebviewWindow;
 
@@ -67,7 +69,9 @@ mod imp {
     use super::PageFailure;
     use tauri::WebviewWindow;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND,
+        ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Profile4, ICoreWebView2Settings3,
+        ICoreWebView2_11, ICoreWebView2_13, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND,
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR, COREWEBVIEW2_PERMISSION_KIND,
         COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
         COREWEBVIEW2_PERMISSION_STATE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
         COREWEBVIEW2_PERMISSION_STATE_DEFAULT, COREWEBVIEW2_PROCESS_FAILED_KIND,
@@ -75,8 +79,89 @@ mod imp {
         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     };
-    use webview2_com::{ProcessFailedEventHandler, SetPermissionStateCompletedHandler};
-    use windows::core::{Interface, HSTRING};
+    use webview2_com::{
+        take_pwstr, ContextMenuRequestedEventHandler, ProcessFailedEventHandler,
+        SetPermissionStateCompletedHandler,
+    };
+    use windows::core::{Interface, BOOL, HSTRING, PWSTR};
+
+    pub fn lock_down(w: &tauri::Webview) {
+        let label = w.label().to_string();
+        let r = w.with_webview(move |pw| {
+            let result = (|| -> windows::core::Result<()> {
+                let webview = unsafe { pw.controller().CoreWebView2()? };
+                let settings = unsafe { webview.Settings()? };
+                unsafe { settings.SetAreDevToolsEnabled(false)? };
+                // F5, Ctrl+R, Ctrl+P, Ctrl+F, F12, Ctrl+Shift+I/J/C, zoom keys: the browser no
+                // longer acts on them; the page still gets them (Kinetra's own shortcuts).
+                match settings.cast::<ICoreWebView2Settings3>() {
+                    Ok(s) => unsafe { s.SetAreBrowserAcceleratorKeysEnabled(false)? },
+                    Err(e) => tracing::warn!("{label}: browser shortcut keys stay on: {e}"),
+                }
+                match webview.cast::<ICoreWebView2_11>() {
+                    Ok(w11) => {
+                        let handler =
+                            ContextMenuRequestedEventHandler::create(Box::new(|_, args| {
+                                if let Some(args) = args {
+                                    filter_menu(&args)?;
+                                }
+                                Ok(())
+                            }));
+                        let mut token = 0i64;
+                        // Removed with the webview.
+                        unsafe { w11.add_ContextMenuRequested(&handler, &mut token)? };
+                    }
+                    // An old runtime can't filter the menu: none at all then.
+                    Err(_) => unsafe { settings.SetAreDefaultContextMenusEnabled(false)? },
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                tracing::warn!("{label}: couldn't switch the browser menu off: {e}");
+            }
+        });
+        if let Err(e) = r {
+            tracing::warn!("browser menu: {e}");
+        }
+    }
+
+    /// Keeps only what [`crate::lockdown::menu_plan`] allows; no menu when nothing is left.
+    fn filter_menu(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> windows::core::Result<()> {
+        let target = unsafe { args.ContextMenuTarget()? };
+        let (mut editable, mut selection) = (BOOL::default(), BOOL::default());
+        unsafe {
+            target.IsEditable(&mut editable)?;
+            target.HasSelection(&mut selection)?;
+        }
+        let items = unsafe { args.MenuItems()? };
+        let mut n = 0u32;
+        unsafe { items.Count(&mut n)? };
+        let mut list = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            let item = unsafe { items.GetValueAtIndex(i)? };
+            let mut name = PWSTR::null();
+            let mut kind = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
+            unsafe {
+                item.Name(&mut name)?;
+                item.Kind(&mut kind)?;
+            }
+            list.push((
+                take_pwstr(name),
+                kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
+            ));
+        }
+        match crate::lockdown::menu_plan(editable.as_bool(), selection.as_bool(), &list) {
+            None => unsafe { args.SetHandled(true) },
+            Some(keep) => {
+                for i in (0..n).rev() {
+                    if !keep.contains(&(i as usize)) {
+                        unsafe { items.RemoveValueAtIndex(i)? };
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
 
     pub fn set_permissions(w: &WebviewWindow, origin: String, autoplay: bool, allow: bool) {
         let label = w.label().to_string();
@@ -185,6 +270,15 @@ pub fn allow_output_media(w: &WebviewWindow, origin: &str, allow: bool) {
     imp::set_permissions(w, origin.to_string(), true, allow);
     #[cfg(not(windows))]
     let _ = (w, origin, allow);
+}
+
+/// Release builds: WebView2's developer tools and browser shortcut keys off, its right-click
+/// menu filtered (`lockdown.rs`). Elsewhere a no-op (macOS needs only the injected guard).
+pub fn lock_down(w: &tauri::Webview) {
+    #[cfg(windows)]
+    imp::lock_down(w);
+    #[cfg(not(windows))]
+    let _ = w;
 }
 
 /// Calls `f` (on the main thread: keep it short, never touch the window from it) when the

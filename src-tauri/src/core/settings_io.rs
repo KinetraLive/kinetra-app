@@ -82,7 +82,7 @@ fn current(state: &AppState) -> (Prefs, Option<ProjectOwned>) {
         let panel = (*state.panel_doc().ok()?).clone();
         Some((p.settings, ui, controls, panel))
     });
-    (state.prefs(), project)
+    (state.prefs_as_saved(), project)
 }
 
 fn borrowed(p: &Option<ProjectOwned>) -> Option<ProjectPart<'_>> {

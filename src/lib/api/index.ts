@@ -148,6 +148,7 @@ export interface EventPayloads {
   "displays-changed": import("../types").DisplayInfo[];
   /** An output's status changed (shown, display missing, screen missing, pattern on/off). */
   "outputs-changed": import("../types").OutputStatus[];
+  "output-limit": import("../types").OutputLimitView;
   // The Dashboard (wrappers: $lib/api/dashboard).
   /** Browser sources per screen changed (one connected or left). */
   "screen-viewers": import("../types").ScreenViewers;

@@ -12,8 +12,6 @@ live polls, AI templates, display outputs, MIDI and OSC control, sign-in and lic
 
 | Feature | On macOS today |
 |---|---|
-| **NDI® output** (sending a screen as an NDI® source) | Not available yet. Use browser sources or a display output, or receive NDI® from a Windows computer running Kinetra. |
-| **DeckLink output** (playing a screen out of a Blackmagic DeckLink card) | Experimental, in Kinetra Canary only. Preferences › Outputs lists your cards, but playing to them isn't available yet. Use a Windows computer running Kinetra Canary for DeckLink output. |
 | **Choosing an output's audio device** | A display output's sound plays on the Mac's current sound output (System Settings › Sound). |
 | **Recovering a crashed output window** | Not available yet: if an output page stops, turn the output off and on. |
 
@@ -48,3 +46,11 @@ computer.
   controllers differently (for example "APC mini mk2" on Windows, "APC mini mk2 Control" on a
   Mac). If a controller has two ports with similar names, learn the mapping again.
 - The menu has the usual Mac app menu: About Kinetra, Preferences… (⌘,) and Quit.
+- **NDI® output** is in Beta, in Kinetra Canary only, on a Mac with **Apple silicon and macOS 14
+  or later**. It hasn't been tested on a real Mac yet. It needs **Screen Recording permission**
+  for Kinetra (System Settings › Privacy & Security › Screen Recording), and macOS asks again
+  after each Kinetra update. On an Intel Mac or an older macOS, Preferences › Outputs says why
+  it isn't offered.
+- **DeckLink output** is experimental, in Kinetra Canary only, with the same limits as NDI®
+  output: Apple silicon, macOS 14 or later and Screen Recording permission. It hasn't been
+  tested with a real card on a Mac yet. See [DeckLink output](DECKLINK.md).

@@ -10,6 +10,13 @@
 //!    NDI sender to a receiver in this process: frames received, NDI's drops, the green box's
 //!    color after the round trip.
 //!
+//! 3. **DeckLink, with a stand-in card** (`--decklink` only): the same page captured at the card's
+//!    pace and converted straight into card frames (`decklink::stand_in`: real card-sized
+//!    frames played on their own clock), in 1080p50 straight, 1080p50 premultiplied and 1080i50:
+//!    frames played, new pictures vs repeats, late / dropped / underruns, the colors and alpha
+//!    the card got at known pixels, the card's own timing and the sender's longest gap. Then a
+//!    control without page or capture (a generated picture). No Desktop Video or card needed.
+//!
 //! Memory (resident, this process + WebKit's processes) and CPU (this process + WebKit's) are
 //! measured during each part. Must run off the main thread, which serves the run loop.
 
@@ -39,6 +46,8 @@ pub struct Options {
     /// Pictures per second the capture must reach (none = reported only; the GitHub runner is a
     /// VM with a paravirtual GPU).
     pub min_fps: Option<f64>,
+    /// Also run the DeckLink part with a stand-in card.
+    pub decklink: bool,
 }
 
 impl Default for Options {
@@ -48,6 +57,7 @@ impl Default for Options {
             secs: 10,
             rate: FrameRate { num: 50, den: 1 },
             min_fps: None,
+            decklink: false,
         }
     }
 }
@@ -227,6 +237,9 @@ pub fn run(o: &Options) -> Outcome {
     conversion_part(&mut r, o);
     capture_part(&mut r, o);
     ndi_part(&mut r, o);
+    if o.decklink {
+        decklink_part(&mut r, o);
+    }
     finish(r, o)
 }
 
@@ -412,6 +425,278 @@ fn capture_part(r: &mut Report, o: &Options) {
         "     CPU: {mine:.2} cores (Kinetra) + {web:.2} (WebKit); memory peak {pm:.0} + {pw:.0} = {:.0} MB",
         pm + pw
     ));
+}
+
+/// Part 3: DeckLink outputs with a stand-in card: the page captured at the card's pace and
+/// converted on the CPU straight into card frames, as a DeckLink output on a Mac does. Then the
+/// control: the same card and sender fed by a generated picture (no page, no capture), a new
+/// picture every tick and on two of three ticks (about the capture's rate on the runner). Each run
+/// reports the card's own timing (late ticks, runs-out) and the sender's longest gap.
+fn decklink_part(r: &mut Report, o: &Options) {
+    use crate::core::model::{DeckLinkKeying, DeckLinkMode};
+    use crate::decklink::stand_in::{GeneratedSource, StandInBackend};
+    use crate::decklink::{DeckLinkSender, SenderConfig, SenderStats};
+    use crate::frames::clock::Pacing;
+    use crate::frames::Outlet;
+    #[derive(Clone, Copy)]
+    enum Feed {
+        Capture,
+        /// A new picture on .0 of every .1 ticks.
+        Generated(u32, u32),
+    }
+    r.line("     DeckLink, stand-in card (no Desktop Video needed):".into());
+    let picture = Arc::new(generated_picture());
+    for (mode, alpha, feed) in [
+        (DeckLinkMode::Hd1080p50, AlphaMode::Straight, Feed::Capture),
+        (
+            DeckLinkMode::Hd1080p50,
+            AlphaMode::Premultiplied,
+            Feed::Capture,
+        ),
+        (DeckLinkMode::Hd1080i50, AlphaMode::Straight, Feed::Capture),
+        (
+            DeckLinkMode::Hd1080p50,
+            AlphaMode::Straight,
+            Feed::Generated(1, 1),
+        ),
+        (
+            DeckLinkMode::Hd1080p50,
+            AlphaMode::Straight,
+            Feed::Generated(2, 3),
+        ),
+        (
+            DeckLinkMode::Hd1080i50,
+            AlphaMode::Straight,
+            Feed::Generated(2, 3),
+        ),
+    ] {
+        let name = format!(
+            "{} {}, {}",
+            mode.label(),
+            match alpha {
+                AlphaMode::Straight => "straight",
+                AlphaMode::Premultiplied => "premultiplied",
+            },
+            match feed {
+                Feed::Capture => "page capture".to_string(),
+                Feed::Generated(1, 1) => "control: generated, every tick".to_string(),
+                Feed::Generated(a, b) => format!("control: generated, {a} of {b} ticks"),
+            }
+        );
+        let backend = StandInBackend::new(CHECKS.iter().map(|c| (c.1, c.2)).collect());
+        let stats = Arc::new(SenderStats::default());
+        let peak = Peak::start();
+        let pacing = Pacing::Card {
+            ticks: stats.card.clone(),
+            per_frame: mode.captures_per_frame(),
+        };
+        // The capture source, or the generated one (held until the run ends).
+        let (source, outlet, generated) = match feed {
+            Feed::Capture => {
+                let source = FrameSource::start_paced(
+                    SourceConfig {
+                        url: test_page(),
+                        width: W,
+                        height: H,
+                        rate: mode.capture_rate(),
+                        format: PixelFormat::Bgra,
+                        alpha,
+                        background: [0, 0, 0],
+                    },
+                    pacing,
+                    None,
+                );
+                let source = match source {
+                    Ok(s) => s,
+                    Err(e) => {
+                        r.check(false, format!("{name}: the capture starts: {e}"));
+                        peak.finish();
+                        continue;
+                    }
+                };
+                std::thread::sleep(Duration::from_secs(2));
+                let outlet = source.subscribe_direct();
+                (Some(source), outlet, None)
+            }
+            Feed::Generated(a, b) => {
+                let outlet = Arc::new(Outlet::direct());
+                match GeneratedSource::start(
+                    outlet.clone(),
+                    mode,
+                    stats.card.clone(),
+                    picture.clone(),
+                    alpha,
+                    (a, b),
+                ) {
+                    Ok(g) => (None, outlet, Some(g)),
+                    Err(e) => {
+                        r.check(false, format!("{name}: the generated source starts: {e}"));
+                        peak.finish();
+                        continue;
+                    }
+                }
+            }
+        };
+        let failed = Arc::new(AtomicBool::new(false));
+        let f2 = failed.clone();
+        let sender = DeckLinkSender::start(
+            backend.clone(),
+            "stand-in".into(),
+            SenderConfig::new(mode, DeckLinkKeying::None, 255),
+            outlet.clone(),
+            stats.clone(),
+            Arc::new(|| {}),
+            Arc::new(move || f2.store(true, Ordering::SeqCst)),
+        );
+        let sender = match sender {
+            Ok(s) => s,
+            Err(e) => {
+                r.check(false, format!("{name}: the stand-in card opens: {e}"));
+                if let Some(s) = &source {
+                    s.unsubscribe(&outlet);
+                }
+                peak.finish();
+                continue;
+            }
+        };
+        // Warm-up (pre-roll), then measure.
+        std::thread::sleep(Duration::from_secs(2));
+        let n = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
+        let (p0, s0, rep0, u_0) = (
+            backend.played(),
+            n(&stats.scheduled),
+            n(&stats.repeated),
+            n(&stats.underruns),
+        );
+        let c0 = source.as_ref().map(|s| s.counters());
+        backend.reset_timing();
+        let u0 = usage();
+        let t0 = Instant::now();
+        std::thread::sleep(Duration::from_secs(o.secs));
+        let secs = t0.elapsed().as_secs_f64();
+        let timing = backend.timing();
+        let u1 = usage();
+        let c1 = source.as_ref().map(|s| s.counters());
+        let played = backend.played() - p0;
+        let scheduled = n(&stats.scheduled) - s0;
+        let repeated = n(&stats.repeated) - rep0;
+        let underruns = n(&stats.underruns) - u_0;
+        let (late, dropped, skipped) = (n(&stats.late), n(&stats.dropped), n(&stats.skipped));
+        let fps = mode.frame_rate().fps();
+        let feed_line = match (&c0, &c1) {
+            (Some(a), Some(b)) => format!(
+                "capture {:.1} pictures/s, source late {}",
+                b.captured.saturating_sub(a.captured) as f64 / secs,
+                b.late.saturating_sub(a.late)
+            ),
+            _ => "no capture".into(),
+        };
+        r.line(format!(
+            "     {name}: {played} frames played in {secs:.1} s ({:.1}/s of {fps}); {} new pictures, {repeated} repeats; {feed_line}; late {late}, dropped {dropped}, underruns {underruns}, skipped {skipped}",
+            played as f64 / secs,
+            scheduled.saturating_sub(repeated),
+        ));
+        let period_ms = 1000.0 / fps;
+        r.line(format!(
+            "       card clock: {} ticks, {} woke more than a frame ({period_ms:.0} ms) late, latest {:.1} ms; ran out {} times",
+            timing.ticks,
+            timing.late_ticks,
+            timing.max_late_us as f64 / 1000.0,
+            timing.empty
+        ));
+        r.line(format!(
+            "       sender: longest gap between its looks at the queue {:.1} ms; {} gaps over two frames",
+            timing.max_sender_gap_us as f64 / 1000.0,
+            timing.sender_gaps_over_2_frames
+        ));
+        for e in timing.empties.iter().take(5) {
+            r.line(format!(
+                "       ran out: queue left before {}, this tick woke {:.1} ms late, sender last looked {:.1} ms and scheduled {:.1} ms before",
+                e.queue_before,
+                e.tick_late_us as f64 / 1000.0,
+                e.since_look_us as f64 / 1000.0,
+                e.since_schedule_us as f64 / 1000.0
+            ));
+        }
+        r.check(
+            !failed.load(Ordering::SeqCst),
+            format!("{name}: the output keeps playing"),
+        );
+        r.check(
+            played as f64 >= secs * fps * 0.95,
+            format!("{name}: the card plays at its rate ({played} frames)"),
+        );
+        r.check(
+            scheduled > repeated,
+            format!(
+                "{name}: new pictures reach the card ({} new)",
+                scheduled.saturating_sub(repeated)
+            ),
+        );
+        // The card's own count: ticks it had nothing to play. (The sender's underrun count is
+        // every look that found the queue empty, which can come a tick before a real miss.)
+        let ran_out = timing.empty;
+        r.check(
+            ran_out * 100 <= timing.ticks.max(1),
+            format!(
+                "{name}: the card ran out ≤ 1 % of its ticks ({ran_out} of {})",
+                timing.ticks
+            ),
+        );
+        match backend.seen() {
+            Some(px) => {
+                for ((what, _, _, straight), got) in CHECKS.iter().zip(px) {
+                    let want = match alpha {
+                        AlphaMode::Straight => *straight,
+                        AlphaMode::Premultiplied => {
+                            let a = straight[3] as u32;
+                            let pm = |c: u8| ((c as u32 * a + 127) / 255) as u8;
+                            [
+                                pm(straight[0]),
+                                pm(straight[1]),
+                                pm(straight[2]),
+                                straight[3],
+                            ]
+                        }
+                    };
+                    let got = [got[2], got[1], got[0], got[3]];
+                    r.check(
+                        near(got, want),
+                        format!("{name}: {what} on the card: {got:?} (want {want:?} ± 3)"),
+                    );
+                }
+            }
+            None => r.check(false, format!("{name}: the card played a frame")),
+        }
+        let (mine, web) = cores(u0, u1, secs);
+        drop(sender);
+        drop(generated);
+        if let Some(s) = source {
+            s.unsubscribe(&outlet);
+        }
+        let (pm, pw) = peak.finish();
+        r.line(format!(
+            "       CPU {mine:.2} cores (Kinetra) + {web:.2} (WebKit); memory peak {pm:.0} + {pw:.0} = {:.0} MB",
+            pm + pw
+        ));
+    }
+}
+
+/// The test page's picture without a page: premultiplied BGRA, the boxes where `CHECKS` looks.
+fn generated_picture() -> Vec<u8> {
+    let (w, h) = (W as usize, H as usize);
+    let mut p = vec![0u8; w * h * 4];
+    let mut fill = |x0: usize, y0: usize, bw: usize, bh: usize, px: [u8; 4]| {
+        for y in y0..y0 + bh {
+            for x in x0..x0 + bw {
+                p[(y * w + x) * 4..][..4].copy_from_slice(&px);
+            }
+        }
+    };
+    // #r: 50 % red; #g: opaque green (as in `test_page`).
+    fill(192, 108, 384, 216, [0, 0, 128, 128]);
+    fill(768, 108, 384, 216, [0, 255, 0, 255]);
+    p
 }
 
 /// Part 2: NDI from a UYVA source to a receiver in this process.

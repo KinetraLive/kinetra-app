@@ -95,6 +95,7 @@ fn layer(id: &str, template_id: &str, bindings: &[&str]) -> ScreenLayer {
 /// A project with screen "Main": `l1` (lower third, `title` bound to a source) and `l2`
 /// (scoreboard), both off air.
 fn env() -> Env {
+    crate::server::install_font_digest_for_tests();
     let tmp = tempfile::tempdir().unwrap();
     let rec = Arc::new(Rec::default());
     let st = AppState::load_with_debounce(

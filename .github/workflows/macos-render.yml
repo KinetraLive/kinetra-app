@@ -8,7 +8,8 @@
 # the display's scale (`--native-scale`), to compare. `-f probe=ndi`: examples/ndi_probe.rs instead
 # (`ndi::mac_probe`: the ScreenCaptureKit capture's rate, ticks, drops, colors and alpha; the NDI
 # loopback only where the NDI Runtime is installed: `-f ndi_runtime=true` installs NDI's free SDK for
-# Apple on the runner for that run (owner's decision 2026-12-22; never on other workflows).
+# Apple on the runner for that run (owner's decision 2026-12-22; never on other workflows). The NDI
+# probe also runs a DeckLink output's path with a stand-in card (`--decklink`: no Desktop Video).
 name: macOS render probe
 
 on:
@@ -86,7 +87,7 @@ jobs:
           mkdir -p render-out
           set -o pipefail
           if [ "$PROBE" = ndi ]; then
-            src-tauri/target/$PROFILE/examples/ndi_probe --out render-out/ndi --secs 10 2>&1 | tee render-out/ndi-probe.txt
+            src-tauri/target/$PROFILE/examples/ndi_probe --out render-out/ndi --secs 10 --decklink 2>&1 | tee render-out/ndi-probe.txt
             exit 0
           fi
           echo "== $PROFILE, 1x"

@@ -6,10 +6,11 @@
 //! - **Pacing:** the card's frame-completed callbacks tick [`SenderStats::card`], which paces
 //!   the frame source (`frames::clock::Pacing::Card`), so captures follow the card's own
 //!   (maybe genlocked) clock. The source fills a lent frame only when the page drew something new.
-//! - **Never stall:** no new picture within two card frames → the last one is scheduled again
-//!   (the same card frame, no copy) up to the pre-roll. The card's queue is kept near the
-//!   pre-roll: above `PREROLL + 2` a new picture is skipped, below 2 the last one is added again,
-//!   empty (an underrun) → the schedule moves past the card's position.
+//! - **Never stall:** the sender looks at the card's queue at least every one and a half card
+//!   frames ([`wait_for`]), new picture or not, and tops it up with the last complete picture
+//!   (the same card frame, no copy): to the pre-roll after a new picture or after waiting in
+//!   vain, to one below it after a first field ([`top_up_to`]). A new picture is skipped above
+//!   `PREROLL + 2`; empty (an underrun) → the schedule moves past the card's position.
 //! - **Interlaced:** two captures (field rate) go into one card frame, each into its field's
 //!   rows, the earlier one in the field shown first ([`super::field_rows`]).
 //! - **Counters:** late and dropped frames as the card reports them; the reference status read
@@ -186,6 +187,35 @@ fn boost() -> Option<()> {
     None
 }
 
+/// What one pass of the sender's loop got from the frame source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pass {
+    /// A complete new picture (progressive, or a 1080i frame's second field).
+    Picture,
+    /// A 1080i frame's first field: the frame isn't complete yet.
+    FirstField,
+    /// Nothing new within [`wait_for`].
+    Waited,
+}
+
+/// How long the sender waits for a new picture before it looks at the card's queue anyway: one
+/// card frame plus half a frame of grace. A page that keeps up hands over its picture a few ms
+/// after each card tick; waiting exactly one frame would race that picture, and a repeat added
+/// in the race, followed by the picture, would add a frame of delay.
+pub(super) fn wait_for(frame_us: u64) -> Duration {
+    Duration::from_micros(frame_us + frame_us / 2)
+}
+
+/// The queue length a pass tops up to with the last complete picture. After a first field it
+/// stays one below the pre-roll: the second field is on its way, and a repeat now would push it
+/// a frame later.
+pub(super) fn top_up_to(pass: Pass, preroll: u32) -> u32 {
+    match pass {
+        Pass::Picture | Pass::Waited => preroll,
+        Pass::FirstField => preroll.saturating_sub(1).max(1),
+    }
+}
+
 struct Player {
     backend: Arc<dyn Backend>,
     device: String,
@@ -251,7 +281,7 @@ impl Player {
         let (first_rows, second_rows) = field_rows(self.config.mode.interlaced(), info.upper_first);
         let interlaced = self.config.mode.interlaced();
         let frame_us = (self.config.mode.frame_rate().period_ns() / 1000).max(1) as u64;
-        let wait = Duration::from_micros(frame_us * 2);
+        let wait = wait_for(frame_us);
         // Card frames lent to the source (≤ 1) and the last complete picture (held for repeats).
         let mut lent: Vec<CardFrame> = Vec::new();
         let mut last: Option<CardFrame> = None;
@@ -296,6 +326,7 @@ impl Player {
                     }
                 }
             }
+            let mut pass = Pass::Waited;
             let picture = match lender.take_filled(wait) {
                 Some(l) => {
                     let Some(i) = lent.iter().position(|f| f.handle == l.tag) else {
@@ -303,15 +334,19 @@ impl Player {
                     };
                     let f = lent.swap_remove(i);
                     if interlaced && l.rows == first_rows {
-                        // The first field is in: the second goes into the same frame.
+                        // The first field is in: the second goes into the same frame. The half
+                        // done frame is never scheduled; the queue is still topped up below.
                         if lender.lend(l.with_rows(second_rows)).is_ok() {
                             lent.push(f);
                         } else {
                             port.release(&f);
                         }
-                        continue;
+                        pass = Pass::FirstField;
+                        None
+                    } else {
+                        pass = Pass::Picture;
+                        Some(f)
                     }
-                    Some(f)
                 }
                 None if lender.is_closed() => break None,
                 None => None,
@@ -343,22 +378,17 @@ impl Player {
                         port.release(&old);
                     }
                 }
-                None => {
-                    // Nothing new: the last picture again, up to the pre-roll (no copy; before
-                    // playback this fills the pre-roll of a page that shows something still).
+                None if !started && pass == Pass::Waited => {
+                    // Before playback: the pre-roll of a page that shows something still (never
+                    // between the two fields of a 1080i frame).
                     if let Some(p) = last {
-                        let have = if started { buffered } else { queued };
-                        for _ in have..preroll {
-                            if !self.schedule(&mut *port, &p, &mut fails) {
-                                break;
-                            }
+                        while queued < preroll && self.schedule(&mut *port, &p, &mut fails) {
                             self.stats.repeated.fetch_add(1, Ordering::Relaxed);
-                            if !started {
-                                queued += 1;
-                            }
+                            queued += 1;
                         }
                     }
                 }
+                None => {}
             }
             if !started && queued >= preroll {
                 if let Err(e) = port.start() {
@@ -370,10 +400,11 @@ impl Player {
                 (self.notify)();
             }
             if started {
-                // Low queue: the last picture again.
+                // The last complete picture again, so a page slower than the card (or one that
+                // stopped drawing) never drains it. Never a half done 1080i frame.
                 let buffered = port.buffered().unwrap_or(preroll);
                 if let Some(p) = last {
-                    for _ in buffered..2 {
+                    for _ in buffered..top_up_to(pass, preroll) {
                         if self.schedule(&mut *port, &p, &mut fails) {
                             self.stats.repeated.fetch_add(1, Ordering::Relaxed);
                         }

@@ -144,20 +144,20 @@ const AUDIO_OUTPUTS: OutputConfig[] = [
     kind: "display",
     name: "Program fill",
     enabled: true,
-    display: { id: "disp-fill", name: "ASUS PA248QV", edidKey: "AUS-24A1-7", width: 1920, height: 1080 },
+    display: { id: "disp-fill", name: "[Display 2]", edidKey: "GEN-24A1-7", width: 1920, height: 1080 },
     screenId: MEDIA_SCREEN,
     mode: "fill",
     background: { kind: "black" },
     keyOf: null,
     alwaysOnTop: true,
-    audio: { enabled: true, device: "Speakers (Focusrite USB Audio)" },
+    audio: { enabled: true, device: "[Speakers 2]" },
   },
   {
     id: "out2key000",
     kind: "display",
     name: "Program key",
     enabled: true,
-    display: { id: "disp-key", name: "ASUS PA248QV", edidKey: "AUS-24A1-9", width: 1920, height: 1080 },
+    display: { id: "disp-key", name: "[Display 3]", edidKey: "GEN-24A1-9", width: 1920, height: 1080 },
     screenId: null,
     mode: "key",
     background: { kind: "black" },
@@ -190,7 +190,7 @@ for (const theme of ["dark", "light"] as const) {
         page,
         "/sources?tab=media",
         scenario(theme, assets, {
-          dialogPick: ["D:\\Media\\keynote-recording.mp4", "D:\\Media\\sponsor-loop.webm"],
+          dialogPick: ["[Folder]\\keynote-recording.mp4", "[Folder]\\sponsor-loop.webm"],
           importEvents: [
             { afterMs: 50, progress: { index: 0, name: "keynote-recording.mp4", copied: 1_288_490_188, total: 3_435_973_836, done: false, error: null } },
             { afterMs: 60, progress: { index: 1, name: "sponsor-loop.webm", copied: 18_874_368, total: 18_874_368, done: true, error: null } },
@@ -227,7 +227,7 @@ for (const theme of ["dark", "light"] as const) {
       await open(page, "/preferences?section=outputs", {
         ...scenario(theme, assets),
         outputs: AUDIO_OUTPUTS,
-        audioDevices: ["Speakers (Realtek(R) Audio)", "Speakers (Focusrite USB Audio)", "DELL U2720Q (Intel(R) Display Audio)"],
+        audioDevices: ["[Speakers 1]", "[Speakers 2]", "[Display 1] audio"],
       });
       await expect(page.getByRole("combobox", { name: "Audio device for Program fill" })).toBeVisible();
       await page.mouse.move(2, 2);

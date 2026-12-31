@@ -1,7 +1,7 @@
 // Display outputs: displays, output status, test patterns. Configs live in prefs (`prefs.outputs`,
 // saved with the prefs store); the core reconciles windows on every prefs change.
 
-import type { DeckLinkInfo, DisplayInfo, NdiInfo, OutputStatus, TestPattern } from "../types";
+import type { DeckLinkInfo, DisplayInfo, NdiInfo, OutputLimitView, OutputStatus, TestPattern } from "../types";
 import { call } from "./index";
 
 /** The connected displays (enumerates now; cheap). */
@@ -11,6 +11,8 @@ export const listDisplays = () => call<DisplayInfo[]>("list_displays");
 export const watchDisplays = (on: boolean) => call<DisplayInfo[]>("watch_displays", { on });
 /** Status of every configured output. */
 export const listOutputs = () => call<OutputStatus[]>("list_outputs");
+/** How many outputs run and may run at once (the plan's limit), and what it kept off. */
+export const outputLimit = () => call<OutputLimitView>("output_limit");
 /** Shows a test pattern on an output (and its key pair), or the screen again with null. Turns an
  * off output on for the pattern only (it goes off again with null). */
 export const outputTestPattern = (id: string, pattern: TestPattern | null) =>

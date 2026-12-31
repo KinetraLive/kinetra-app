@@ -42,11 +42,11 @@ test("nothing moves when switching between Control and Polls", async ({ page, co
   // With outputs: Control's outputs strip once appeared a moment after the page and pushed it down.
   const out = (id: string, name: string, kind: "display" | "ndi", screenId: string) => ({
     id, kind, name, enabled: true,
-    display: kind === "ndi" ? { id: "", name: "", edidKey: "", width: 0, height: 0 } : { id: "d-" + id, name: "ASUS", edidKey: "d-" + id, width: 1920, height: 1080 },
+    display: kind === "ndi" ? { id: "", name: "", edidKey: "", width: 0, height: 0 } : { id: "d-" + id, name: "[Display]", edidKey: "d-" + id, width: 1920, height: 1080 },
     screenId, mode: "fill" as const, background: { kind: "black" as const }, keyOf: null, alwaysOnTop: false,
     ...(kind === "ndi" ? { ndi: { rate: "50", alpha: true, premultiplied: false, groups: null, bus: "program" } } : {}),
   });
-  const disp = (id: string) => ({ id, name: "ASUS", edidKey: id, x: 0, y: 0, width: 1920, height: 1080, refreshHz: 60, primary: false, hasMainWindow: false });
+  const disp = (id: string) => ({ id, name: "[Display]", edidKey: id, x: 0, y: 0, width: 1920, height: 1080, refreshHz: 60, primary: false, hasMainWindow: false });
   await open(page, "/control", {
     ...pollsScenario("dark"),
     slow: { list_polls: 400, polls_quota: 400 },

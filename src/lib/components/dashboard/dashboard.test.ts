@@ -614,6 +614,42 @@ describe("Dashboard greeting and side column", () => {
     expect(screen.queryByRole("heading", { name: "From kinetra.live" })).toBeNull();
   });
 
+  it("the side column folds away and back, remembered in prefs (this computer)", async () => {
+    // Getting started hidden: nothing in the column needs a look.
+    prefs.set({ gettingStarted: { hidden: true } } as never);
+    render(DashboardPage);
+    const side = await screen.findByRole("complementary", { name: "Project overview" });
+    await fireEvent.click(within(side).getByRole("button", { name: "Fold overview" }));
+    expect(api.setPrefs).toHaveBeenCalledWith(expect.objectContaining({ dashboard: { sideFolded: true } }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Project overview" })).toBeNull());
+    expect(document.querySelector(".dash")?.classList.contains("folded")).toBe(true);
+    // A way back stays visible; no mark.
+    const unfold = screen.getByRole("button", { name: "Unfold overview" });
+    expect(unfold.getAttribute("aria-expanded")).toBe("false");
+    expect(unfold.querySelector("[data-mark]")).toBeNull();
+    await fireEvent.click(unfold);
+    expect(api.setPrefs).toHaveBeenLastCalledWith(expect.objectContaining({ dashboard: undefined }));
+    expect(await screen.findByRole("complementary", { name: "Project overview" })).toBeTruthy();
+  });
+
+  it("folded at start when saved so; a mark while Getting started has steps left", async () => {
+    api.listTemplates.mockResolvedValue([tmpl("t1", "Name strap", "2026-01-03T10:00:00Z")]);
+    prefs.set({ dashboard: { sideFolded: true } } as never);
+    render(DashboardPage);
+    const unfold = await screen.findByRole("button", { name: /^Unfold overview · Getting started has steps left$/ });
+    expect(unfold.querySelector("[data-mark]")).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Project overview" })).toBeNull();
+  });
+
+  it("a failed save of the fold rolls back and says so", async () => {
+    api.setPrefs.mockRejectedValueOnce("disk full");
+    render(DashboardPage);
+    const side = await screen.findByRole("complementary", { name: "Project overview" });
+    await fireEvent.click(within(side).getByRole("button", { name: "Fold overview" }));
+    await waitFor(() => expect(toasts.list.some((t) => t.message === "Couldn't fold the overview: disk full")).toBe(true));
+    expect(screen.getByRole("complementary", { name: "Project overview" })).toBeTruthy();
+  });
+
   it("Discord and feedback open in the browser", async () => {
     render(DashboardPage);
     await fireEvent.click(await screen.findByRole("button", { name: "Join our Discord" }));

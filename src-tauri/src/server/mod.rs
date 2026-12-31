@@ -147,6 +147,15 @@ impl Shared {
     }
 }
 
+/// Tests: hashes font files for as-run revisions the way the app does at startup
+/// (`ServerManager::new`). Call it before anything airs: the hashing is one setting for the whole
+/// test process, and a test that left it unset could see another test turn it on between a take
+/// and the write of its copy, so the copy's recorded fonts no longer matched its revision (#73).
+#[cfg(test)]
+pub(crate) fn install_font_digest_for_tests() {
+    crate::core::as_run::set_font_digest(routes::font_digest);
+}
+
 impl ServerManager {
     /// Starts the supervisor task (idle until a project opens). Call where Tauri's async runtime
     /// is available (it is created on first use).

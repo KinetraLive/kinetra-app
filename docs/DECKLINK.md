@@ -2,19 +2,27 @@
 
 Kinetra can play any screen out of a **Blackmagic Design DeckLink** card's SDI or HDMI output, as
 fill only, as fill + key for a vision mixer's downstream keyer, or keyed by the card itself over
-the video on its SDI input. DeckLink output is part of every plan, Free included.
+the video on its SDI input. DeckLink output is part of every plan, Free included, and while it's
+experimental it doesn't count toward the outputs a plan runs at once (Kinetra Free runs 1, paid
+plans 8; see [NDI®](NDI.md)).
 
 > **Experimental, Kinetra Canary only.** DeckLink output is only in **Kinetra Canary**, the
 > early-access build that installs next to Kinetra. Kinetra itself (the stable build) doesn't show
 > it. We haven't tested it with every card yet, so it's marked **Experimental** in Preferences ›
 > Outputs. Try it before a show, and [tell us how it went](#tell-us-how-it-went).
 
-DeckLink output works on **Windows 10 and later**. On a Mac, Kinetra Canary lists your cards but
-can't play to them yet ([Kinetra on macOS](MACOS.md)).
+DeckLink output works on **Windows 10 and later**, and on a **Mac with Apple silicon and macOS 14
+or later**. On a Mac it hasn't been tested with a real card yet. On an Intel Mac or an older
+macOS, Kinetra Canary says so in Preferences › Outputs and doesn't offer DeckLink outputs
+([Kinetra on macOS](MACOS.md)).
 
 ## What you need
 
-- **Kinetra Canary** on Windows.
+- **Kinetra Canary** on Windows, or on a Mac with Apple silicon and macOS 14 or later.
+- **On a Mac: Screen Recording permission** for Kinetra (System Settings › Privacy & Security ›
+  Screen Recording), as for NDI® output: Kinetra captures its own graphics to send them to the
+  card. macOS asks again after each Kinetra update. If it's off, the output says "Screen
+  Recording is off for Kinetra" with a link to System Settings.
 - A Blackmagic Design card or box with a **playback output** that Desktop Video drives through its
   DeckLink API. That covers the **DeckLink** cards (for example DeckLink Mini Monitor, Mini Monitor
   4K, Duo 2, Quad 2, 8K Pro, 4K Extreme 12G, SDI 4K and Studio 4K), the **UltraStudio** boxes with
@@ -132,8 +140,9 @@ If everything worked, tell us that too.
 
 - **No audio.** DeckLink outputs carry video only.
 - **No test patterns** on DeckLink outputs yet.
-- **Not on Mac yet.** Kinetra lists the cards, but playing needs the Mac capture, which comes
-  later.
+- **On a Mac: not tested with a real card yet**, and only with Apple silicon and macOS 14 or
+  later. Screen Recording permission is asked again after each update. 2160p on a Mac hasn't
+  been measured: if it drops frames, use 1080 or 720.
 
 DeckLink is a trademark of Blackmagic Design Pty. Ltd. Kinetra isn't affiliated with Blackmagic
 Design.

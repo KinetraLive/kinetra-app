@@ -1,9 +1,9 @@
 <!--
   The app frame. A grid: the top bar across the full width, below it the sidebar and the content.
   Design B: the top bar and the sidebar sit on the canvas (--bg) with no dividers. The sidebar
-  column (--nav-w, which the top bar also reads) is --rail-w (icon rail; its hover overlay floats
-  above the content, so the content never reflows) or --sidebar-w when pinned or when the window
-  is at least 1600 px wide (Sidebar's WIDE_PX).
+  column (--nav-w, which the top bar also reads) is --rail-w (folded to icons) or --sidebar-w
+  (labelled): `data-sidebar` is "open" (unfolded by the user), "folded" (folded by the user) or
+  "auto" (no choice: labelled from 1600 px, SIDEBAR_WIDE_PX in ./sidebar.svelte.ts).
 
   Owns the shell's ONE keydown listener, on window in the capture phase so it runs before any
   element (CodeMirror included): every key goes through the command registry and the binding table
@@ -11,7 +11,7 @@
   prevented and propagation stopped, so an editor never also acts on it. Nothing runs while the
   palette is open (it handles its own keys, Esc included). Ctrl+K / Ctrl+P / Ctrl+Shift+P are the
   default keys of "palette.open", which opens the command palette (a lazy chunk, loaded on first
-  open). Registers the shell's commands (navigation, theme, sidebar pin, Turn automation on / off, Apply
+  open). Registers the shell's commands (navigation, theme, sidebar fold, Turn automation on / off, Apply
   style…) and
   provides the command context's `route` and `project`. Shows `flow-log` toasts (a Log action's "Toast") on every
   page, and `control-conflict` toasts (a MIDI input assigned twice ran nothing; links to Preferences >
@@ -66,7 +66,10 @@
   let pageEl: HTMLElement | undefined = $state();
   /** How long after a page switch nothing animates (data arriving a moment later included). */
   const SWITCH_STILL_MS = 600;
-  const pinned = $derived(uiState.value?.sidebarPinned ?? false);
+  /** The user's sidebar choice: unfolded, folded, or none (follows the window width). */
+  const sidebarMode = $derived(
+    uiState.value?.sidebarPinned ? "open" : uiState.value?.sidebarFolded ? "folded" : "auto",
+  );
   const automationOff = $derived(uiState.value?.control.automationOff ?? false);
 
   async function toggleAutomation() {
@@ -198,7 +201,7 @@
   });
 </script>
 
-<div class="shell" class:pop data-sidebar={pinned ? "pinned" : "rail"}>
+<div class="shell" class:pop data-sidebar={sidebarMode}>
   <div class="top">
     {#if popHeader}
       {#await popHeader then { default: PopHeader }}<PopHeader pathname={page.url.pathname} />{/await}
@@ -232,13 +235,13 @@
     height: 100%;
     background: var(--bg);
   }
-  /* Pinning changes the column instantly (no width animation); hover expansion never does. */
-  .shell[data-sidebar="pinned"] {
+  /* Folding changes the column instantly (no width animation). */
+  .shell[data-sidebar="open"] {
     --nav-w: var(--sidebar-w);
   }
-  /* Sidebar's WIDE_PX: labelled from 1600 px. */
+  /* SIDEBAR_WIDE_PX: with no choice, labelled from 1600 px. */
   @media (min-width: 1600px) {
-    .shell {
+    .shell[data-sidebar="auto"] {
       --nav-w: var(--sidebar-w);
     }
   }
@@ -249,7 +252,7 @@
     display: grid;
     grid-column: 1 / -1;
     min-width: 0;
-    /* Above the sidebar overlay and the content, so the project menu overlaps both. */
+    /* Above the sidebar's tooltip and the content, so the project menu overlaps both. */
     position: relative;
     z-index: 4;
   }

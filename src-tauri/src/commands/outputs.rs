@@ -7,7 +7,7 @@
 
 use tauri::State;
 
-use crate::core::model::{DisplayInfo, OutputStatus, TestPattern};
+use crate::core::model::{DisplayInfo, OutputLimitView, OutputStatus, TestPattern};
 use crate::core::state::AppState;
 use crate::error::AppResult;
 
@@ -33,6 +33,13 @@ pub async fn watch_displays(state: State<'_, AppState>, on: bool) -> AppResult<V
 pub async fn list_outputs(state: State<'_, AppState>) -> AppResult<Vec<OutputStatus>> {
     let state = state.inner().clone();
     blocking(move || Ok(state.list_outputs())).await
+}
+
+/// How many outputs run and may run at once, and the outputs the limit kept off.
+#[tauri::command]
+pub async fn output_limit(state: State<'_, AppState>) -> AppResult<OutputLimitView> {
+    let state = state.inner().clone();
+    blocking(move || Ok(state.output_limit_view())).await
 }
 
 /// Shows a test pattern on an output and its key pair, or the screen again (`null`). An off
