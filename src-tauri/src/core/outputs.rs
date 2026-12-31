@@ -32,6 +32,22 @@
 //! calls [`AppState::outputs_host_changed`] and reports [`PAGE_CRASHING`] from `apply` until the
 //! window's plan changes.
 //!
+//! # Covering Kinetra
+//! A display output whose window would cover the display Kinetra's main window is on
+//! ([`DisplayInfo::has_main_window`]) never starts covering it by itself ([`cover_decide`]):
+//! - at launch, or turned on by a path that didn't show the warning: held back (off for this
+//!   run, still on in prefs.json, listed as [`OutputRefusal::Cover`] with a notice and Turn on);
+//! - moved there (its own display is gone and the fallback match found Kinetra's display, such
+//!   as two identical monitors): no window, `displayMissing`; it starts again by itself when its
+//!   own display comes back (unless turned off meanwhile).
+//!
+//! It shows when the user confirmed the warning for it ([`AppState::output_cover_accept`], before
+//! turning it on). An output that already shows on a display stays when Kinetra's window ends up
+//! there (moved by hand, or by Windows when Kinetra's display is lost): a loose cable on the
+//! operator's monitor never takes the program off air; holding Esc is the way out.
+//! Holding Esc for [`ESC_OFF_AFTER`] in a Kinetra window turns off the outputs covering that
+//! window ([`AppState::outputs_escape`]; the hint shows on them after [`ESC_HINT_AFTER`]).
+//!
 //! # Audio
 //! A fill output's screen URL carries its media audio: `&audio=0` (off) or `&sink=<label>` (a
 //! device; absent = the system default). Key outputs always get `&audio=0`; a fill + key pair
@@ -40,7 +56,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -941,6 +957,143 @@ pub fn status_on_air(s: &OutputStatus) -> bool {
     }
 }
 
+// ---- Covering Kinetra (pure) ----------------------------------------------------------------
+
+/// How long Esc is held before the hint shows on the covering output.
+pub const ESC_HINT_AFTER: Duration = Duration::from_secs(1);
+/// How long Esc is held before the covering output turns off.
+pub const ESC_OFF_AFTER: Duration = Duration::from_secs(5);
+/// The hint on a covering output while Esc is held.
+pub const ESC_HINT: &str = "Keep holding Esc to turn off this output";
+/// How long a confirmed warning waits for its output to be turned on.
+const COVER_OK_FOR: Duration = Duration::from_secs(60);
+
+/// An output whose window covers a display Kinetra's main window is on (both of a spanning pair
+/// when either half does).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Covering {
+    pub id: String,
+    /// The display of Kinetra's window it covers.
+    pub display: String,
+    /// It got there by moving: matched to another display than its own (its display is gone and
+    /// another one has the same EDID key and size, such as two identical monitors).
+    pub moved: bool,
+}
+
+/// The outputs that are on and whose window covers a display Kinetra's main window is on, in
+/// window order.
+pub fn covering_main(
+    configs: &[OutputConfig],
+    windows: &[WindowPlan],
+    statuses: &[OutputStatus],
+    displays: &[DisplayInfo],
+) -> Vec<Covering> {
+    let main = |id: &str| displays.iter().any(|d| d.id == id && d.has_main_window);
+    let display_of = |id: &str| {
+        statuses
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.display_id.as_deref())
+    };
+    let config = |id: &str| configs.iter().find(|c| c.id == id && c.enabled);
+    let mut out = Vec::new();
+    for w in windows {
+        let Some(d) = w
+            .outputs
+            .iter()
+            .filter_map(|o| display_of(o))
+            .find(|d| main(d))
+        else {
+            continue;
+        };
+        let moved = w.outputs.iter().any(|o| {
+            config(o).is_some_and(|c| display_of(o).is_some_and(|now| now != c.display.id))
+        });
+        for o in w.outputs.iter().filter(|o| config(o).is_some()) {
+            out.push(Covering {
+                id: o.clone(),
+                display: d.to_string(),
+                moved,
+            });
+        }
+    }
+    out
+}
+
+/// What to do about the outputs covering Kinetra's window.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CoverDecision {
+    /// Started covering where it belongs (at launch, or turned on without the warning): held
+    /// back, off for this run with a notice and Turn on.
+    pub hold: Vec<String>,
+    /// Moved onto Kinetra's display (its own display is gone): no window, it waits for its own
+    /// display and starts there again by itself.
+    pub wait: Vec<String>,
+}
+
+/// Decides for each covering output. It stays when its warning was confirmed (`ok`, bound to
+/// the display it then covers; a confirmation not yet bound binds here) or when it already
+/// showed on that display at the last reconcile (`shown`): Kinetra's window moved under it, by
+/// hand or because Kinetra's display was lost. Never turned off mid-show; Esc is the way out.
+pub fn cover_decide(
+    covering: &[Covering],
+    shown: &HashMap<String, String>,
+    ok: &mut HashMap<String, (Option<String>, Instant)>,
+) -> CoverDecision {
+    let mut out = CoverDecision::default();
+    for c in covering {
+        let accepted = match ok.get_mut(&c.id) {
+            Some((bound @ None, _)) => {
+                *bound = Some(c.display.clone());
+                true
+            }
+            Some((Some(b), _)) => *b == c.display,
+            None => false,
+        };
+        if accepted || shown.get(&c.id) == Some(&c.display) {
+            continue;
+        }
+        let list = if c.moved {
+            &mut out.wait
+        } else {
+            &mut out.hold
+        };
+        if !list.contains(&c.id) {
+            list.push(c.id.clone());
+        }
+    }
+    out
+}
+
+/// The display each output's window is on (for [`cover_holds`]'s `shown`).
+fn shown_of(windows: &[WindowPlan], statuses: &[OutputStatus]) -> HashMap<String, String> {
+    windows
+        .iter()
+        .flat_map(|w| w.outputs.iter())
+        .filter_map(|o| {
+            statuses
+                .iter()
+                .find(|s| &s.id == o)
+                .and_then(|s| s.display_id.clone())
+                .map(|d| (o.clone(), d))
+        })
+        .collect()
+}
+
+/// The windows whose rectangle holds the point (display coordinates).
+fn windows_at(windows: &[WindowPlan], (x, y): (f64, f64)) -> Vec<&WindowPlan> {
+    windows
+        .iter()
+        .filter(|w| {
+            let r = w.rect;
+            x >= f64::from(r.x)
+                && y >= f64::from(r.y)
+                && x < f64::from(r.x) + f64::from(r.width)
+                && y < f64::from(r.y) + f64::from(r.height)
+        })
+        .collect()
+}
+
 // ---- Runtime ----------------------------------------------------------------------------------
 
 /// Creates, moves, navigates and closes the output windows (Tauri, `src/outputs.rs`). Called on
@@ -953,6 +1106,8 @@ pub trait OutputHost: Send + Sync {
     fn identify(&self, windows: Vec<WindowPlan>, duration: Duration);
     /// Closes every output and Identify window now (exit). Must not wait for a reconcile.
     fn close_all(&self);
+    /// Shows `text` over the output windows `labels` (`None`: removes it). Holding Esc.
+    fn hint(&self, _labels: &[String], _text: Option<&str>) {}
 }
 
 /// Runs the NDI sources (Windows: `src/ndi/host.rs`). Called on the blocking pool, one call at a
@@ -1018,6 +1173,37 @@ pub struct Outputs {
     reconciles: AtomicU64,
     /// The plan's output limit: what it kept off, and the last view sent.
     limit: Mutex<LimitState>,
+    /// Covering Kinetra's window: confirmed warnings, and where each window showed last.
+    cover: Mutex<CoverState>,
+    /// Holding Esc (`AppState::outputs_escape`).
+    escape: Mutex<EscapeState>,
+}
+
+#[derive(Default)]
+struct CoverState {
+    ok: HashMap<String, (Option<String>, Instant)>,
+    shown: HashMap<String, String>,
+}
+
+struct EscapeState {
+    /// Bumped by every press and release: a timer that sees another value is stale.
+    gen: u64,
+    down: bool,
+    /// Windows showing the hint.
+    hinted: Vec<String>,
+    /// Hint, off (tests shorten them).
+    timing: (Duration, Duration),
+}
+
+impl Default for EscapeState {
+    fn default() -> Self {
+        Self {
+            gen: 0,
+            down: false,
+            hinted: Vec::new(),
+            timing: (ESC_HINT_AFTER, ESC_OFF_AFTER),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1395,7 +1581,28 @@ impl AppState {
             screens: &screens,
         });
         let spans = self.displays_can_span();
-        let (windows, mut statuses) = plan_with(&configs, &displays, project, &patterns, spans);
+        let (mut windows, mut statuses) = plan_with(&configs, &displays, project, &patterns, spans);
+        // Covering Kinetra's window (see the module docs): decided before any window exists.
+        if !o.closed.load(Ordering::SeqCst) {
+            let mut cover = self.outputs_cover_check(&configs, &displays, &windows, &statuses);
+            if !cover.hold.is_empty() {
+                self.outputs_hold_covering(&cover.hold);
+                configs = self.prefs().outputs;
+                (windows, statuses) = plan_with(&configs, &displays, project, &patterns, spans);
+                cover = self.outputs_cover_check(&configs, &displays, &windows, &statuses);
+            }
+            if !cover.wait.is_empty() {
+                // Its own display is gone: it waits for it, as if nothing matched.
+                windows.retain(|w| !w.outputs.iter().any(|o| cover.wait.contains(o)));
+                for s in statuses.iter_mut().filter(|s| cover.wait.contains(&s.id)) {
+                    s.state = OutputState::DisplayMissing;
+                    s.display_id = None;
+                    s.message = None;
+                    s.frame_locked = None;
+                }
+            }
+        }
+        lock(&o.cover).shown = shown_of(&windows, &statuses);
         let (ndi_plans, ndi_statuses) = plan_ndi(&configs, project);
         for (i, s) in ndi_statuses {
             statuses[i] = s;
@@ -1693,7 +1900,7 @@ impl AppState {
         {
             let mut l = lock(&self.outputs_rt().limit);
             l.refused.retain(|r| {
-                r.reason == OutputRefusal::Start
+                matches!(r.reason, OutputRefusal::Start | OutputRefusal::Cover)
                     && !refused_now.contains(&r.id)
                     && list.iter().any(|c| c.id == r.id && !c.enabled)
             });
@@ -1749,6 +1956,201 @@ impl AppState {
             l.refused.sort_by_key(|r| pos(&r.id));
         }
         self.emit_output_limit();
+    }
+
+    // ---- Covering Kinetra's window (see the module docs) ------------------------------------
+
+    /// What to do about the outputs covering Kinetra's window now.
+    fn outputs_cover_check(
+        &self,
+        configs: &[OutputConfig],
+        displays: &[DisplayInfo],
+        windows: &[WindowPlan],
+        statuses: &[OutputStatus],
+    ) -> CoverDecision {
+        let covering = covering_main(configs, windows, statuses, displays);
+        let mut guard = lock(&self.outputs_rt().cover);
+        let c = &mut *guard;
+        let now = Instant::now();
+        c.ok.retain(|id, (bound, at)| match bound {
+            None => now.duration_since(*at) < COVER_OK_FOR,
+            Some(_) => configs.iter().any(|x| &x.id == id && x.enabled),
+        });
+        cover_decide(&covering, &c.shown, &mut c.ok)
+    }
+
+    /// Holds `ids` back for this run (prefs.json keeps them on) and lists them as covering.
+    fn outputs_hold_covering(&self, ids: &[String]) {
+        tracing::info!(
+            "outputs: {} held back so they don't cover Kinetra's window",
+            ids.len()
+        );
+        self.hold_outputs(ids);
+        let prefs = self.prefs();
+        {
+            let mut l = lock(&self.outputs_rt().limit);
+            l.refused.retain(|r| !ids.contains(&r.id));
+            for c in prefs.outputs.iter().filter(|c| ids.contains(&c.id)) {
+                l.refused.push(RefusedOutput {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    reason: OutputRefusal::Cover,
+                });
+            }
+            let pos = |id: &str| prefs.outputs.iter().position(|c| c.id == id);
+            l.refused.sort_by_key(|r| pos(&r.id));
+        }
+        match serde_json::to_value(&prefs) {
+            Ok(v) => self.events().emit(names::PREFS_CHANGED, v),
+            Err(e) => tracing::warn!("prefs-changed not sent: {e}"),
+        }
+        self.emit_output_limit();
+        self.outputs_request();
+    }
+
+    /// The user confirmed the warning for `id` (its window may cover Kinetra's): turned on
+    /// within a minute, it shows on that display.
+    pub fn output_cover_accept(&self, id: &str) {
+        lock(&self.outputs_rt().cover)
+            .ok
+            .insert(id.to_string(), (None, Instant::now()));
+    }
+
+    /// Whether turning `id` on would cover the display Kinetra's main window is on (asks the
+    /// displays now). Only display outputs have windows.
+    pub fn output_would_cover(&self, id: &str) -> bool {
+        let mut configs = self.prefs().outputs;
+        match configs.iter_mut().find(|c| c.id == id) {
+            Some(c) if c.kind == OutputKind::Display => c.enabled = true,
+            _ => return false,
+        }
+        let displays = self.displays_current();
+        let (windows, statuses) = plan_with(
+            &configs,
+            &displays,
+            None,
+            &HashMap::new(),
+            self.displays_can_span(),
+        );
+        covering_main(&configs, &windows, &statuses, &displays)
+            .iter()
+            .any(|c| c.id == id)
+    }
+
+    /// Esc pressed (`down`) or released in a Kinetra window whose center is `at` (display
+    /// coordinates). Held for [`ESC_HINT_AFTER`], the output windows over that point show
+    /// [`ESC_HINT`]; held for [`ESC_OFF_AFTER`], their outputs turn off (and their test patterns
+    /// end). Released earlier, nothing changes. Outputs elsewhere are never touched; with no
+    /// output window there nothing starts. One sleeping task only while held.
+    pub fn outputs_escape(&self, at: Option<(f64, f64)>, down: bool) {
+        let o = self.outputs_rt();
+        if !down {
+            let mut e = lock(&o.escape);
+            if !e.down {
+                return;
+            }
+            e.down = false;
+            e.gen += 1;
+            let hinted = std::mem::take(&mut e.hinted);
+            if !hinted.is_empty() {
+                if let Some(h) = o.host() {
+                    h.hint(&hinted, None);
+                }
+            }
+            return;
+        }
+        let Some(at) = at else {
+            return;
+        };
+        let (labels, ids): (Vec<String>, Vec<String>) = {
+            let run = lock(&o.run);
+            let ws = windows_at(&run.windows, at);
+            (
+                ws.iter().map(|w| w.label.clone()).collect(),
+                ws.iter().flat_map(|w| w.outputs.iter().cloned()).collect(),
+            )
+        };
+        if labels.is_empty() {
+            return;
+        }
+        let Some(rt) = lock(&o.rt).clone() else {
+            return;
+        };
+        let (gen, (hint_after, off_after)) = {
+            let mut e = lock(&o.escape);
+            if e.down {
+                return;
+            }
+            e.down = true;
+            e.gen += 1;
+            (e.gen, e.timing)
+        };
+        let weak = self.downgrade();
+        rt.spawn(async move {
+            tokio::time::sleep(hint_after).await;
+            let (w, l) = (weak.clone(), labels.clone());
+            let held = tokio::task::spawn_blocking(move || {
+                w.upgrade()
+                    .is_some_and(|st| st.outputs_escape_hint(gen, &l))
+            })
+            .await
+            .unwrap_or(false);
+            if !held {
+                return;
+            }
+            tokio::time::sleep(off_after.saturating_sub(hint_after)).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Some(st) = weak.upgrade() {
+                    st.outputs_escape_off(gen, &labels, &ids);
+                }
+            })
+            .await;
+        });
+    }
+
+    /// Still held: the hint shows. False when released (or pressed again) meanwhile.
+    fn outputs_escape_hint(&self, gen: u64, labels: &[String]) -> bool {
+        let o = self.outputs_rt();
+        let mut e = lock(&o.escape);
+        if e.gen != gen || !e.down {
+            return false;
+        }
+        e.hinted = labels.to_vec();
+        if let Some(h) = o.host() {
+            h.hint(labels, Some(ESC_HINT));
+        }
+        true
+    }
+
+    /// Held long enough: the outputs under the window turn off.
+    fn outputs_escape_off(&self, gen: u64, labels: &[String], ids: &[String]) {
+        let o = self.outputs_rt();
+        {
+            let mut e = lock(&o.escape);
+            if e.gen != gen || !e.down {
+                return;
+            }
+            e.down = false;
+            e.gen += 1;
+            e.hinted.clear();
+            if let Some(h) = o.host() {
+                h.hint(labels, None);
+            }
+        }
+        tracing::info!("outputs: {} turned off by holding Esc", ids.len());
+        lock(&o.patterns).retain(|id, _| !ids.contains(id));
+        let mut prefs = self.prefs();
+        for c in prefs.outputs.iter_mut().filter(|c| ids.contains(&c.id)) {
+            c.enabled = false;
+        }
+        self.set_prefs(prefs);
+        self.outputs_request();
+    }
+
+    /// Tests: shorter Esc timings.
+    #[cfg(test)]
+    pub(crate) fn outputs_escape_timing(&self, hint: Duration, off: Duration) {
+        lock(&self.outputs_rt().escape).timing = (hint, off);
     }
 
     /// Turns every output off and ends every test pattern.

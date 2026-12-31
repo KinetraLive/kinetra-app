@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OutputLimitView } from "$lib/types";
-import { inUse, limitMessage, notStartedLine, notStartedNotice, refusalOf } from "./limit";
+import { coverNotice, coveringRefusals, inUse, limitMessage, notStartedLine, notStartedNotice, refusalOf } from "./limit";
 
 const free = (over: Partial<OutputLimitView> = {}): OutputLimitView => ({
   used: 1,
@@ -58,6 +58,26 @@ describe("output limit words", () => {
       ],
     });
     expect(notStartedLine(three)).toBe("Stage, Foyer and Web didn't start");
+  });
+
+  it("outputs held back so they don't cover Kinetra: their own notice on any plan, and in the pre-show line", () => {
+    const pro = free({ limit: 8, free: false, upgradeTo: null, refused: [{ id: "a", name: "Program", reason: "cover" }] });
+    expect(coverNotice(pro)).toBe("Program didn't start, so it doesn't cover Kinetra.");
+    expect(coveringRefusals(pro).map((r) => r.id)).toEqual(["a"]);
+    expect(notStartedNotice(pro)).toBeNull();
+    expect(notStartedLine(pro)).toBe("Program didn't start");
+    const two = free({
+      refused: [
+        { id: "a", name: "Program", reason: "cover" },
+        { id: "b", name: "Stage", reason: "start" },
+        { id: "c", name: "Lobby", reason: "cover" },
+      ],
+    });
+    expect(coverNotice(two)).toBe("Program and Lobby didn't start, so they don't cover Kinetra.");
+    expect(notStartedNotice(two)).toBe("Kinetra Free runs 1 output at a time, so Stage didn't start.");
+    expect(notStartedLine(two)).toBe("Stage, Program and Lobby didn't start");
+    expect(coverNotice(free())).toBeNull();
+    expect(coverNotice(null)).toBeNull();
   });
 
   it("explains in the main window why outputs didn't start, only while on Free", () => {

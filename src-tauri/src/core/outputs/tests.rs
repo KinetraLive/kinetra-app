@@ -723,6 +723,8 @@ struct Host {
     /// Labels whose page "keeps crashing" (the Tauri host's give-up failure).
     crashing: Mutex<HashSet<String>>,
     closed: Mutex<usize>,
+    /// Esc hints: the windows and the text (None: removed).
+    hints: Mutex<Vec<(Vec<String>, Option<String>)>>,
 }
 
 impl OutputHost for Host {
@@ -750,6 +752,12 @@ impl OutputHost for Host {
     }
     fn close_all(&self) {
         *self.closed.lock().unwrap() += 1;
+    }
+    fn hint(&self, labels: &[String], text: Option<&str>) {
+        self.hints
+            .lock()
+            .unwrap()
+            .push((labels.to_vec(), text.map(str::to_string)));
     }
 }
 
@@ -1862,4 +1870,433 @@ fn a_build_without_decklink_never_hands_the_host_an_output() {
     assert_eq!(s.state, OutputState::Failed);
     assert_eq!(s.message.as_deref(), Some(DECKLINK_CANARY_ONLY));
     assert!(!e.st.any_output_showing());
+}
+
+// ---- Covering Kinetra's window ---------------------------------------------------------------
+
+/// Display `a` (where Kinetra's main window is) and `b`.
+fn main_on(d: DisplayInfo) -> DisplayInfo {
+    DisplayInfo {
+        has_main_window: true,
+        ..d
+    }
+}
+
+/// Sets the displays; while the watcher runs, waits until it has them (one OS notification).
+fn displays_now(e: &Env, list: Vec<DisplayInfo>) {
+    e.displays.set(list.clone());
+    if e.st.displays_rt().watching() {
+        e.displays.notify();
+        wait_until("the new displays", || e.st.displays_cached() == list);
+    }
+}
+
+fn labels(w: &[WindowPlan]) -> Vec<String> {
+    let mut v: Vec<String> = w.iter().map(|w| w.label.clone()).collect();
+    v.sort();
+    v
+}
+
+fn covered(e: &Env) -> Vec<String> {
+    e.st.output_limit_view()
+        .refused
+        .iter()
+        .filter(|r| r.reason == OutputRefusal::Cover)
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+fn enabled(e: &Env, id: &str) -> bool {
+    e.st.prefs().outputs.iter().any(|c| c.id == id && c.enabled)
+}
+
+#[test]
+fn covering_decisions_are_pure() {
+    let a = main_on(display("a", 0, 0, 1920, 1080, 60));
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    let displays = vec![a.clone(), b.clone()];
+    let configs = vec![fill("o1", &a, "main"), fill("o2", &b, "main")];
+    let (w, st) = plan(&configs, &displays, None, &HashMap::new());
+    let cov = covering_main(&configs, &w, &st, &displays);
+    let here = Covering {
+        id: "o1".into(),
+        display: "a".into(),
+        moved: false,
+    };
+    assert_eq!(cov, std::slice::from_ref(&here));
+
+    let mut ok = HashMap::new();
+    let none = HashMap::new();
+    // Started where it belongs (launch, a turn-on without the warning): held back.
+    let d = cover_decide(&cov, &none, &mut ok);
+    assert_eq!((d.hold, d.wait), (vec!["o1".to_string()], vec![]));
+    // Already showing there (Kinetra's window moved under it, by hand or by Windows): stays.
+    let shown = HashMap::from([("o1".to_string(), "a".to_string())]);
+    assert_eq!(
+        cover_decide(&cov, &shown, &mut ok),
+        CoverDecision::default()
+    );
+    // Moved onto Kinetra's display (its own is gone): waits, never held.
+    let moved = [Covering {
+        moved: true,
+        ..here.clone()
+    }];
+    let d = cover_decide(&moved, &none, &mut ok);
+    assert_eq!((d.hold, d.wait), (vec![], vec!["o1".to_string()]));
+    // A confirmed warning binds to the display and keeps it there.
+    ok.insert("o1".to_string(), (None, Instant::now()));
+    assert_eq!(cover_decide(&cov, &none, &mut ok), CoverDecision::default());
+    assert_eq!(ok["o1"].0.as_deref(), Some("a"));
+    assert_eq!(
+        cover_decide(&moved, &none, &mut ok),
+        CoverDecision::default()
+    );
+    // On another display than the one confirmed: decided like any other.
+    let elsewhere = [Covering {
+        display: "c".into(),
+        ..here.clone()
+    }];
+    assert_eq!(cover_decide(&elsewhere, &none, &mut ok).hold, ["o1"]);
+
+    // A fill matched to another display than its own is "moved".
+    let c = DisplayInfo {
+        id: "c".into(),
+        edid_key: b.edid_key.clone(),
+        x: 0,
+        has_main_window: true,
+        ..b.clone()
+    };
+    let fb = vec![fill("o2", &b, "main")];
+    let (w, st) = plan(&fb, std::slice::from_ref(&c), None, &HashMap::new());
+    assert_eq!(
+        covering_main(&fb, &w, &st, std::slice::from_ref(&c)),
+        [Covering {
+            id: "o2".into(),
+            display: "c".into(),
+            moved: true
+        }]
+    );
+
+    // A key + fill pair spanning a and b covers Kinetra as one window: both count.
+    let pair = vec![fill("f", &b, "main"), key("k", &a, "f")];
+    let (w, st) = plan(&pair, &displays, None, &HashMap::new());
+    assert_eq!(w.len(), 1, "one spanning window");
+    let mut ids: Vec<String> = covering_main(&pair, &w, &st, &displays)
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    ids.sort();
+    assert_eq!(ids, ["f", "k"]);
+    // An output that is off (a test pattern only) never counts.
+    let mut off = vec![fill("o1", &a, "main")];
+    off[0].enabled = false;
+    let pats = HashMap::from([("o1".to_string(), TestPattern::Bars)]);
+    let (w, st) = plan(&off, &displays, None, &pats);
+    assert_eq!(w.len(), 1, "the pattern shows");
+    assert!(covering_main(&off, &w, &st, &displays).is_empty());
+}
+#[test]
+fn an_output_over_kinetra_doesnt_start_by_itself_at_launch() {
+    let e = env();
+    let a = main_on(display("a", 0, 0, 1920, 1080, 60));
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    e.displays.set(vec![a.clone(), b.clone()]);
+    // Both were on when Kinetra closed (or crashed).
+    e.st.put_outputs_for_tests(vec![fill("o1", &a, "main"), fill("o2", &b, "main")]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(
+        labels(&e.host.last()),
+        ["output-o2"],
+        "the other display comes back"
+    );
+    assert!(
+        !e.host
+            .applied
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, w)| w.iter().any(|w| w.label == "output-o1")),
+        "never shown, not even for a moment"
+    );
+    assert!(!enabled(&e, "o1"));
+    assert!(
+        e.st.prefs_as_saved().outputs.iter().all(|c| c.enabled),
+        "the setup is kept: prefs.json still has it on"
+    );
+    assert_eq!(covered(&e), ["o1"]);
+    let prefs = e.rec.named(names::PREFS_CHANGED);
+    assert_eq!(
+        prefs.last().unwrap()["outputs"][0]["enabled"],
+        Value::Bool(false),
+        "the windows show it off"
+    );
+    let limit = e.rec.named(names::OUTPUT_LIMIT);
+    assert_eq!(limit.last().unwrap()["refused"][0]["reason"], "cover");
+
+    // (These tests run on Free, 1 output at a time: o2 goes off before o1 is turned on.)
+    let mut o2_off = fill("o2", &b, "main");
+    o2_off.enabled = false;
+    // Turned on without the warning (an import, a stale window): held again.
+    set_outputs(&e.st, vec![fill("o1", &a, "main"), o2_off.clone()]);
+    e.st.outputs_reconcile_now();
+    assert!(e.host.last().is_empty());
+    assert_eq!(covered(&e), ["o1"]);
+
+    // The notice's Turn on: the warning confirmed, then on: it shows.
+    e.st.output_cover_accept("o1");
+    set_outputs(&e.st, vec![fill("o1", &a, "main"), o2_off]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    assert!(covered(&e).is_empty());
+    assert!(e.st.held_outputs().is_empty());
+    // Another reconcile (nothing changed): it stays.
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+}
+
+#[test]
+fn would_cover_answers_for_display_outputs_only() {
+    let e = env();
+    let a = main_on(display("a", 0, 0, 1920, 1080, 60));
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    e.displays.set(vec![a.clone(), b.clone()]);
+    let mut o1 = fill("o1", &a, "main");
+    o1.enabled = false;
+    let mut o2 = fill("o2", &b, "main");
+    o2.enabled = false;
+    set_outputs(&e.st, vec![o1, o2]);
+    assert!(e.st.output_would_cover("o1"));
+    assert!(!e.st.output_would_cover("o2"));
+    assert!(!e.st.output_would_cover("missing"));
+}
+
+/// Every window list the host got since `from` holds `label` (it never went off or restarted).
+fn always_shown(e: &Env, from: usize, label: &str) -> bool {
+    let applied = e.host.applied.lock().unwrap();
+    applied[from..]
+        .iter()
+        .all(|(_, w)| w.iter().any(|w| w.label == label))
+}
+
+#[test]
+fn losing_the_operators_display_never_takes_the_output_off() {
+    let e = env();
+    let a = display("a", 0, 0, 1920, 1080, 60);
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    set_outputs(&e.st, vec![fill("o1", &b, "main")]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    let from = e.host.count();
+    let plan_before = e.host.last();
+
+    // Kinetra's window moved onto b by hand: the output stays.
+    displays_now(&e, vec![a.clone(), main_on(b.clone())]);
+    e.st.outputs_reconcile_now();
+    // The operator's display a is lost (a loose cable) and Windows moves Kinetra's window onto b,
+    // under the program output: it stays on air (Esc is the way out).
+    displays_now(&e, vec![main_on(b.clone())]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    // a comes back (Kinetra's window still on b, then moved back to a): still on, never restarted.
+    displays_now(&e, vec![a.clone(), main_on(b.clone())]);
+    e.st.outputs_reconcile_now();
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    e.st.outputs_reconcile_now();
+    assert!(always_shown(&e, from, "output-o1"), "never off");
+    assert_eq!(
+        e.host.last(),
+        plan_before,
+        "the same window, never recreated"
+    );
+    assert!(covered(&e).is_empty());
+    assert!(e.st.held_outputs().is_empty());
+    assert_eq!(e.st.list_outputs()[0].state, OutputState::NoProject);
+}
+#[test]
+fn a_lost_projector_never_brings_its_output_over_kinetra_and_it_comes_back_by_itself() {
+    let e = env();
+    let a = display("a", 0, 0, 1920, 1080, 60);
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    set_outputs(&e.st, vec![fill("o1", &b, "main")]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+
+    // The projector b is lost (another model than the operator's monitor): nothing to show on.
+    displays_now(&e, vec![main_on(a.clone())]);
+    e.st.outputs_reconcile_now();
+    assert!(e.host.last().is_empty());
+    assert_eq!(e.st.list_outputs()[0].state, OutputState::DisplayMissing);
+    // It comes back: the output starts again on it by itself.
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    assert_eq!(e.host.last()[0].rect.x, 1920, "on the projector");
+    assert!(covered(&e).is_empty() && e.st.held_outputs().is_empty());
+}
+
+#[test]
+fn two_identical_monitors_one_lost() {
+    // Two monitors with the same EDID key and size (the same model without a serial number).
+    // Losing the projector: its output would move onto the operator's monitor by the fallback
+    // match, so it waits (no window) and comes back on the projector by itself.
+    let e = env();
+    let a = display("a", 0, 0, 1920, 1080, 60);
+    let b = DisplayInfo {
+        id: "b".into(),
+        x: 1920,
+        ..a.clone()
+    };
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    set_outputs(&e.st, vec![fill("o1", &b, "main")]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    displays_now(&e, vec![main_on(a.clone())]);
+    e.st.outputs_reconcile_now();
+    assert!(e.host.last().is_empty(), "never over Kinetra");
+    assert_eq!(e.st.list_outputs()[0].state, OutputState::DisplayMissing);
+    assert!(enabled(&e, "o1"), "still on: not held, it waits");
+    assert!(
+        covered(&e).is_empty(),
+        "no notice: its display is just gone"
+    );
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    assert_eq!(e.host.last()[0].rect.x, 1920, "back on the projector");
+
+    // Turned off while its display is gone: it stays off when the display comes back.
+    displays_now(&e, vec![main_on(a.clone())]);
+    e.st.outputs_reconcile_now();
+    let mut off = fill("o1", &b, "main");
+    off.enabled = false;
+    set_outputs(&e.st, vec![off]);
+    e.st.outputs_reconcile_now();
+    displays_now(&e, vec![main_on(a.clone()), b.clone()]);
+    e.st.outputs_reconcile_now();
+    assert!(e.host.last().is_empty());
+
+    // Losing the operator's monitor instead: Windows moves Kinetra's window onto the projector,
+    // under the output that already shows there: it stays on (the other rule).
+    let mut on = fill("o1", &b, "main");
+    on.enabled = true;
+    set_outputs(&e.st, vec![on]);
+    e.st.outputs_reconcile_now();
+    // (The display watcher stopped while every output was off; it reads the displays again.)
+    let both = vec![main_on(a.clone()), b.clone()];
+    wait_until("the watcher's list", || e.st.displays_cached() == both);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    let from = e.host.count();
+    displays_now(&e, vec![main_on(b.clone())]);
+    e.st.outputs_reconcile_now();
+    assert!(always_shown(&e, from, "output-o1"));
+    assert!(covered(&e).is_empty());
+}
+#[test]
+fn a_confirmed_output_stays_through_an_unrelated_display_change() {
+    let e = env();
+    let a = main_on(display("a", 0, 0, 1920, 1080, 60));
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    displays_now(&e, vec![a.clone(), b.clone()]);
+    e.st.output_cover_accept("o1");
+    set_outputs(&e.st, vec![fill("o1", &a, "main")]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    // b moves (a resolution change): o1 was confirmed for a, so it stays.
+    displays_now(&e, vec![a.clone(), display("b", 1920, 0, 2560, 1440, 60)]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1"]);
+    // Off, then on again later without the warning: held (the confirmation was for that time).
+    let mut off = fill("o1", &a, "main");
+    off.enabled = false;
+    set_outputs(&e.st, vec![off]);
+    e.st.outputs_reconcile_now();
+    set_outputs(&e.st, vec![fill("o1", &a, "main")]);
+    e.st.outputs_reconcile_now();
+    assert!(e.host.last().is_empty());
+    assert_eq!(covered(&e), ["o1"]);
+}
+
+fn hints(e: &Env) -> Vec<(Vec<String>, Option<String>)> {
+    e.host.hints.lock().unwrap().clone()
+}
+
+/// o1 covers Kinetra on a (confirmed), o2 is on b; a runtime for the Esc timer.
+fn esc_env() -> (Env, tokio::runtime::Runtime) {
+    let e = env();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let a = main_on(display("a", 0, 0, 1920, 1080, 60));
+    let b = display("b", 1920, 0, 1920, 1080, 60);
+    displays_now(&e, vec![a.clone(), b.clone()]);
+    // Both on from the last run (Free runs 1 at a time when turned on; a launch keeps both),
+    // o1 confirmed over Kinetra.
+    e.st.output_cover_accept("o1");
+    e.st.put_outputs_for_tests(vec![fill("o1", &a, "main"), fill("o2", &b, "main")]);
+    e.st.outputs_reconcile_now();
+    assert_eq!(labels(&e.host.last()), ["output-o1", "output-o2"]);
+    e.st.outputs_escape_timing(Duration::from_millis(40), Duration::from_millis(200));
+    e.st.set_outputs_runtime(rt.handle().clone());
+    (e, rt)
+}
+
+#[test]
+fn holding_esc_turns_off_only_the_output_covering_that_window() {
+    let (e, rt) = esc_env();
+    e.st.outputs_escape(Some((960.0, 540.0)), true);
+    e.st.outputs_escape(Some((960.0, 540.0)), true); // a repeat: ignored
+    wait_until("the hint", || !hints(&e).is_empty());
+    assert_eq!(
+        hints(&e)[0],
+        (vec!["output-o1".to_string()], Some(ESC_HINT.to_string())),
+        "only on the output over Kinetra"
+    );
+    wait_until("off", || !enabled(&e, "o1"));
+    assert!(enabled(&e, "o2"), "the other display is untouched");
+    assert_eq!(
+        hints(&e).last().unwrap(),
+        &(vec!["output-o1".to_string()], None)
+    );
+    assert!(
+        !e.st.prefs_as_saved().outputs[0].enabled,
+        "turned off for good, not held"
+    );
+    // Released afterwards: nothing more happens.
+    let n = hints(&e).len();
+    e.st.outputs_escape(None, false);
+    assert_eq!(hints(&e).len(), n);
+    drop(rt);
+}
+
+#[test]
+fn letting_go_of_esc_early_changes_nothing() {
+    let (e, rt) = esc_env();
+    // Released before the hint: no hint, nothing off.
+    e.st.outputs_escape(Some((960.0, 540.0)), true);
+    e.st.outputs_escape(None, false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(hints(&e).is_empty());
+    assert!(enabled(&e, "o1"));
+    // Released after the hint: the hint goes, nothing off.
+    e.st.outputs_escape(Some((960.0, 540.0)), true);
+    wait_until("the hint", || !hints(&e).is_empty());
+    e.st.outputs_escape(None, false);
+    assert_eq!(
+        hints(&e).last().unwrap(),
+        &(vec!["output-o1".to_string()], None)
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(enabled(&e, "o1") && enabled(&e, "o2"));
+    // A window where no output covers it (minimized: no point; or another place): nothing.
+    e.st.outputs_escape(None, true);
+    e.st.outputs_escape(Some((5000.0, 540.0)), true);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(hints(&e).len(), 2);
+    assert!(enabled(&e, "o1"));
+    drop(rt);
 }

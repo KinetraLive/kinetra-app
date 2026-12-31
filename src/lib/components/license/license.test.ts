@@ -16,7 +16,9 @@ const api = vi.hoisted(() => ({
   licenseRedeem: vi.fn(() => Promise.resolve({ outcome: "moved", planName: null })),
   licenseTrialDismiss: vi.fn(() => Promise.resolve()),
 }));
+const prefsApi = vi.hoisted(() => ({ setPrefs: vi.fn(async (p: unknown) => p), getPrefs: vi.fn(), openPreferences: vi.fn() }));
 vi.mock("$lib/api", () => ({
+  ...prefsApi,
   on: (name: string, h: (p: unknown) => void) => {
     handlers.set(name, h);
     return () => handlers.delete(name);
@@ -31,12 +33,15 @@ vi.mock("$lib/api/outputs", () => outputs);
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
+const cover = vi.hoisted(() => ({ confirmCover: vi.fn(async (_id: string, _n: string) => true) }));
+vi.mock("$lib/components/outputs/cover", () => cover);
 
 import { API_MESSAGES, cloudMessage, keyComplete, normalizeKey } from "./messages";
 import LicenseHost from "./LicenseHost.svelte";
 import { planName } from "./plans";
 import { trialCopy } from "./trial";
 import { license } from "./state.svelte";
+import { prefs } from "$lib/stores/prefs.svelte";
 
 function view(over: Partial<LicenseView> = {}): LicenseView {
   return {
@@ -356,6 +361,31 @@ describe("license host", () => {
     handlers.get("output-limit")!({ ...held, limit: 8, free: false, upgradeTo: null });
     await tick();
     expect(document.querySelector("[data-outputs-not-started]")).toBeNull();
+  });
+
+  it("an output held back so it doesn't cover Kinetra: a notice on any plan, Turn on asks first", async () => {
+    await show(view());
+    prefs.set({ theme: "dark", backup: { enabled: true, intervalMinutes: 15, retention: 10 }, outputs: [
+      { id: "a", kind: "display", name: "Program", enabled: false, display: { id: "d", name: "D", edidKey: "", width: 1920, height: 1080 }, screenId: null, mode: "fill", background: { kind: "black" }, keyOf: null, alwaysOnTop: true },
+    ] });
+    const held = { used: 0, limit: 8, free: false, upgradeTo: null, running: [], refused: [{ id: "a", name: "Program", reason: "cover" }] };
+    handlers.get("output-limit")!(held);
+    await tick();
+    const note = document.querySelector("[data-outputs-covering]") as HTMLElement;
+    expect(note.getAttribute("role")).toBe("status");
+    expect(note.textContent).toContain("Program didn't start, so it doesn't cover Kinetra.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Cancel in the warning: nothing changes.
+    cover.confirmCover.mockResolvedValueOnce(false);
+    await fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    await vi.waitFor(() => expect(cover.confirmCover).toHaveBeenCalledWith("a", "Program"));
+    expect(prefsApi.setPrefs).not.toHaveBeenCalled();
+    // Turn on in the warning: saved on.
+    await fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    await vi.waitFor(() => expect(prefsApi.setPrefs).toHaveBeenCalled());
+    expect((prefsApi.setPrefs.mock.calls[0][0] as { outputs: { enabled: boolean }[] }).outputs[0].enabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(document.querySelector("[data-outputs-covering]")).toBeNull();
   });
 
   it("a trial that ends on air says so in the notice", async () => {

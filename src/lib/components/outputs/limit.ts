@@ -47,9 +47,20 @@ export const refusalOf = (v: OutputLimitView | null, id: string): RefusedOutput 
 export const notStartedNames = (v: OutputLimitView | null): string[] =>
   (v?.refused ?? []).filter((r) => r.reason === "start").map((r) => r.name);
 
-/** For the pre-show check: "Program and Stage didn't start" (null when every output started). */
+/** Outputs held back at launch or after a display change so they don't cover Kinetra's window. */
+export const coveringRefusals = (v: OutputLimitView | null): RefusedOutput[] => (v?.refused ?? []).filter((r) => r.reason === "cover");
+
+/** The main window's notice (any plan): "Program didn't start, so it doesn't cover Kinetra." */
+export function coverNotice(v: OutputLimitView | null): string | null {
+  const names = coveringRefusals(v).map((r) => r.name);
+  if (names.length === 0) return null;
+  return `${nameList(names)} didn't start, so ${names.length === 1 ? "it doesn't" : "they don't"} cover Kinetra.`;
+}
+
+/** For the pre-show check: "Program and Stage didn't start" (null when every output started),
+ * whether the limit or covering Kinetra kept them off. */
 export function notStartedLine(v: OutputLimitView | null): string | null {
-  const names = notStartedNames(v);
+  const names = [...notStartedNames(v), ...coveringRefusals(v).map((r) => r.name)];
   return names.length === 0 ? null : `${nameList(names)} didn't start`;
 }
 

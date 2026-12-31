@@ -49,9 +49,11 @@ How to write them (short and clean; the app shows them as written):
 - New template: click a style name on a card to pick that style before you create.
 - Fold the sidebar to icons at any window size (Ctrl+B); names show on hover.
 - Fold away the Dashboard's right column for more room.
+- Hold Esc for 5 seconds to turn off an output covering Kinetra.
 - Have a DeckLink card? Please test it and tell us how it went at feedback.kinetra.live.
 - NDI® on Mac hasn't been tested on a real Mac yet. If you have one, please try it and tell us how it went.
 - NDI® on Mac needs Screen Recording permission, and macOS asks again after each update.
+- DeckLink and NDI® outputs carry video only, no sound.
 
 ### Changed
 - PANIC is now **Clear all** (Shift+Esc still works). The soft clear is now **Clear every screen**.
@@ -65,6 +67,7 @@ How to write them (short and clean; the app shows them as written):
 - Menus in Control, the flow editor and the data source settings no longer get cut off at the edge.
 - NDI and DeckLink outputs send correct colors on wide-gamut monitors.
 - A page that fails to load shows Reload page instead of an empty window.
+- An output on Kinetra's own display no longer starts by itself and hides the app.
 
 ## Next stable release
 
